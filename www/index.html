@@ -23,6 +23,11 @@
     * {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    input, textarea {
+      user-select: text;
     }
 
     body {
@@ -81,7 +86,7 @@
 
     .tabs {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       background: var(--surface);
       border-bottom: 1px solid var(--border);
     }
@@ -90,12 +95,11 @@
       background: none;
       border: none;
       color: var(--muted);
-      padding: 11px 8px;
-      font-size: 13px;
+      padding: 11px 6px;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
       border-bottom: 2px solid transparent;
-      position: relative;
     }
 
     .tab-btn.active {
@@ -109,7 +113,7 @@
       font-size: 10px;
       padding: 1px 6px;
       border-radius: 999px;
-      margin-left: 4px;
+      margin-left: 3px;
     }
 
     main {
@@ -141,7 +145,7 @@
 
     .card h3 {
       margin: 0 0 8px;
-      font-size: 14px;
+      font-size: 13px;
       color: var(--muted);
       text-transform: uppercase;
       letter-spacing: 0.04em;
@@ -154,7 +158,7 @@
       margin-bottom: 5px;
     }
 
-    input {
+    input, select {
       width: 100%;
       background: var(--surface-2);
       border: 1px solid var(--border);
@@ -165,7 +169,7 @@
       outline: none;
     }
 
-    input:focus {
+    input:focus, select:focus {
       border-color: var(--accent);
     }
 
@@ -173,6 +177,13 @@
       display: flex;
       gap: 8px;
       align-items: center;
+    }
+
+    .between {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
     }
 
     button.btn {
@@ -184,6 +195,12 @@
       font-weight: 600;
       font-size: 13px;
       cursor: pointer;
+      white-space: nowrap;
+    }
+
+    button.btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
     }
 
     button.btn.secondary {
@@ -214,7 +231,7 @@
       gap: 8px;
     }
 
-    .friend-item, .req-item {
+    .list-item, .req-item, .member-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -224,10 +241,8 @@
       background: var(--surface-2);
       border: 1px solid var(--border);
       margin-top: 8px;
-    }
-
-    .friend-item.clickable {
       cursor: pointer;
+      transition: transform 0.12s ease;
     }
 
     .status-tag {
@@ -235,6 +250,7 @@
       padding: 3px 8px;
       border-radius: 999px;
       font-weight: 600;
+      white-space: nowrap;
     }
 
     .st-pending { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
@@ -254,6 +270,17 @@
       display: flex;
     }
 
+    .chat-topbar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
     .messages {
       flex: 1;
       overflow-y: auto;
@@ -263,8 +290,22 @@
       padding: 4px 2px;
     }
 
+    .bubble-wrap {
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.12s ease;
+    }
+
+    .bubble-wrap.me {
+      align-items: flex-end;
+    }
+
+    .bubble-wrap.them {
+      align-items: flex-start;
+    }
+
     .bubble {
-      max-width: 78%;
+      max-width: 82%;
       padding: 10px 13px;
       border-radius: 15px;
       font-size: 14px;
@@ -273,29 +314,121 @@
     }
 
     .bubble.me {
-      align-self: flex-end;
       background: var(--accent);
       color: white;
       border-bottom-right-radius: 4px;
     }
 
     .bubble.them {
-      align-self: flex-start;
       background: var(--surface-2);
       border: 1px solid var(--border);
       border-bottom-left-radius: 4px;
     }
 
+    .sender-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: #9ec0ff;
+      margin-bottom: 3px;
+    }
+
+    .reply-quote {
+      background: rgba(0, 0, 0, 0.22);
+      border-left: 3px solid rgba(255, 255, 255, 0.65);
+      padding: 5px 8px;
+      border-radius: 8px;
+      font-size: 12px;
+      margin-bottom: 6px;
+      opacity: 0.92;
+    }
+
     .meta {
       font-size: 10px;
-      opacity: 0.7;
+      opacity: 0.72;
       margin-top: 4px;
+    }
+
+    .banner-box {
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fecaca;
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .reply-bar {
+      background: var(--surface-2);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 12px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .reply-bar.active {
+      display: flex;
     }
 
     .small-note {
       font-size: 12px;
       color: var(--muted);
       line-height: 1.4;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(7, 10, 16, 0.82);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 60;
+    }
+
+    .modal-backdrop.active {
+      display: flex;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 390px;
+      max-height: 85dvh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .modal-card h2, .modal-card h3 {
+      margin: 0;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      margin-top: 6px;
+      font-size: 13px;
+    }
+
+    .checkbox-row input[type="checkbox"] {
+      width: auto;
     }
   </style>
 </head>
@@ -316,56 +449,98 @@
 
   <nav class="tabs">
     <button class="tab-btn active" data-tab="chatsTab">Chats</button>
-    <button class="tab-btn" data-tab="requestsTab">Requests <span class="badge" id="reqBadge" style="display:none;">0</span></button>
+    <button class="tab-btn" data-tab="friendsTab">Friends <span class="badge" id="reqBadge" style="display:none;">0</span></button>
+    <button class="tab-btn" data-tab="groupsTab">Groups</button>
     <button class="tab-btn" data-tab="profileTab">Profile</button>
   </nav>
 
   <main>
-    <!-- CHATS & CONTACTS TAB -->
+    <!-- DEDICATED CHATS UI -->
     <section class="panel active" id="chatsTab">
-      <div id="contactListView">
+      <div id="chatsListView">
         <div class="card">
-          <h3>Add Friend by ID</h3>
-          <div class="row">
-            <input id="targetIdInput" placeholder="e.g. CHT-8F42A1" autocomplete="off" />
-            <button class="btn" id="addFriendBtn">Add</button>
-          </div>
-          <p class="small-note" style="margin:8px 0 0;">
-            Sends a request signal. If no reply arrives within 60s, it shows "No response yet" rather than claiming the ID cannot exist.
-          </p>
-        </div>
-
-        <div class="card">
-          <h3>Friends & Outgoing Requests</h3>
-          <div id="friendsContainer" class="small-note">No friends or requests yet.</div>
+          <h3>Active Chats</h3>
+          <div id="chatsContainer" class="small-note">No active chats yet. Add a friend or open a group.</div>
         </div>
       </div>
 
       <div class="chat-view" id="activeChatView">
-        <div class="row">
-          <button class="btn secondary" id="backToListBtn">← Back</button>
-          <strong id="chatPeerName" style="font-size:15px;"></strong>
+        <div class="chat-topbar">
+          <div class="row" style="min-width:0;">
+            <button class="btn secondary" id="backToChatsBtn" style="padding:7px 10px;">←</button>
+            <div style="min-width:0;">
+              <div id="chatTitle" style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+              <div class="small-note" id="chatSubtitle"></div>
+            </div>
+          </div>
+          <div class="row">
+            <button class="btn secondary" id="editGroupNameBtn" style="display:none;padding:7px 10px;">Rename</button>
+            <button class="btn secondary" id="groupMembersBtn" style="display:none;padding:7px 10px;" title="Members">👥</button>
+            <button class="btn danger" id="clearChatBtn" style="padding:7px 10px;">Clear Chat</button>
+          </div>
         </div>
+
+        <div id="blockBanner" class="banner-box" style="display:none;"></div>
+
         <div class="messages" id="messagesBox"></div>
-        <div class="row">
+
+        <div class="reply-bar" id="replyBar">
+          <div style="min-width:0;">
+            <div style="font-weight:700;color:#9ec0ff;" id="replyTargetAuthor"></div>
+            <div class="small-note" id="replyTargetText" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+          </div>
+          <button class="btn secondary" id="cancelReplyBtn" style="padding:5px 9px;">✕</button>
+        </div>
+
+        <div class="row" id="composerRow">
           <input id="msgInput" placeholder="Write a text message..." />
           <button class="btn" id="sendMsgBtn">Send</button>
         </div>
       </div>
     </section>
 
-    <!-- INCOMING REQUESTS TAB -->
-    <section class="panel" id="requestsTab">
+    <!-- FRIENDS & REQUESTS TAB -->
+    <section class="panel" id="friendsTab">
+      <div class="card">
+        <h3>Add Friend by ID</h3>
+        <div class="row">
+          <input id="targetIdInput" placeholder="e.g. CHT-8F42A1" autocomplete="off" />
+          <button class="btn" id="addFriendBtn">Add</button>
+        </div>
+        <p class="small-note" style="margin:8px 0 0;">
+          Hold any friend for 0.6s to Unfriend, Block, or Unblock. If no reply arrives within 10 minutes, it shows "No response yet".
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>Friends List</h3>
+        <div id="friendsContainer" class="small-note">No friends yet.</div>
+      </div>
+
       <div class="card">
         <h3>Incoming Friend Requests</h3>
-        <p class="small-note" style="margin:0 0 8px;">
-          When polled, your phone sends a tiny "exists" signal automatically, then waits for you to accept or reject.
-        </p>
         <div id="incomingContainer" class="small-note">No incoming requests.</div>
       </div>
     </section>
 
-    <!-- PROFILE & RELAY TAB -->
+    <!-- GROUPS TAB -->
+    <section class="panel" id="groupsTab">
+      <div class="card">
+        <h3>Create Group</h3>
+        <label for="newGroupNameInput">Group Name</label>
+        <input id="newGroupNameInput" placeholder="e.g. Basketball Squad" style="margin-bottom:10px;" />
+        <label>Select Friends</label>
+        <div id="groupFriendPicker" class="small-note" style="margin-bottom:10px;">Add friends first to include them in a group.</div>
+        <button class="btn" id="createGroupBtn">Create Group</button>
+      </div>
+
+      <div class="card">
+        <h3>Your Groups</h3>
+        <div id="groupsContainer" class="small-note">No groups yet.</div>
+      </div>
+    </section>
+
+    <!-- PROFILE TAB -->
     <section class="panel" id="profileTab">
       <div class="card">
         <h3>Your Local Identity</h3>
@@ -380,24 +555,57 @@
           <button class="btn secondary" id="copyIdBtn" style="padding:6px 10px;">Copy</button>
         </div>
       </div>
-
-      <div class="card">
-        <h3>Render Relay URL</h3>
-        <label>HTTPS URL of your Render Flask service</label>
-        <div class="row">
-          <input id="relayUrlInput" placeholder="https://chatly-relay.onrender.com" />
-          <button class="btn" id="saveRelayBtn">Save</button>
-        </div>
-      </div>
     </section>
   </main>
 
+  <!-- FIRST-TIME NAME MODAL -->
+  <div class="modal-backdrop" id="firstTimeModal">
+    <div class="modal-card">
+      <h2>Welcome to Chatly</h2>
+      <p class="small-note" style="margin:0;">
+        Add a display name for your profile. If you leave it blank, your name will default to your Chatly ID (<strong id="modalDefaultId"></strong>).
+      </p>
+      <div>
+        <label for="firstTimeNameInput">Display Name</label>
+        <input id="firstTimeNameInput" placeholder="Enter your name (optional)" autocomplete="off" />
+      </div>
+      <div class="row" style="justify-content:flex-end;">
+        <button class="btn secondary" id="skipNameBtn" type="button">Use Chatly ID</button>
+        <button class="btn" id="confirmNameBtn" type="button">Continue</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ACTION SHEET MODAL (LONG-PRESS MESSAGE / FRIEND / MEMBER) -->
+  <div class="modal-backdrop" id="actionSheetModal">
+    <div class="modal-card">
+      <h3 id="actionSheetTitle">Options</h3>
+      <div id="actionSheetButtons" style="display:flex;flex-direction:column;gap:8px;"></div>
+      <button class="btn secondary" id="closeActionSheetBtn" type="button">Cancel</button>
+    </div>
+  </div>
+
+  <!-- GROUP MEMBERS MODAL -->
+  <div class="modal-backdrop" id="membersModal">
+    <div class="modal-card">
+      <div class="between">
+        <h3>Group Members</h3>
+        <button class="btn secondary" id="closeMembersModalBtn" style="padding:5px 10px;">✕</button>
+      </div>
+      <p class="small-note" style="margin:0;">Hold a member for 0.6s (as owner) to Ban, Kick, or Pass ownership.</p>
+      <div id="membersListBox"></div>
+    </div>
+  </div>
+
   <script>
-    const STORAGE_KEY = "chatly_state_v1";
+    const STORAGE_KEY = "chatly_state_v2";
+    const DEFAULT_RELAY_URL = "https://chatly-v555.onrender.com";
     const ACTIVE_POLL_MS = 3000;
     const IDLE_POLL_MS = 60000;
     const ACTIVE_WINDOW_MS = 5 * 60 * 1000;
-    const EXIST_TIMEOUT_MS = 60000;
+    const EXIST_TIMEOUT_MS = 10 * 60 * 1000;
+    const EDIT_DELETE_ALL_WINDOW_MS = 10 * 60 * 1000;
+    const LONG_PRESS_MS = 600;
 
     function randomId() {
       const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -408,24 +616,50 @@
 
     function loadState() {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-      if (saved && saved.me && saved.me.id) return saved;
+      if (saved && saved.me && saved.me.id) {
+        saved.relayUrl = saved.relayUrl || DEFAULT_RELAY_URL;
+        saved.contacts = saved.contacts || {};
+        saved.incoming = saved.incoming || [];
+        saved.messages = saved.messages || {};
+        saved.groups = saved.groups || {};
+        if (typeof saved.hasSetName !== "boolean") saved.hasSetName = true;
+        if (!saved.me.name || !saved.me.name.trim()) saved.me.name = saved.me.id;
+        return saved;
+      }
+      const id = randomId();
       return {
-        me: { id: randomId(), name: "Friend" },
-        relayUrl: "",
+        me: { id, name: id },
+        hasSetName: false,
+        relayUrl: DEFAULT_RELAY_URL,
         lastPollId: 0,
         lastActivityAt: Date.now(),
-        contacts: {},   // peerId -> { id, name, state: 'pending'|'exists'|'accepted'|'rejected', reqId, sentAt }
-        incoming: [],   // [ { reqId, from, ackedExists, decision: null|'accepted'|'rejected' } ]
-        messages: {}    // peerId -> [ { id, fromMe, text, ts } ]
+        contacts: {},
+        incoming: [],
+        messages: {},
+        groups: {}
       };
     }
 
     let state = loadState();
-    let activePeerId = null;
+    let activeChat = null; // { kind: 'friend'|'group', id: string }
+    let replyDraft = null; // { id, senderName, text }
     let pollTimer = null;
 
     function saveState() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function escapeHtml(str) {
+      return String(str || "").replace(/[&<>"']/g, m => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    function getDisplayName(userId) {
+      if (userId === state.me.id) return (state.me.name || "").trim() || state.me.id;
+      const c = state.contacts[userId];
+      if (c && c.name && c.name.trim()) return c.name.trim();
+      return userId;
     }
 
     function markActive() {
@@ -452,18 +686,10 @@
       }, currentPollInterval());
     }
 
-    function escapeHtml(str) {
-      return String(str).replace(/[&<>"']/g, m => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-      }[m]));
-    }
-
     async function postSignal(payload) {
-      if (!state.relayUrl) {
-        alert("Set your Render Relay URL in the Profile tab first.");
-        return false;
-      }
-      const url = state.relayUrl.replace(/\/+$/, "") + "/signal";
+      const relay = (state.relayUrl || DEFAULT_RELAY_URL).trim();
+      if (!relay) return false;
+      const url = relay.replace(/\/+$/, "") + "/signal";
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -472,10 +698,145 @@
       return res.ok;
     }
 
+    function openActionSheet(title, buttons) {
+      document.getElementById("actionSheetTitle").textContent = title;
+      const box = document.getElementById("actionSheetButtons");
+      box.innerHTML = "";
+      buttons.forEach(b => {
+        const btn = document.createElement("button");
+        btn.className = `btn ${b.variant || ""}`;
+        btn.type = "button";
+        btn.textContent = b.label;
+        btn.disabled = Boolean(b.disabled);
+        btn.addEventListener("click", () => {
+          closeActionSheet();
+          b.onClick?.();
+        });
+        box.appendChild(btn);
+      });
+      document.getElementById("actionSheetModal").classList.add("active");
+    }
+
+    function closeActionSheet() {
+      document.getElementById("actionSheetModal").classList.remove("active");
+    }
+
+    document.getElementById("closeActionSheetBtn").addEventListener("click", closeActionSheet);
+
+    function attachLongPress(el, ms, onLongPress, onClick) {
+      let timer = null;
+      let triggered = false;
+      let startX = 0;
+      let startY = 0;
+
+      const start = (e) => {
+        triggered = false;
+        const pt = e.touches ? e.touches[0] : e;
+        startX = pt.clientX;
+        startY = pt.clientY;
+        timer = setTimeout(() => {
+          triggered = true;
+          onLongPress();
+        }, ms);
+      };
+
+      const move = (e) => {
+        if (!timer) return;
+        const pt = e.touches ? e.touches[0] : e;
+        if (Math.abs(pt.clientX - startX) > 12 || Math.abs(pt.clientY - startY) > 12) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
+
+      const cancel = () => {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
+
+      el.addEventListener("touchstart", start, { passive: true });
+      el.addEventListener("touchmove", move, { passive: true });
+      el.addEventListener("touchend", cancel);
+      el.addEventListener("touchcancel", cancel);
+      el.addEventListener("mousedown", start);
+      el.addEventListener("mousemove", move);
+      el.addEventListener("mouseup", cancel);
+      el.addEventListener("mouseleave", cancel);
+      el.addEventListener("click", () => {
+        if (!triggered && onClick) onClick();
+      });
+    }
+
+    function attachSwipeToReply(bubbleEl, msg) {
+      let startX = 0;
+      let deltaX = 0;
+      let swiping = false;
+
+      bubbleEl.addEventListener("touchstart", (e) => {
+        if (!e.touches.length) return;
+        startX = e.touches[0].clientX;
+        deltaX = 0;
+        swiping = true;
+      }, { passive: true });
+
+      bubbleEl.addEventListener("touchmove", (e) => {
+        if (!swiping || !e.touches.length) return;
+        deltaX = Math.max(0, Math.min(80, e.touches[0].clientX - startX));
+        bubbleEl.style.transform = `translateX(${deltaX}px)`;
+      }, { passive: true });
+
+      const finishSwipe = () => {
+        if (!swiping) return;
+        swiping = false;
+        const shouldReply = deltaX >= 42;
+        bubbleEl.style.transform = "";
+        deltaX = 0;
+        if (shouldReply) {
+          setReplyTarget(msg);
+        }
+      };
+
+      bubbleEl.addEventListener("touchend", finishSwipe);
+      bubbleEl.addEventListener("touchcancel", finishSwipe);
+    }
+
+    function setReplyTarget(msg) {
+      const senderName = msg.fromMe ? getDisplayName(state.me.id) : getDisplayName(msg.from);
+      replyDraft = {
+        id: msg.id,
+        senderName,
+        text: msg.deletedForAll ? "Message deleted" : msg.text
+      };
+      document.getElementById("replyTargetAuthor").textContent = `Replying to ${senderName}`;
+      document.getElementById("replyTargetText").textContent = replyDraft.text;
+      document.getElementById("replyBar").classList.add("active");
+      document.getElementById("msgInput").focus();
+    }
+
+    function clearReplyTarget() {
+      replyDraft = null;
+      document.getElementById("replyBar").classList.remove("active");
+    }
+
+    document.getElementById("cancelReplyBtn").addEventListener("click", clearReplyTarget);
+
+    function getChatKey(kind, id) {
+      return `${kind}:${id}`;
+    }
+
+    function getMessages(kind, id) {
+      const key = getChatKey(kind, id);
+      if (!state.messages[key]) state.messages[key] = [];
+      return state.messages[key];
+    }
+
     async function pollRelay() {
-      if (!state.relayUrl || !state.me.id) return;
+      const relay = (state.relayUrl || DEFAULT_RELAY_URL).trim();
+      if (!relay || !state.me.id) return;
       try {
-        const base = state.relayUrl.replace(/\/+$/, "");
+        const base = relay.replace(/\/+$/, "");
         const url = `${base}/poll?user_id=${encodeURIComponent(state.me.id)}&since_id=${state.lastPollId}`;
         const res = await fetch(url);
         if (!res.ok) return;
@@ -492,6 +853,7 @@
               state.incoming.push({
                 reqId: pkt.req_id || String(pkt.id),
                 from: pkt.from,
+                fromName: pkt.from_name || pkt.from,
                 ackedExists: false,
                 decision: null
               });
@@ -503,6 +865,7 @@
               await postSignal({
                 type: "friend_ack",
                 from: state.me.id,
+                from_name: getDisplayName(state.me.id),
                 to: pkt.from,
                 req_id: item.reqId,
                 status: "exists"
@@ -510,45 +873,182 @@
             }
           } else if (pkt.type === "friend_ack") {
             const c = state.contacts[pkt.from];
+            if (pkt.from_name && c) c.name = pkt.from_name;
             if (c) {
               if (pkt.status === "exists" && c.state === "pending") {
                 c.state = "exists";
                 gotNew = true;
               } else if (pkt.status === "accepted") {
                 c.state = "accepted";
-                if (!state.messages[pkt.from]) state.messages[pkt.from] = [];
+                c.unfriended = false;
+                if (pkt.from_name) c.name = pkt.from_name;
                 gotNew = true;
               } else if (pkt.status === "rejected") {
                 c.state = "rejected";
                 gotNew = true;
               }
             }
+          } else if (pkt.type === "unfriend_user") {
+            const c = state.contacts[pkt.from];
+            if (c) {
+              c.unfriended = true;
+              gotNew = true;
+            }
+          } else if (pkt.type === "block_user") {
+            const c = state.contacts[pkt.from] || { id: pkt.from, name: pkt.from_name || pkt.from, state: "accepted" };
+            c.blockedByThem = true;
+            state.contacts[pkt.from] = c;
+            gotNew = true;
+          } else if (pkt.type === "unblock_user") {
+            const c = state.contacts[pkt.from];
+            if (c) {
+              c.blockedByThem = false;
+              gotNew = true;
+            }
           } else if (pkt.type === "chat") {
-            if (!state.messages[pkt.from]) state.messages[pkt.from] = [];
-            state.messages[pkt.from].push({
-              id: pkt.id,
+            const c = state.contacts[pkt.from];
+            if (c?.blockedByMe || c?.blockedByThem) continue;
+            if (!c) {
+              state.contacts[pkt.from] = { id: pkt.from, name: pkt.from_name || pkt.from, state: "accepted" };
+            }
+            const msgs = getMessages("friend", pkt.from);
+            msgs.push({
+              id: pkt.msg_id || pkt.id,
+              from: pkt.from,
               fromMe: false,
               text: pkt.text,
-              ts: Date.now()
+              replyTo: pkt.reply_to || null,
+              edited: false,
+              deletedForAll: false,
+              deletedForMe: false,
+              ts: pkt.ts || Date.now()
             });
-            if (!state.contacts[pkt.from]) {
-              state.contacts[pkt.from] = { id: pkt.from, name: pkt.from, state: "accepted" };
-            }
             gotNew = true;
+          } else if (pkt.type === "msg_edit") {
+            const chatId = pkt.group_id || pkt.from;
+            const kind = pkt.group_id ? "group" : "friend";
+            const msgs = getMessages(kind, chatId);
+            const target = msgs.find(m => String(m.id) === String(pkt.msg_id));
+            if (target) {
+              target.text = pkt.text;
+              target.edited = true;
+              gotNew = true;
+            }
+          } else if (pkt.type === "msg_del_all") {
+            const chatId = pkt.group_id || pkt.from;
+            const kind = pkt.group_id ? "group" : "friend";
+            const msgs = getMessages(kind, chatId);
+            const target = msgs.find(m => String(m.id) === String(pkt.msg_id));
+            if (target) {
+              target.deletedForAll = true;
+              target.text = "This message was deleted";
+              gotNew = true;
+            }
+          } else if (pkt.type === "group_create") {
+            const g = pkt.group;
+            if (g && g.id) {
+              state.groups[g.id] = {
+                id: g.id,
+                name: g.name,
+                ownerId: g.ownerId,
+                members: g.members || [],
+                banned: g.banned || []
+              };
+              gotNew = true;
+            }
+          } else if (pkt.type === "group_update") {
+            const g = state.groups[pkt.group_id];
+            if (g) {
+              if (pkt.name) g.name = pkt.name;
+              if (Array.isArray(pkt.members)) g.members = pkt.members;
+              if (Array.isArray(pkt.banned)) g.banned = pkt.banned;
+              if (pkt.ownerId) g.ownerId = pkt.ownerId;
+              gotNew = true;
+            }
+          } else if (pkt.type === "group_chat") {
+            const g = state.groups[pkt.group_id];
+            if (g && !(g.banned || []).includes(state.me.id) && (g.members || []).includes(state.me.id)) {
+              const msgs = getMessages("group", pkt.group_id);
+              msgs.push({
+                id: pkt.msg_id || pkt.id,
+                from: pkt.from,
+                fromName: pkt.from_name || getDisplayName(pkt.from),
+                fromMe: pkt.from === state.me.id,
+                text: pkt.text,
+                replyTo: pkt.reply_to || null,
+                edited: false,
+                deletedForAll: false,
+                deletedForMe: false,
+                ts: pkt.ts || Date.now()
+              });
+              gotNew = true;
+            }
           }
         }
 
-        if (gotNew) {
-          state.lastActivityAt = Date.now();
-        }
+        if (gotNew) state.lastActivityAt = Date.now();
         saveState();
         renderAll();
-      } catch (_) {
-        // Ignore transient network or cold-start errors during background poll
+      } catch (_) {}
+    }
+
+    function renderChatsList() {
+      const box = document.getElementById("chatsContainer");
+      const rows = [];
+
+      Object.values(state.contacts).forEach(c => {
+        if (c.state !== "accepted" || c.unfriended) return;
+        const msgs = getMessages("friend", c.id).filter(m => !m.deletedForMe);
+        const last = msgs[msgs.length - 1];
+        rows.push({
+          kind: "friend",
+          id: c.id,
+          title: getDisplayName(c.id),
+          sub: c.blockedByMe ? "You have blocked this user!" : (c.blockedByThem ? "This user has blocked you!" : (last ? last.text : "Tap to chat")),
+          ts: last ? last.ts : 0
+        });
+      });
+
+      Object.values(state.groups).forEach(g => {
+        if ((g.banned || []).includes(state.me.id)) return;
+        if (!(g.members || []).includes(state.me.id)) return;
+        const msgs = getMessages("group", g.id).filter(m => !m.deletedForMe);
+        const last = msgs[msgs.length - 1];
+        rows.push({
+          kind: "group",
+          id: g.id,
+          title: g.name,
+          sub: last ? `${last.fromName || getDisplayName(last.from)}: ${last.text}` : `${(g.members || []).length} members`,
+          ts: last ? last.ts : 0
+        });
+      });
+
+      rows.sort((a, b) => b.ts - a.ts);
+
+      if (!rows.length) {
+        box.innerHTML = "No active chats yet. Add a friend or open a group.";
+        return;
       }
+
+      box.innerHTML = rows.map(r => `
+        <div class="list-item" data-kind="${r.kind}" data-id="${escapeHtml(r.id)}">
+          <div style="min-width:0;">
+            <div style="font-weight:700;font-size:14px;">${escapeHtml(r.title)}</div>
+            <div class="small-note" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.sub)}</div>
+          </div>
+          <span class="status-tag st-ok">${r.kind === "group" ? "Group" : "Chat"}</span>
+        </div>
+      `).join("");
+
+      box.querySelectorAll(".list-item").forEach(el => {
+        el.addEventListener("click", () => openChat(el.dataset.kind, el.dataset.id));
+      });
     }
 
     function statusBadge(contact) {
+      if (contact.blockedByMe) return `<span class="status-tag st-no">Blocked by you</span>`;
+      if (contact.blockedByThem) return `<span class="status-tag st-no">Blocked you</span>`;
+      if (contact.unfriended) return `<span class="status-tag st-pending">Unfriended</span>`;
       const elapsed = Date.now() - (contact.sentAt || 0);
       if (contact.state === "accepted") return `<span class="status-tag st-ok">Connected</span>`;
       if (contact.state === "rejected") return `<span class="status-tag st-no">Declined</span>`;
@@ -557,28 +1057,106 @@
       return `<span class="status-tag st-pending">Pending</span>`;
     }
 
+    function openFriendOptions(friendId) {
+      const c = state.contacts[friendId];
+      if (!c) return;
+      const name = getDisplayName(friendId);
+      const buttons = [];
+
+      if (c.blockedByMe) {
+        buttons.push({
+          label: "Unblock",
+          variant: "ok",
+          onClick: async () => {
+            c.blockedByMe = false;
+            saveState();
+            renderAll();
+            await postSignal({ type: "unblock_user", from: state.me.id, to: friendId });
+          }
+        });
+      } else {
+        buttons.push({
+          label: "Block",
+          variant: "danger",
+          onClick: async () => {
+            c.blockedByMe = true;
+            saveState();
+            renderAll();
+            await postSignal({ type: "block_user", from: state.me.id, from_name: getDisplayName(state.me.id), to: friendId });
+          }
+        });
+      }
+
+      if (!c.unfriended && c.state === "accepted") {
+        buttons.push({
+          label: "Unfriend",
+          variant: "secondary",
+          onClick: async () => {
+            c.unfriended = true;
+            if (activeChat?.kind === "friend" && activeChat.id === friendId) {
+              activeChat = null;
+            }
+            saveState();
+            renderAll();
+            await postSignal({ type: "unfriend_user", from: state.me.id, to: friendId });
+          }
+        });
+      } else if (c.unfriended) {
+        buttons.push({
+          label: "Re-add Friend",
+          variant: "ok",
+          onClick: async () => {
+            const reqId = "REQ-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+            c.unfriended = false;
+            c.state = "pending";
+            c.reqId = reqId;
+            c.sentAt = Date.now();
+            saveState();
+            renderAll();
+            await postSignal({
+              type: "friend_req",
+              from: state.me.id,
+              from_name: getDisplayName(state.me.id),
+              to: friendId,
+              req_id: reqId
+            });
+          }
+        });
+      }
+
+      openActionSheet(`${name} (${friendId})`, buttons);
+    }
+
     function renderFriends() {
       const box = document.getElementById("friendsContainer");
       const list = Object.values(state.contacts);
       if (!list.length) {
-        box.innerHTML = "No friends or requests yet.";
+        box.innerHTML = "No friends yet.";
         return;
       }
-      box.innerHTML = list.map(c => {
-        const canChat = c.state === "accepted";
-        return `
-          <div class="friend-item ${canChat ? "clickable" : ""}" data-peer="${escapeHtml(c.id)}">
-            <div>
-              <div style="font-weight:600;font-size:14px;">${escapeHtml(c.name || c.id)}</div>
-              <div class="small-note" style="font-family:monospace;">${escapeHtml(c.id)}</div>
-            </div>
-            ${statusBadge(c)}
+      box.innerHTML = list.map(c => `
+        <div class="list-item" data-peer="${escapeHtml(c.id)}">
+          <div>
+            <div style="font-weight:600;font-size:14px;">${escapeHtml(getDisplayName(c.id))}</div>
+            <div class="small-note" style="font-family:monospace;">${escapeHtml(c.id)}</div>
           </div>
-        `;
-      }).join("");
+          ${statusBadge(c)}
+        </div>
+      `).join("");
 
-      box.querySelectorAll(".friend-item.clickable").forEach(el => {
-        el.addEventListener("click", () => openChat(el.dataset.peer));
+      box.querySelectorAll(".list-item").forEach(el => {
+        const peerId = el.dataset.peer;
+        const c = state.contacts[peerId];
+        attachLongPress(
+          el,
+          LONG_PRESS_MS,
+          () => openFriendOptions(peerId),
+          () => {
+            if (c && c.state === "accepted" && !c.unfriended) {
+              openChat("friend", peerId);
+            }
+          }
+        );
       });
     }
 
@@ -586,12 +1164,8 @@
       const box = document.getElementById("incomingContainer");
       const badge = document.getElementById("reqBadge");
       const pending = state.incoming.filter(r => !r.decision);
-      if (pending.length) {
-        badge.style.display = "inline-block";
-        badge.textContent = String(pending.length);
-      } else {
-        badge.style.display = "none";
-      }
+      badge.style.display = pending.length ? "inline-block" : "none";
+      if (pending.length) badge.textContent = String(pending.length);
 
       if (!state.incoming.length) {
         box.innerHTML = "No incoming requests.";
@@ -601,8 +1175,8 @@
       box.innerHTML = state.incoming.map(r => `
         <div class="req-item">
           <div>
-            <div style="font-weight:600;font-size:14px;">From ${escapeHtml(r.from)}</div>
-            <div class="small-note">${r.decision ? "Decision: " + escapeHtml(r.decision) : "Exists ping sent · Waiting on you"}</div>
+            <div style="font-weight:600;font-size:14px;">${escapeHtml(r.fromName || r.from)}</div>
+            <div class="small-note">${escapeHtml(r.from)} · ${r.decision ? "Decision: " + escapeHtml(r.decision) : "Waiting on you"}</div>
           </div>
           ${!r.decision ? `
             <div class="row">
@@ -619,12 +1193,18 @@
           if (!req) return;
           const decision = btn.dataset.act;
           req.decision = decision;
-          if (decision === "accepted" && !state.contacts[req.from]) {
-            state.contacts[req.from] = { id: req.from, name: req.from, state: "accepted" };
+          if (decision === "accepted") {
+            state.contacts[req.from] = {
+              id: req.from,
+              name: req.fromName || req.from,
+              state: "accepted",
+              unfriended: false
+            };
           }
           await postSignal({
             type: "friend_ack",
             from: state.me.id,
+            from_name: getDisplayName(state.me.id),
             to: req.from,
             req_id: req.reqId,
             status: decision
@@ -635,49 +1215,249 @@
       });
     }
 
-    function renderChat() {
-      const view = document.getElementById("activeChatView");
-      const listView = document.getElementById("contactListView");
-      if (!activePeerId) {
-        view.classList.remove("active");
-        listView.style.display = "block";
+    function renderGroupPickerAndList() {
+      const picker = document.getElementById("groupFriendPicker");
+      const acceptedFriends = Object.values(state.contacts).filter(c => c.state === "accepted" && !c.unfriended);
+      if (!acceptedFriends.length) {
+        picker.innerHTML = "No connected friends available yet.";
+      } else {
+        picker.innerHTML = acceptedFriends.map(c => `
+          <label class="checkbox-row">
+            <input type="checkbox" class="group-member-chk" value="${escapeHtml(c.id)}" />
+            <span>${escapeHtml(getDisplayName(c.id))} (${escapeHtml(c.id)})</span>
+          </label>
+        `).join("");
+      }
+
+      const gBox = document.getElementById("groupsContainer");
+      const groups = Object.values(state.groups).filter(g => !(g.banned || []).includes(state.me.id) && (g.members || []).includes(state.me.id));
+      if (!groups.length) {
+        gBox.innerHTML = "No groups yet.";
         return;
       }
-      listView.style.display = "none";
-      view.classList.add("active");
-      const peer = state.contacts[activePeerId] || { id: activePeerId, name: activePeerId };
-      document.getElementById("chatPeerName").textContent = peer.name || peer.id;
-
-      const msgs = state.messages[activePeerId] || [];
-      const msgBox = document.getElementById("messagesBox");
-      msgBox.innerHTML = msgs.map(m => `
-        <div class="bubble ${m.fromMe ? "me" : "them"}">
-          <div>${escapeHtml(m.text)}</div>
-          <div class="meta">${new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
+      gBox.innerHTML = groups.map(g => `
+        <div class="list-item" data-group="${escapeHtml(g.id)}">
+          <div>
+            <div style="font-weight:700;font-size:14px;">${escapeHtml(g.name)}</div>
+            <div class="small-note">${(g.members || []).length} members · ${g.ownerId === state.me.id ? "Owner" : "Member"}</div>
+          </div>
+          <span class="status-tag st-exists">Open</span>
         </div>
       `).join("");
-      msgBox.scrollTop = msgBox.scrollHeight;
+
+      gBox.querySelectorAll(".list-item").forEach(el => {
+        el.addEventListener("click", () => openChat("group", el.dataset.group));
+      });
+    }
+
+    function openMessageOptions(msg) {
+      const within10Min = (Date.now() - Number(msg.ts || 0)) <= EDIT_DELETE_ALL_WINDOW_MS;
+      const canEditOrDeleteAll = Boolean(msg.fromMe && within10Min && !msg.deletedForAll);
+      const buttons = [
+        {
+          label: "Reply",
+          variant: "secondary",
+          onClick: () => setReplyTarget(msg)
+        },
+        {
+          label: "Delete for me",
+          variant: "secondary",
+          onClick: () => {
+            msg.deletedForMe = true;
+            saveState();
+            renderChat();
+          }
+        }
+      ];
+
+      if (msg.fromMe) {
+        buttons.push({
+          label: within10Min ? "Edit" : "Edit (10m limit passed)",
+          variant: "secondary",
+          disabled: !canEditOrDeleteAll,
+          onClick: async () => {
+            const nextText = prompt("Edit message:", msg.text);
+            if (nextText === null) return;
+            const trimmed = nextText.trim();
+            if (!trimmed) return;
+            msg.text = trimmed;
+            msg.edited = true;
+            saveState();
+            renderChat();
+            await postSignal({
+              type: "msg_edit",
+              from: state.me.id,
+              to: activeChat.kind === "friend" ? activeChat.id : undefined,
+              group_id: activeChat.kind === "group" ? activeChat.id : undefined,
+              msg_id: msg.id,
+              text: trimmed
+            });
+          }
+        });
+
+        buttons.push({
+          label: within10Min ? "Delete for everyone" : "Delete for everyone (10m limit passed)",
+          variant: "danger",
+          disabled: !canEditOrDeleteAll,
+          onClick: async () => {
+            msg.deletedForAll = true;
+            msg.text = "This message was deleted";
+            saveState();
+            renderChat();
+            await postSignal({
+              type: "msg_del_all",
+              from: state.me.id,
+              to: activeChat.kind === "friend" ? activeChat.id : undefined,
+              group_id: activeChat.kind === "group" ? activeChat.id : undefined,
+              msg_id: msg.id
+            });
+          }
+        });
+      }
+
+      openActionSheet("Message Actions", buttons);
+    }
+
+    function renderChat() {
+      const listView = document.getElementById("chatsListView");
+      const view = document.getElementById("activeChatView");
+      if (!activeChat) {
+        view.classList.remove("active");
+        listView.style.display = "block";
+        clearReplyTarget();
+        return;
+      }
+
+      listView.style.display = "none";
+      view.classList.add("active");
+
+      const banner = document.getElementById("blockBanner");
+      const composer = document.getElementById("composerRow");
+      const editGroupBtn = document.getElementById("editGroupNameBtn");
+      const membersBtn = document.getElementById("groupMembersBtn");
+
+      let canSend = true;
+      banner.style.display = "none";
+      banner.innerHTML = "";
+
+      if (activeChat.kind === "friend") {
+        editGroupBtn.style.display = "none";
+        membersBtn.style.display = "none";
+        const c = state.contacts[activeChat.id] || { id: activeChat.id, name: activeChat.id };
+        document.getElementById("chatTitle").textContent = getDisplayName(activeChat.id);
+        document.getElementById("chatSubtitle").textContent = activeChat.id;
+
+        if (c.blockedByMe) {
+          canSend = false;
+          banner.style.display = "flex";
+          banner.innerHTML = `
+            <span>You have blocked this user!</span>
+            <button class="btn ok" id="bannerUnblockBtn" style="padding:6px 10px;">Unblock</button>
+          `;
+          document.getElementById("bannerUnblockBtn").addEventListener("click", async () => {
+            c.blockedByMe = false;
+            saveState();
+            renderAll();
+            await postSignal({ type: "unblock_user", from: state.me.id, to: activeChat.id });
+          });
+        } else if (c.blockedByThem) {
+          canSend = false;
+          banner.style.display = "flex";
+          banner.innerHTML = `<span>This user has blocked you!</span>`;
+        } else if (c.unfriended) {
+          canSend = false;
+          banner.style.display = "flex";
+          banner.innerHTML = `<span>You are no longer friends with this user.</span>`;
+        }
+      } else {
+        const g = state.groups[activeChat.id];
+        if (!g || (g.banned || []).includes(state.me.id)) {
+          activeChat = null;
+          renderChat();
+          return;
+        }
+        document.getElementById("chatTitle").textContent = g.name;
+        document.getElementById("chatSubtitle").textContent = `${(g.members || []).length} members`;
+        membersBtn.style.display = "inline-block";
+        editGroupBtn.style.display = g.ownerId === state.me.id ? "inline-block" : "none";
+      }
+
+      composer.style.display = canSend ? "flex" : "none";
+
+      const msgs = getMessages(activeChat.kind, activeChat.id).filter(m => !m.deletedForMe);
+      const box = document.getElementById("messagesBox");
+      box.innerHTML = "";
+
+      msgs.forEach(m => {
+        const wrap = document.createElement("div");
+        wrap.className = `bubble-wrap ${m.fromMe ? "me" : "them"}`;
+
+        const bubble = document.createElement("div");
+        bubble.className = `bubble ${m.fromMe ? "me" : "them"}`;
+
+        let html = "";
+        if (activeChat.kind === "group" && !m.fromMe) {
+          html += `<div class="sender-label">${escapeHtml(m.fromName || getDisplayName(m.from))}</div>`;
+        }
+        if (m.replyTo) {
+          html += `<div class="reply-quote"><strong>${escapeHtml(m.replyTo.senderName)}</strong>: ${escapeHtml(m.replyTo.text)}</div>`;
+        }
+        html += `<div>${escapeHtml(m.deletedForAll ? "This message was deleted" : m.text)}</div>`;
+        html += `<div class="meta">${new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${m.edited && !m.deletedForAll ? " · edited" : ""}</div>`;
+
+        bubble.innerHTML = html;
+        attachSwipeToReply(bubble, m);
+        attachLongPress(bubble, LONG_PRESS_MS, () => openMessageOptions(m));
+
+        wrap.appendChild(bubble);
+        box.appendChild(wrap);
+      });
+
+      box.scrollTop = box.scrollHeight;
     }
 
     function renderProfile() {
-      document.getElementById("nameInput").value = state.me.name || "";
+      const displayName = (state.me.name || "").trim() || state.me.id;
+      document.getElementById("nameInput").value = displayName;
       document.getElementById("myIdText").textContent = state.me.id;
-      document.getElementById("relayUrlInput").value = state.relayUrl || "";
-      document.getElementById("headerSub").textContent = `${state.me.name} · ${state.me.id}`;
+      document.getElementById("headerSub").textContent = `${displayName} · ${state.me.id}`;
     }
 
     function renderAll() {
+      renderChatsList();
       renderFriends();
       renderIncoming();
+      renderGroupPickerAndList();
       renderChat();
       renderProfile();
       updatePollBadge();
     }
 
-    function openChat(peerId) {
-      activePeerId = peerId;
+    function openChat(kind, id) {
+      activeChat = { kind, id };
+      clearReplyTarget();
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === "chatsTab"));
+      document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === "chatsTab"));
       markActive();
       renderChat();
+    }
+
+    function finalizeFirstTimeName(rawName) {
+      const cleaned = (rawName || "").trim();
+      state.me.name = cleaned || state.me.id;
+      state.hasSetName = true;
+      saveState();
+      document.getElementById("firstTimeModal").classList.remove("active");
+      renderAll();
+    }
+
+    function maybeOpenFirstTimeModal() {
+      if (state.hasSetName) return;
+      document.getElementById("modalDefaultId").textContent = state.me.id;
+      const input = document.getElementById("firstTimeNameInput");
+      input.value = "";
+      document.getElementById("firstTimeModal").classList.add("active");
+      setTimeout(() => input.focus(), 50);
     }
 
     document.querySelectorAll(".tab-btn").forEach(btn => {
@@ -686,8 +1466,11 @@
         document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
         btn.classList.add("active");
         document.getElementById(btn.dataset.tab).classList.add("active");
-        activePeerId = null;
-        renderChat();
+        if (btn.dataset.tab !== "chatsTab") {
+          activeChat = null;
+          renderChat();
+        }
+        renderAll();
       });
     });
 
@@ -696,19 +1479,24 @@
       const target = input.value.trim().toUpperCase();
       if (!target || target === state.me.id) return;
       const reqId = "REQ-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+      const existing = state.contacts[target];
       state.contacts[target] = {
         id: target,
-        name: target,
-        state: "pending",
+        name: existing?.name || target,
+        state: existing?.state === "accepted" ? "accepted" : "pending",
+        unfriended: false,
+        blockedByMe: existing?.blockedByMe || false,
+        blockedByThem: existing?.blockedByThem || false,
         reqId,
         sentAt: Date.now()
       };
       input.value = "";
       markActive();
-      renderFriends();
+      renderAll();
       await postSignal({
         type: "friend_req",
         from: state.me.id,
+        from_name: getDisplayName(state.me.id),
         to: target,
         req_id: reqId
       });
@@ -717,37 +1505,252 @@
     document.getElementById("sendMsgBtn").addEventListener("click", async () => {
       const input = document.getElementById("msgInput");
       const text = input.value.trim();
-      if (!text || !activePeerId) return;
-      if (!state.messages[activePeerId]) state.messages[activePeerId] = [];
-      state.messages[activePeerId].push({
-        id: Date.now(),
+      if (!text || !activeChat) return;
+
+      const msgId = "MSG-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
+      const ts = Date.now();
+      const msgs = getMessages(activeChat.kind, activeChat.id);
+      msgs.push({
+        id: msgId,
+        from: state.me.id,
+        fromName: getDisplayName(state.me.id),
         fromMe: true,
         text,
-        ts: Date.now()
+        replyTo: replyDraft,
+        edited: false,
+        deletedForAll: false,
+        deletedForMe: false,
+        ts
       });
+
+      const currentReply = replyDraft;
       input.value = "";
+      clearReplyTarget();
       markActive();
       renderChat();
-      await postSignal({
-        type: "chat",
-        from: state.me.id,
-        to: activePeerId,
-        text
-      });
+
+      if (activeChat.kind === "friend") {
+        await postSignal({
+          type: "chat",
+          msg_id: msgId,
+          from: state.me.id,
+          from_name: getDisplayName(state.me.id),
+          to: activeChat.id,
+          text,
+          reply_to: currentReply,
+          ts
+        });
+      } else {
+        const g = state.groups[activeChat.id];
+        const targets = (g?.members || []).filter(m => m !== state.me.id && !(g.banned || []).includes(m));
+        for (const memberId of targets) {
+          await postSignal({
+            type: "group_chat",
+            msg_id: msgId,
+            group_id: activeChat.id,
+            from: state.me.id,
+            from_name: getDisplayName(state.me.id),
+            to: memberId,
+            text,
+            reply_to: currentReply,
+            ts
+          });
+        }
+      }
     });
 
-    document.getElementById("backToListBtn").addEventListener("click", () => {
-      activePeerId = null;
+    document.getElementById("backToChatsBtn").addEventListener("click", () => {
+      activeChat = null;
       renderChat();
+      renderChatsList();
+    });
+
+    document.getElementById("clearChatBtn").addEventListener("click", () => {
+      if (!activeChat) return;
+      state.messages[getChatKey(activeChat.kind, activeChat.id)] = [];
+      saveState();
+      renderChat();
+      renderChatsList();
+    });
+
+    document.getElementById("createGroupBtn").addEventListener("click", async () => {
+      const nameInput = document.getElementById("newGroupNameInput");
+      const groupName = nameInput.value.trim();
+      if (!groupName) return;
+
+      const selected = Array.from(document.querySelectorAll(".group-member-chk:checked")).map(c => c.value);
+      const members = Array.from(new Set([state.me.id, ...selected]));
+      const groupId = "GRP-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+
+      const groupObj = {
+        id: groupId,
+        name: groupName,
+        ownerId: state.me.id,
+        members,
+        banned: []
+      };
+
+      state.groups[groupId] = groupObj;
+      nameInput.value = "";
+      document.querySelectorAll(".group-member-chk").forEach(c => (c.checked = false));
+      saveState();
+      renderAll();
+
+      for (const memberId of members) {
+        if (memberId !== state.me.id) {
+          await postSignal({
+            type: "group_create",
+            from: state.me.id,
+            to: memberId,
+            group: groupObj
+          });
+        }
+      }
+    });
+
+    document.getElementById("editGroupNameBtn").addEventListener("click", async () => {
+      if (!activeChat || activeChat.kind !== "group") return;
+      const g = state.groups[activeChat.id];
+      if (!g || g.ownerId !== state.me.id) return;
+      const updated = prompt("New group name:", g.name);
+      if (updated === null) return;
+      const clean = updated.trim();
+      if (!clean) return;
+      g.name = clean;
+      saveState();
+      renderAll();
+      for (const memberId of g.members || []) {
+        if (memberId !== state.me.id) {
+          await postSignal({
+            type: "group_update",
+            from: state.me.id,
+            to: memberId,
+            group_id: g.id,
+            name: g.name,
+            members: g.members,
+            banned: g.banned,
+            ownerId: g.ownerId
+          });
+        }
+      }
+    });
+
+    function openMembersModal() {
+      if (!activeChat || activeChat.kind !== "group") return;
+      const g = state.groups[activeChat.id];
+      if (!g) return;
+      const box = document.getElementById("membersListBox");
+      box.innerHTML = "";
+
+      (g.members || []).forEach(memberId => {
+        const row = document.createElement("div");
+        row.className = "member-item";
+        const isOwner = g.ownerId === memberId;
+        row.innerHTML = `
+          <div>
+            <div style="font-weight:600;font-size:14px;">${escapeHtml(getDisplayName(memberId))}</div>
+            <div class="small-note">${escapeHtml(memberId)}</div>
+          </div>
+          <span class="status-tag ${isOwner ? "st-ok" : "st-exists"}">${isOwner ? "Owner" : "Member"}</span>
+        `;
+
+        if (g.ownerId === state.me.id && memberId !== state.me.id) {
+          attachLongPress(row, LONG_PRESS_MS, () => {
+            openActionSheet(`${getDisplayName(memberId)} (${memberId})`, [
+              {
+                label: "Kick from Group",
+                variant: "secondary",
+                onClick: async () => {
+                  g.members = (g.members || []).filter(id => id !== memberId);
+                  saveState();
+                  openMembersModal();
+                  renderAll();
+                  for (const id of [...g.members, memberId]) {
+                    if (id !== state.me.id) {
+                      await postSignal({
+                        type: "group_update",
+                        from: state.me.id,
+                        to: id,
+                        group_id: g.id,
+                        name: g.name,
+                        members: g.members,
+                        banned: g.banned,
+                        ownerId: g.ownerId
+                      });
+                    }
+                  }
+                }
+              },
+              {
+                label: "Ban from Group",
+                variant: "danger",
+                onClick: async () => {
+                  g.members = (g.members || []).filter(id => id !== memberId);
+                  g.banned = Array.from(new Set([...(g.banned || []), memberId]));
+                  saveState();
+                  openMembersModal();
+                  renderAll();
+                  for (const id of [...g.members, memberId]) {
+                    if (id !== state.me.id) {
+                      await postSignal({
+                        type: "group_update",
+                        from: state.me.id,
+                        to: id,
+                        group_id: g.id,
+                        name: g.name,
+                        members: g.members,
+                        banned: g.banned,
+                        ownerId: g.ownerId
+                      });
+                    }
+                  }
+                }
+              },
+              {
+                label: "Pass Ownership",
+                variant: "ok",
+                onClick: async () => {
+                  g.ownerId = memberId;
+                  saveState();
+                  openMembersModal();
+                  renderAll();
+                  for (const id of g.members || []) {
+                    if (id !== state.me.id) {
+                      await postSignal({
+                        type: "group_update",
+                        from: state.me.id,
+                        to: id,
+                        group_id: g.id,
+                        name: g.name,
+                        members: g.members,
+                        banned: g.banned,
+                        ownerId: g.ownerId
+                      });
+                    }
+                  }
+                }
+              }
+            ]);
+          });
+        }
+
+        box.appendChild(row);
+      });
+
+      document.getElementById("membersModal").classList.add("active");
+    }
+
+    document.getElementById("groupMembersBtn").addEventListener("click", openMembersModal);
+    document.getElementById("closeMembersModalBtn").addEventListener("click", () => {
+      document.getElementById("membersModal").classList.remove("active");
     });
 
     document.getElementById("saveNameBtn").addEventListener("click", () => {
       const val = document.getElementById("nameInput").value.trim();
-      if (val) {
-        state.me.name = val;
-        saveState();
-        renderProfile();
-      }
+      state.me.name = val || state.me.id;
+      state.hasSetName = true;
+      saveState();
+      renderAll();
     });
 
     document.getElementById("copyIdBtn").addEventListener("click", () => {
@@ -756,19 +1759,26 @@
       setTimeout(() => (document.getElementById("copyIdBtn").textContent = "Copy"), 1200);
     });
 
-    document.getElementById("saveRelayBtn").addEventListener("click", () => {
-      state.relayUrl = document.getElementById("relayUrlInput").value.trim();
-      saveState();
-      alert("Relay URL saved.");
-    });
-
     document.getElementById("syncNowBtn").addEventListener("click", async () => {
       markActive();
       await pollRelay();
     });
 
+    document.getElementById("confirmNameBtn").addEventListener("click", () => {
+      finalizeFirstTimeName(document.getElementById("firstTimeNameInput").value);
+    });
+
+    document.getElementById("skipNameBtn").addEventListener("click", () => {
+      finalizeFirstTimeName("");
+    });
+
+    document.getElementById("firstTimeNameInput").addEventListener("keydown", e => {
+      if (e.key === "Enter") finalizeFirstTimeName(e.target.value);
+    });
+
     setInterval(renderFriends, 5000);
     renderAll();
+    maybeOpenFirstTimeModal();
     schedulePoll();
     pollRelay();
   </script>
