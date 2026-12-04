@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Chatly</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #131a26;
+      --surface-2: #1a2334;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #f3f6fb;
+      --muted: #8e9bb0;
+      --accent: #4f8cff;
+      --accent-soft: rgba(79, 140, 255, 0.16);
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --radius: 16px;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #4f8cff, #7c5cff);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 17px;
+      line-height: 1.1;
+    }
+
+    .poll-pill {
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: #9ec0ff;
+      border: 1px solid rgba(79, 140, 255, 0.28);
+      white-space: nowrap;
+    }
+
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      background: none;
+      border: none;
+      color: var(--muted);
+      padding: 11px 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      position: relative;
+    }
+
+    .tab-btn.active {
+      color: var(--text);
+      border-bottom-color: var(--accent);
+    }
+
+    .badge {
+      background: var(--accent);
+      color: white;
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      margin-left: 4px;
+    }
+
+    main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .panel {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+      height: 100%;
+    }
+
+    .panel.active {
+      display: flex;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+    }
+
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 14px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    input {
+      width: 100%;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 11px 12px;
+      font-size: 14px;
+      outline: none;
+    }
+
+    input:focus {
+      border-color: var(--accent);
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    button.btn {
+      background: var(--accent);
+      color: white;
+      border: none;
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    button.btn.secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    button.btn.ok {
+      background: var(--ok);
+      color: #07130b;
+    }
+
+    button.btn.danger {
+      background: var(--danger);
+    }
+
+    .id-box {
+      background: var(--surface-2);
+      border: 1px dashed rgba(255, 255, 255, 0.18);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-family: monospace;
+      font-size: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .friend-item, .req-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 12px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      margin-top: 8px;
+    }
+
+    .friend-item.clickable {
+      cursor: pointer;
+    }
+
+    .status-tag {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+
+    .st-pending { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+    .st-exists  { background: rgba(79, 140, 255, 0.16); color: #9ec0ff; }
+    .st-ok      { background: rgba(34, 197, 94, 0.16); color: #86efac; }
+    .st-no      { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+
+    .chat-view {
+      display: none;
+      flex-direction: column;
+      flex: 1;
+      gap: 10px;
+      min-height: 0;
+    }
+
+    .chat-view.active {
+      display: flex;
+    }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 4px 2px;
+    }
+
+    .bubble {
+      max-width: 78%;
+      padding: 10px 13px;
+      border-radius: 15px;
+      font-size: 14px;
+      line-height: 1.35;
+      word-wrap: break-word;
+    }
+
+    .bubble.me {
+      align-self: flex-end;
+      background: var(--accent);
+      color: white;
+      border-bottom-right-radius: 4px;
+    }
+
+    .bubble.them {
+      align-self: flex-start;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+    }
+
+    .meta {
+      font-size: 10px;
+      opacity: 0.7;
+      margin-top: 4px;
+    }
+
+    .small-note {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">C</div>
+      <div>
+        <div class="brand-title">Chatly</div>
+        <div class="small-note" id="headerSub">Local-first text relay</div>
+      </div>
+    </div>
+    <div class="row">
+      <span class="poll-pill" id="pollBadge">Poll: 3s</span>
+      <button class="btn secondary" id="syncNowBtn" style="padding:7px 10px;">Sync</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="chatsTab">Chats</button>
+    <button class="tab-btn" data-tab="requestsTab">Requests <span class="badge" id="reqBadge" style="display:none;">0</span></button>
+    <button class="tab-btn" data-tab="profileTab">Profile</button>
+  </nav>
+
+  <main>
+    <!-- CHATS & CONTACTS TAB -->
+    <section class="panel active" id="chatsTab">
+      <div id="contactListView">
+        <div class="card">
+          <h3>Add Friend by ID</h3>
+          <div class="row">
+            <input id="targetIdInput" placeholder="e.g. CHT-8F42A1" autocomplete="off" />
+            <button class="btn" id="addFriendBtn">Add</button>
+          </div>
+          <p class="small-note" style="margin:8px 0 0;">
+            Sends a request signal. If no reply arrives within 60s, it shows "No response yet" rather than claiming the ID cannot exist.
+          </p>
+        </div>
+
+        <div class="card">
+          <h3>Friends & Outgoing Requests</h3>
+          <div id="friendsContainer" class="small-note">No friends or requests yet.</div>
+        </div>
+      </div>
+
+      <div class="chat-view" id="activeChatView">
+        <div class="row">
+          <button class="btn secondary" id="backToListBtn">← Back</button>
+          <strong id="chatPeerName" style="font-size:15px;"></strong>
+        </div>
+        <div class="messages" id="messagesBox"></div>
+        <div class="row">
+          <input id="msgInput" placeholder="Write a text message..." />
+          <button class="btn" id="sendMsgBtn">Send</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- INCOMING REQUESTS TAB -->
+    <section class="panel" id="requestsTab">
+      <div class="card">
+        <h3>Incoming Friend Requests</h3>
+        <p class="small-note" style="margin:0 0 8px;">
+          When polled, your phone sends a tiny "exists" signal automatically, then waits for you to accept or reject.
+        </p>
+        <div id="incomingContainer" class="small-note">No incoming requests.</div>
+      </div>
+    </section>
+
+    <!-- PROFILE & RELAY TAB -->
+    <section class="panel" id="profileTab">
+      <div class="card">
+        <h3>Your Local Identity</h3>
+        <label>Display Name</label>
+        <div class="row" style="margin-bottom:10px;">
+          <input id="nameInput" placeholder="Your name" />
+          <button class="btn" id="saveNameBtn">Save</button>
+        </div>
+        <label>Your Chatly ID (stored locally on this phone)</label>
+        <div class="id-box">
+          <span id="myIdText"></span>
+          <button class="btn secondary" id="copyIdBtn" style="padding:6px 10px;">Copy</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Render Relay URL</h3>
+        <label>HTTPS URL of your Render Flask service</label>
+        <div class="row">
+          <input id="relayUrlInput" placeholder="https://chatly-relay.onrender.com" />
+          <button class="btn" id="saveRelayBtn">Save</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = "chatly_state_v1";
+    const ACTIVE_POLL_MS = 3000;
+    const IDLE_POLL_MS = 60000;
+    const ACTIVE_WINDOW_MS = 5 * 60 * 1000;
+    const EXIST_TIMEOUT_MS = 60000;
+
+    function randomId() {
+      const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      let out = "CHT-";
+      for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
+      return out;
+    }
+
+    function loadState() {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+      if (saved && saved.me && saved.me.id) return saved;
+      return {
+        me: { id: randomId(), name: "Friend" },
+        relayUrl: "",
+        lastPollId: 0,
+        lastActivityAt: Date.now(),
+        contacts: {},   // peerId -> { id, name, state: 'pending'|'exists'|'accepted'|'rejected', reqId, sentAt }
+        incoming: [],   // [ { reqId, from, ackedExists, decision: null|'accepted'|'rejected' } ]
+        messages: {}    // peerId -> [ { id, fromMe, text, ts } ]
+      };
+    }
+
+    let state = loadState();
+    let activePeerId = null;
+    let pollTimer = null;
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function markActive() {
+      state.lastActivityAt = Date.now();
+      saveState();
+      schedulePoll();
+    }
+
+    function currentPollInterval() {
+      return (Date.now() - state.lastActivityAt) <= ACTIVE_WINDOW_MS ? ACTIVE_POLL_MS : IDLE_POLL_MS;
+    }
+
+    function updatePollBadge() {
+      const ms = currentPollInterval();
+      document.getElementById("pollBadge").textContent = `Poll: ${ms === ACTIVE_POLL_MS ? "3s" : "60s"}`;
+    }
+
+    function schedulePoll() {
+      if (pollTimer) clearTimeout(pollTimer);
+      updatePollBadge();
+      pollTimer = setTimeout(async () => {
+        await pollRelay();
+        schedulePoll();
+      }, currentPollInterval());
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    async function postSignal(payload) {
+      if (!state.relayUrl) {
+        alert("Set your Render Relay URL in the Profile tab first.");
+        return false;
+      }
+      const url = state.relayUrl.replace(/\/+$/, "") + "/signal";
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      return res.ok;
+    }
+
+    async function pollRelay() {
+      if (!state.relayUrl || !state.me.id) return;
+      try {
+        const base = state.relayUrl.replace(/\/+$/, "");
+        const url = `${base}/poll?user_id=${encodeURIComponent(state.me.id)}&since_id=${state.lastPollId}`;
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const data = await res.json();
+        const items = data.items || [];
+        let gotNew = false;
+
+        for (const pkt of items) {
+          if (pkt.id > state.lastPollId) state.lastPollId = pkt.id;
+
+          if (pkt.type === "friend_req") {
+            const existsAlready = state.incoming.some(r => r.reqId === pkt.req_id);
+            if (!existsAlready) {
+              state.incoming.push({
+                reqId: pkt.req_id || String(pkt.id),
+                from: pkt.from,
+                ackedExists: false,
+                decision: null
+              });
+              gotNew = true;
+            }
+            const item = state.incoming.find(r => r.reqId === (pkt.req_id || String(pkt.id)));
+            if (item && !item.ackedExists) {
+              item.ackedExists = true;
+              await postSignal({
+                type: "friend_ack",
+                from: state.me.id,
+                to: pkt.from,
+                req_id: item.reqId,
+                status: "exists"
+              });
+            }
+          } else if (pkt.type === "friend_ack") {
+            const c = state.contacts[pkt.from];
+            if (c) {
+              if (pkt.status === "exists" && c.state === "pending") {
+                c.state = "exists";
+                gotNew = true;
+              } else if (pkt.status === "accepted") {
+                c.state = "accepted";
+                if (!state.messages[pkt.from]) state.messages[pkt.from] = [];
+                gotNew = true;
+              } else if (pkt.status === "rejected") {
+                c.state = "rejected";
+                gotNew = true;
+              }
+            }
+          } else if (pkt.type === "chat") {
+            if (!state.messages[pkt.from]) state.messages[pkt.from] = [];
+            state.messages[pkt.from].push({
+              id: pkt.id,
+              fromMe: false,
+              text: pkt.text,
+              ts: Date.now()
+            });
+            if (!state.contacts[pkt.from]) {
+              state.contacts[pkt.from] = { id: pkt.from, name: pkt.from, state: "accepted" };
+            }
+            gotNew = true;
+          }
+        }
+
+        if (gotNew) {
+          state.lastActivityAt = Date.now();
+        }
+        saveState();
+        renderAll();
+      } catch (_) {
+        // Ignore transient network or cold-start errors during background poll
+      }
+    }
+
+    function statusBadge(contact) {
+      const elapsed = Date.now() - (contact.sentAt || 0);
+      if (contact.state === "accepted") return `<span class="status-tag st-ok">Connected</span>`;
+      if (contact.state === "rejected") return `<span class="status-tag st-no">Declined</span>`;
+      if (contact.state === "exists") return `<span class="status-tag st-exists">ID active · awaiting reply</span>`;
+      if (elapsed > EXIST_TIMEOUT_MS) return `<span class="status-tag st-no">No response yet</span>`;
+      return `<span class="status-tag st-pending">Pending</span>`;
+    }
+
+    function renderFriends() {
+      const box = document.getElementById("friendsContainer");
+      const list = Object.values(state.contacts);
+      if (!list.length) {
+        box.innerHTML = "No friends or requests yet.";
+        return;
+      }
+      box.innerHTML = list.map(c => {
+        const canChat = c.state === "accepted";
+        return `
+          <div class="friend-item ${canChat ? "clickable" : ""}" data-peer="${escapeHtml(c.id)}">
+            <div>
+              <div style="font-weight:600;font-size:14px;">${escapeHtml(c.name || c.id)}</div>
+              <div class="small-note" style="font-family:monospace;">${escapeHtml(c.id)}</div>
+            </div>
+            ${statusBadge(c)}
+          </div>
+        `;
+      }).join("");
+
+      box.querySelectorAll(".friend-item.clickable").forEach(el => {
+        el.addEventListener("click", () => openChat(el.dataset.peer));
+      });
+    }
+
+    function renderIncoming() {
+      const box = document.getElementById("incomingContainer");
+      const badge = document.getElementById("reqBadge");
+      const pending = state.incoming.filter(r => !r.decision);
+      if (pending.length) {
+        badge.style.display = "inline-block";
+        badge.textContent = String(pending.length);
+      } else {
+        badge.style.display = "none";
+      }
+
+      if (!state.incoming.length) {
+        box.innerHTML = "No incoming requests.";
+        return;
+      }
+
+      box.innerHTML = state.incoming.map(r => `
+        <div class="req-item">
+          <div>
+            <div style="font-weight:600;font-size:14px;">From ${escapeHtml(r.from)}</div>
+            <div class="small-note">${r.decision ? "Decision: " + escapeHtml(r.decision) : "Exists ping sent · Waiting on you"}</div>
+          </div>
+          ${!r.decision ? `
+            <div class="row">
+              <button class="btn ok" data-req="${escapeHtml(r.reqId)}" data-act="accepted">Accept</button>
+              <button class="btn danger" data-req="${escapeHtml(r.reqId)}" data-act="rejected">Reject</button>
+            </div>
+          ` : ""}
+        </div>
+      `).join("");
+
+      box.querySelectorAll("button[data-req]").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          const req = state.incoming.find(x => x.reqId === btn.dataset.req);
+          if (!req) return;
+          const decision = btn.dataset.act;
+          req.decision = decision;
+          if (decision === "accepted" && !state.contacts[req.from]) {
+            state.contacts[req.from] = { id: req.from, name: req.from, state: "accepted" };
+          }
+          await postSignal({
+            type: "friend_ack",
+            from: state.me.id,
+            to: req.from,
+            req_id: req.reqId,
+            status: decision
+          });
+          markActive();
+          renderAll();
+        });
+      });
+    }
+
+    function renderChat() {
+      const view = document.getElementById("activeChatView");
+      const listView = document.getElementById("contactListView");
+      if (!activePeerId) {
+        view.classList.remove("active");
+        listView.style.display = "block";
+        return;
+      }
+      listView.style.display = "none";
+      view.classList.add("active");
+      const peer = state.contacts[activePeerId] || { id: activePeerId, name: activePeerId };
+      document.getElementById("chatPeerName").textContent = peer.name || peer.id;
+
+      const msgs = state.messages[activePeerId] || [];
+      const msgBox = document.getElementById("messagesBox");
+      msgBox.innerHTML = msgs.map(m => `
+        <div class="bubble ${m.fromMe ? "me" : "them"}">
+          <div>${escapeHtml(m.text)}</div>
+          <div class="meta">${new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</div>
+        </div>
+      `).join("");
+      msgBox.scrollTop = msgBox.scrollHeight;
+    }
+
+    function renderProfile() {
+      document.getElementById("nameInput").value = state.me.name || "";
+      document.getElementById("myIdText").textContent = state.me.id;
+      document.getElementById("relayUrlInput").value = state.relayUrl || "";
+      document.getElementById("headerSub").textContent = `${state.me.name} · ${state.me.id}`;
+    }
+
+    function renderAll() {
+      renderFriends();
+      renderIncoming();
+      renderChat();
+      renderProfile();
+      updatePollBadge();
+    }
+
+    function openChat(peerId) {
+      activePeerId = peerId;
+      markActive();
+      renderChat();
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(btn.dataset.tab).classList.add("active");
+        activePeerId = null;
+        renderChat();
+      });
+    });
+
+    document.getElementById("addFriendBtn").addEventListener("click", async () => {
+      const input = document.getElementById("targetIdInput");
+      const target = input.value.trim().toUpperCase();
+      if (!target || target === state.me.id) return;
+      const reqId = "REQ-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+      state.contacts[target] = {
+        id: target,
+        name: target,
+        state: "pending",
+        reqId,
+        sentAt: Date.now()
+      };
+      input.value = "";
+      markActive();
+      renderFriends();
+      await postSignal({
+        type: "friend_req",
+        from: state.me.id,
+        to: target,
+        req_id: reqId
+      });
+    });
+
+    document.getElementById("sendMsgBtn").addEventListener("click", async () => {
+      const input = document.getElementById("msgInput");
+      const text = input.value.trim();
+      if (!text || !activePeerId) return;
+      if (!state.messages[activePeerId]) state.messages[activePeerId] = [];
+      state.messages[activePeerId].push({
+        id: Date.now(),
+        fromMe: true,
+        text,
+        ts: Date.now()
+      });
+      input.value = "";
+      markActive();
+      renderChat();
+      await postSignal({
+        type: "chat",
+        from: state.me.id,
+        to: activePeerId,
+        text
+      });
+    });
+
+    document.getElementById("backToListBtn").addEventListener("click", () => {
+      activePeerId = null;
+      renderChat();
+    });
+
+    document.getElementById("saveNameBtn").addEventListener("click", () => {
+      const val = document.getElementById("nameInput").value.trim();
+      if (val) {
+        state.me.name = val;
+        saveState();
+        renderProfile();
+      }
+    });
+
+    document.getElementById("copyIdBtn").addEventListener("click", () => {
+      navigator.clipboard?.writeText(state.me.id);
+      document.getElementById("copyIdBtn").textContent = "Copied";
+      setTimeout(() => (document.getElementById("copyIdBtn").textContent = "Copy"), 1200);
+    });
+
+    document.getElementById("saveRelayBtn").addEventListener("click", () => {
+      state.relayUrl = document.getElementById("relayUrlInput").value.trim();
+      saveState();
+      alert("Relay URL saved.");
+    });
+
+    document.getElementById("syncNowBtn").addEventListener("click", async () => {
+      markActive();
+      await pollRelay();
+    });
+
+    setInterval(renderFriends, 5000);
+    renderAll();
+    schedulePoll();
+    pollRelay();
+  </script>
+</body>
+</html>
