@@ -20,7 +20,8 @@ TTL_SECONDS = 3600
 PEER_TTL_SECONDS = 86400
 MAX_IMAGE_CHARS = 3_600_000
 MAX_AUDIO_CHARS = 4_500_000
-app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
+MAX_ENCRYPTED_TEXT_CHARS = 12_000_000
+app.config["MAX_CONTENT_LENGTH"] = 24 * 1024 * 1024
 state_lock = threading.Lock()
 
 ALLOWED_TYPES = {
@@ -73,11 +74,15 @@ def enqueue_packet_locked(target, pkt_type, sender, data, extra=None):
     if pkt_type == "friend_req_reply" and not raw_status:
         raw_status = "presence"
 
-    history_chunk = data.get("history_chunk") if pkt_type == "group_history_sync" and isinstance(data.get("history_chunk"), (list, str)) else None
+    history_chunk = (
+        data.get("history_chunk")
+        if pkt_type == "group_history_sync" and isinstance(data.get("history_chunk"), (list, str))
+        else None
+    )
     if isinstance(history_chunk, list):
         history_chunk = history_chunk[:25]
     elif isinstance(history_chunk, str):
-        history_chunk = history_chunk[:8_000_000]
+        history_chunk = history_chunk[:MAX_ENCRYPTED_TEXT_CHARS]
 
     packet = {
         "id": counter,
@@ -87,7 +92,11 @@ def enqueue_packet_locked(target, pkt_type, sender, data, extra=None):
         "from_name": str(data.get("from_name", ""))[:120] if data.get("from_name") else "",
         "to": target,
         "group_id": str(data.get("group_id", "")) if data.get("group_id") else None,
-        "text": str(data.get("text", ""))[:8_000_000] if pkt_type in {"chat", "group_chat", "msg_edit"} else "",
+        "text": (
+            str(data.get("text", ""))[:MAX_ENCRYPTED_TEXT_CHARS]
+            if pkt_type in {"chat", "group_chat", "msg_edit"}
+            else ""
+        ),
         "image": extra.get("image"),
         "audio": extra.get("audio"),
         "reply_to": data.get("reply_to") if isinstance(data.get("reply_to"), dict) else None,
@@ -202,7 +211,6 @@ def send_signal():
     with state_lock:
         cleanup_old_locked()
         known_peers[sender] = time.time()
-        known_peers.setdefault(target, time.time())
         pkt_id = enqueue_packet_locked(
             target=target,
             pkt_type=pkt_type,

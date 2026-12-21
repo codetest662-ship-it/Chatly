@@ -1708,8 +1708,8 @@
     }
 
     // Automatic device-to-device E2EE. Each Chatly account creates a local
-    // ECDH identity; public keys are exchanged through the relay, private keys
-    // never leave this browser. Messages use AES-256-GCM with fresh IVs.
+    // ECDH identity; public keys are exchanged through the relay and mirrored
+    // in chatlyStorage alongside localStorage. Messages use AES-256-GCM.
     const CHATLY_E2EE_PREFIX = "CHATLYAUTO1:";
     const peerPublicKeys = new Map();
     const peerKeySentAt = new Map();
@@ -1726,23 +1726,33 @@
       return out;
     }
     async function getLocalE2EEIdentity() {
-      if (localE2EEIdentity?.accountId === normalizeId(state?.me?.id)) return localE2EEIdentity;
+      const accountId = normalizeId(state?.me?.id);
+      if (!accountId) throw new Error("No active account.");
+      if (localE2EEIdentity?.accountId === accountId) return localE2EEIdentity;
       localE2EEIdentity = null;
       peerPublicKeys.clear(); peerKeySentAt.clear();
-      if (!state?.me?.id || !window.crypto?.subtle) throw new Error("This browser does not support secure message encryption.");
-      const storageKey = `chatly.e2ee.identity.${normalizeId(state.me.id)}`;
-      let saved = null;
-      try { saved = JSON.parse(localStorage.getItem(storageKey) || "null"); } catch (_) {}
+      if (!window.crypto?.subtle) throw new Error("This browser does not support secure message encryption.");
+
+      const relPath = `e2ee/${safeFilePart(accountId)}_identity.json`;
+      const storageKey = `chatly.e2ee.identity.${accountId}`;
+      let saved = await chatlyStorage.readJson(relPath, null);
+      if (!saved) {
+        try { saved = JSON.parse(localStorage.getItem(storageKey) || "null"); } catch (_) {}
+      }
       if (saved?.privateKey && saved?.publicKey) {
         const privateKey = await crypto.subtle.importKey("jwk", saved.privateKey, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveKey"]);
         const publicKey = await crypto.subtle.importKey("jwk", saved.publicKey, { name: "ECDH", namedCurve: "P-256" }, true, []);
-        localE2EEIdentity = { privateKey, publicKey, publicJwk: saved.publicKey, accountId: normalizeId(state.me.id) };
+        try { localStorage.setItem(storageKey, JSON.stringify(saved)); } catch (_) {}
+        void chatlyStorage.writeJson(relPath, saved);
+        localE2EEIdentity = { privateKey, publicKey, publicJwk: saved.publicKey, accountId };
       } else {
         const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey"]);
         const privateKey = await crypto.subtle.exportKey("jwk", pair.privateKey);
         const publicJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
-        localStorage.setItem(storageKey, JSON.stringify({ privateKey, publicKey: publicJwk }));
-        localE2EEIdentity = { privateKey: pair.privateKey, publicKey: pair.publicKey, publicJwk, accountId: normalizeId(state.me.id) };
+        const bundle = { privateKey, publicKey: publicJwk };
+        try { localStorage.setItem(storageKey, JSON.stringify(bundle)); } catch (_) {}
+        void chatlyStorage.writeJson(relPath, bundle);
+        localE2EEIdentity = { privateKey: pair.privateKey, publicKey: pair.publicKey, publicJwk, accountId };
       }
       return localE2EEIdentity;
     }
@@ -1760,42 +1770,49 @@
       if (!peerId || peerId === state.me.id || !jwk?.kty || jwk.crv !== "P-256") return;
       const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDH", namedCurve: "P-256" }, true, []);
       peerPublicKeys.set(peerId, key);
-      try { localStorage.setItem(`chatly.e2ee.peer.${normalizeId(state.me.id)}.${peerId}`, JSON.stringify(jwk)); } catch (_) {}
+      const accountId = normalizeId(state.me.id);
+      const relPath = `e2ee/${safeFilePart(accountId)}_peer_${safeFilePart(peerId)}.json`;
+      try { localStorage.setItem(`chatly.e2ee.peer.${accountId}.${peerId}`, JSON.stringify(jwk)); } catch (_) {}
+      void chatlyStorage.writeJson(relPath, jwk);
       await publishMyPublicKey(peerId);
     }
     async function loadPeerPublicKey(peerId) {
       peerId = normalizeId(peerId);
       if (peerPublicKeys.has(peerId)) return peerPublicKeys.get(peerId);
-      try {
-        const jwk = JSON.parse(localStorage.getItem(`chatly.e2ee.peer.${normalizeId(state.me.id)}.${peerId}`) || "null");
-        if (jwk) {
-          const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDH", namedCurve: "P-256" }, true, []);
-          peerPublicKeys.set(peerId, key); return key;
-        }
-      } catch (_) {}
+      const accountId = normalizeId(state.me.id);
+      const relPath = `e2ee/${safeFilePart(accountId)}_peer_${safeFilePart(peerId)}.json`;
+      let jwk = await chatlyStorage.readJson(relPath, null);
+      if (!jwk) {
+        try { jwk = JSON.parse(localStorage.getItem(`chatly.e2ee.peer.${accountId}.${peerId}`) || "null"); } catch (_) {}
+      }
+      if (jwk) {
+        const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDH", namedCurve: "P-256" }, true, []);
+        peerPublicKeys.set(peerId, key);
+        return key;
+      }
       return null;
     }
-    async function ensurePeerPublicKey(peerId) {
+    async function ensurePeerPublicKey(peerId, waitMs = 4000) {
       peerId = normalizeId(peerId);
       let key = await loadPeerPublicKey(peerId);
       if (key) return key;
       await publishMyPublicKey(peerId, true);
-      const until = Date.now() + 18000;
+      const until = Date.now() + waitMs;
       while (Date.now() < until) {
-        if (pollInFlight === false) await pollRelay();
+        if (!pollInFlight) await pollRelay();
         key = await loadPeerPublicKey(peerId);
         if (key) return key;
         await new Promise(resolve => setTimeout(resolve, 500));
       }
       throw new Error(`Could not establish encrypted connection with ${peerId}. Ask them to open Chatly and try again.`);
     }
-    async function derivePeerMessageKey(peerId) {
-      const [identity, publicKey] = await Promise.all([getLocalE2EEIdentity(), ensurePeerPublicKey(peerId)]);
+    async function derivePeerMessageKey(peerId, waitMs = 4000) {
+      const [identity, publicKey] = await Promise.all([getLocalE2EEIdentity(), ensurePeerPublicKey(peerId, waitMs)]);
       return crypto.subtle.deriveKey({ name: "ECDH", public: publicKey }, identity.privateKey,
         { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
     }
-    async function encryptChatlyObject(peerId, value) {
-      const key = await derivePeerMessageKey(peerId);
+    async function encryptChatlyObject(peerId, value, waitMs = 4000) {
+      const key = await derivePeerMessageKey(peerId, waitMs);
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const plain = new TextEncoder().encode(JSON.stringify(value));
       const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain);
@@ -1805,7 +1822,7 @@
       if (typeof envelope !== "string" || !envelope.startsWith(CHATLY_E2EE_PREFIX)) throw new Error("Message is not using automatic Chatly encryption");
       const box = JSON.parse(envelope.slice(CHATLY_E2EE_PREFIX.length));
       if (box.v !== 1) throw new Error("Unsupported encrypted message version");
-      const key = await derivePeerMessageKey(peerId);
+      const key = await derivePeerMessageKey(peerId, 2000);
       const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(box.i) }, key, b64ToBytes(box.c));
       return JSON.parse(new TextDecoder().decode(plain));
     }
@@ -1850,21 +1867,23 @@
       const targets = Array.from(new Set((targetIds || []).map(normalizeId))).filter(id => id && id !== state.me.id);
       for (const targetId of targets) {
         for (let idx = 0; idx < chunks.length; idx++) {
-          await postSignal({
-            type: "group_history_sync",
-            from: state.me.id,
-            from_name: getDisplayName(state.me.id),
-            to: targetId,
-            group_id: group.id,
-            name: group.name,
-            members: group.members,
-            banned: group.banned || [],
-            ownerId: group.ownerId,
-            prevOwnerId: prevOwnerId || group.ownerId,
-            history_chunk: await encryptChatlyObject(targetId, chunks[idx]),
-            chunk_index: idx,
-            chunk_total: chunks.length
-          });
+          try {
+            await postSignal({
+              type: "group_history_sync",
+              from: state.me.id,
+              from_name: getDisplayName(state.me.id),
+              to: targetId,
+              group_id: group.id,
+              name: group.name,
+              members: group.members,
+              banned: group.banned || [],
+              ownerId: group.ownerId,
+              prevOwnerId: prevOwnerId || group.ownerId,
+              history_chunk: await encryptChatlyObject(targetId, chunks[idx], 2500),
+              chunk_index: idx,
+              chunk_total: chunks.length
+            });
+          } catch (_) {}
         }
       }
     }
@@ -2454,6 +2473,14 @@
       ta.style.height = "auto";
       ta.style.height = Math.min(130, ta.scrollHeight) + "px";
       updateComposerIcon();
+    }
+
+    function keepComposerFocused() {
+      const ta = document.getElementById("msgInput");
+      if (!activeChat || document.getElementById("composerRow").style.display === "none") return;
+      requestAnimationFrame(() => {
+        ta.focus({ preventScroll: true });
+      });
     }
 
     function resolveReplyDisplay(msgs, replyTo) {
@@ -3097,8 +3124,10 @@
                 ? [normalizeId(activeChat.id)]
                 : (state.groups[activeChat.id]?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(state.groups[activeChat.id]?.banned || []).map(normalizeId).includes(id));
               for (const targetId of editTargets) {
-                const encrypted = await encryptChatlyObject(targetId, { text: msg.text });
-                await postSignal({ type: "msg_edit", from: state.me.id, to: targetId, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id, text: encrypted });
+                try {
+                  const encrypted = await encryptChatlyObject(targetId, { text: msg.text }, 2500);
+                  await postSignal({ type: "msg_edit", from: state.me.id, to: targetId, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id, text: encrypted });
+                } catch (_) {}
               }
             }
           });
@@ -3111,7 +3140,12 @@
             msg.deletedForAll = true; msg.text = "This message was deleted";
             msg.image = null; msg.audio = null; msg.hasImage = false; msg.hasAudio = false;
             saveState(); renderChat();
-            await postSignal({ type: "msg_del_all", from: state.me.id, to: activeChat.kind === "friend" ? activeChat.id : undefined, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id });
+            const delTargets = activeChat.kind === "friend"
+              ? [normalizeId(activeChat.id)]
+              : (state.groups[activeChat.id]?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(state.groups[activeChat.id]?.banned || []).map(normalizeId).includes(id));
+            for (const targetId of delTargets) {
+              await postSignal({ type: "msg_del_all", from: state.me.id, to: targetId, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id });
+            }
           }
         });
       }
@@ -3244,6 +3278,7 @@
               e.stopPropagation();
               const src = await loadImgSrc();
               if (src) openImageViewer(src);
+              else if (m.hasImage) showToast("Photo", "Photo was sent before you joined or isn't stored locally.");
             });
             bubble.appendChild(imgEl);
           }
@@ -3551,28 +3586,38 @@
       appendMessageUnique(msgs, msgObj);
       clearReplyTarget(); unreadBelowCount = 0; isUserScrolledUp = false;
       markActive(); renderChat();
+      keepComposerFocused();
 
       if (activeChat.kind === "friend") {
-        const encrypted = await encryptChatlyObject(normalizeId(activeChat.id), { text, image, audio, reply_to: currentReply });
-        const res = await postSignal({
-          type: "chat", msg_id: msgId, from: state.me.id, from_name: getDisplayName(state.me.id),
-          to: normalizeId(activeChat.id), text: encrypted, ts
-        });
-        if (!res.ok) alert(`Message saved locally, but relay rejected it (${res.error || res.status}).`);
+        const peerId = normalizeId(activeChat.id);
+        try {
+          const encrypted = await encryptChatlyObject(peerId, { text, image, audio, reply_to: currentReply }, 4500);
+          const res = await postSignal({
+            type: "chat", msg_id: msgId, from: state.me.id, from_name: getDisplayName(state.me.id),
+            to: peerId, text: encrypted, ts
+          });
+          if (!res.ok) alert(`Message saved locally, but relay rejected it (${res.error || res.status}).`);
+        } catch (e) {
+          alert(e?.message || "Could not encrypt message yet.");
+        }
       } else {
         const g = state.groups[activeChat.id];
         const targets = (g?.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
         let failed = 0;
         for (const memberId of targets) {
-          const encrypted = await encryptChatlyObject(memberId, { text, image, audio, reply_to: currentReply });
-          const res = await postSignal({
-            type: "group_chat", msg_id: msgId, group_id: activeChat.id,
-            from: state.me.id, from_name: getDisplayName(state.me.id),
-            to: memberId, text: encrypted, ts
-          });
-          if (!res.ok) failed++;
+          try {
+            const encrypted = await encryptChatlyObject(memberId, { text, image, audio, reply_to: currentReply }, 2500);
+            const res = await postSignal({
+              type: "group_chat", msg_id: msgId, group_id: activeChat.id,
+              from: state.me.id, from_name: getDisplayName(state.me.id),
+              to: memberId, text: encrypted, ts
+            });
+            if (!res.ok) failed++;
+          } catch (_) {
+            failed++;
+          }
         }
-        if (failed > 0) alert(`Group message saved locally, but failed to relay to ${failed} member(s).`);
+        if (failed > 0) alert(`Group message saved locally, but failed to relay to ${failed} member(s) (encryption key not ready yet).`);
       }
     }
 
@@ -3598,15 +3643,24 @@
         const text = msgInputEl.value.trim();
         if (!text || !activeChat) return;
         msgInputEl.value = ""; autoGrowComposer();
+        keepComposerFocused();
         await sendChatPayload({ text });
       }
     });
 
-    document.getElementById("voiceOrSendBtn").addEventListener("click", async () => {
+    const voiceOrSendBtn = document.getElementById("voiceOrSendBtn");
+    voiceOrSendBtn.addEventListener("pointerdown", e => {
+      if (msgInputEl.value.trim()) {
+        e.preventDefault();
+        keepComposerFocused();
+      }
+    });
+    voiceOrSendBtn.addEventListener("click", async () => {
       const text = msgInputEl.value.trim();
       if (text) {
         if (!activeChat) return;
         msgInputEl.value = ""; autoGrowComposer();
+        keepComposerFocused();
         await sendChatPayload({ text });
       } else if (mediaRecorder && mediaRecorder.state === "recording") {
         stopVoiceRecording("send");
