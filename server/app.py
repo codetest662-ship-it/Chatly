@@ -7,6 +7,7 @@ app = Flask(__name__)
 CORS(app)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+WWW_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "www"))
 
 # In-memory transient inbox per target user ID:
 # { target_id: [ { "id": 1, "type": "...", "from": "...", "to": "...", ... } ] }
@@ -41,7 +42,7 @@ def cleanup_old():
 @app.get("/")
 @app.get("/index.html")
 def serve_index():
-    return send_from_directory(BASE_DIR, "index.html")
+    return send_from_directory(WWW_DIR, "index.html")
 
 
 @app.get("/health")
@@ -115,3 +116,4 @@ def poll():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=5000)
+```[cite: 6, 7]
