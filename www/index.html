@@ -92,7 +92,7 @@
 
     .tabs {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(5, 1fr);
       background: var(--surface);
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
@@ -102,15 +102,15 @@
       background: none;
       border: none;
       color: var(--muted);
-      padding: 11px 4px;
-      font-size: 12px;
+      padding: 11px 2px;
+      font-size: 11px;
       font-weight: 600;
       cursor: pointer;
       border-bottom: 2px solid transparent;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 4px;
+      gap: 3px;
     }
 
     .tab-btn.active {
@@ -405,6 +405,79 @@
       border-bottom-left-radius: 4px;
     }
 
+    /* Voice message waveform player */
+    .voice-player {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 215px;
+      max-width: 270px;
+      margin-bottom: 2px;
+    }
+
+    .voice-top {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .voice-play-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(255, 255, 255, 0.94);
+      color: #0b0f17;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .bubble.them .voice-play-btn {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .voice-bars {
+      flex: 1;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      gap: 2.5px;
+      cursor: pointer;
+      touch-action: none;
+      padding: 2px 0;
+    }
+
+    .voice-bar {
+      flex: 1;
+      min-width: 2px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.34);
+      transition: background-color 0.08s linear;
+    }
+
+    .bubble.them .voice-bar {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    .voice-bar.played {
+      background: #ffffff;
+    }
+
+    .bubble.them .voice-bar.played {
+      background: var(--accent);
+    }
+
+    .voice-time {
+      align-self: flex-end;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      opacity: 0.92;
+      line-height: 1;
+    }
+
     .seen-label {
       font-size: 11px;
       color: #9ec0ff;
@@ -421,14 +494,6 @@
       margin-bottom: 4px;
       object-fit: contain;
       cursor: pointer;
-    }
-
-    .chat-audio {
-      display: block;
-      width: 240px;
-      max-width: 100%;
-      height: 38px;
-      margin-bottom: 4px;
     }
 
     .sender-label {
@@ -708,6 +773,7 @@
       <button class="tab-btn" data-tab="friendsTab">Friends</button>
       <button class="tab-btn" data-tab="requestsTab">Requests <span class="red-badge" id="reqBadge" style="display:none;">0</span></button>
       <button class="tab-btn" data-tab="groupsTab">Groups</button>
+      <button class="tab-btn" data-tab="profileTab">Profile</button>
     </nav>
 
     <main>
@@ -801,24 +867,6 @@
           <h3>Blocked People</h3>
           <div id="blockedContainer" class="small-note">No blocked people.</div>
         </div>
-
-        <div class="card">
-          <h3>Your Profile</h3>
-          <label>Display Name</label>
-          <div class="row" style="margin-bottom:10px;">
-            <input id="nameInput" placeholder="Your name" />
-            <button class="btn" id="saveNameBtn">Save</button>
-          </div>
-          <label>Your Chatly ID</label>
-          <div class="id-box" style="margin-bottom:12px;">
-            <span id="myIdText"></span>
-            <button class="btn secondary" id="copyIdBtn" style="padding:6px 10px;">Copy</button>
-          </div>
-          <div class="row">
-            <button class="btn secondary" id="switchAccountBtn" type="button" style="flex:1;">Switch / Create Account</button>
-            <button class="btn danger" id="logoutBtn" type="button">Log Out</button>
-          </div>
-        </div>
       </section>
 
       <section class="panel" id="requestsTab">
@@ -846,6 +894,29 @@
           <div id="groupsContainer" class="small-note">No groups yet.</div>
         </div>
       </section>
+
+      <section class="panel" id="profileTab">
+        <div class="card">
+          <h3>Your Profile</h3>
+          <label for="nameInput">Display Name (Required)</label>
+          <div class="row" style="margin-bottom:10px;">
+            <input id="nameInput" placeholder="Enter display name" />
+            <button class="btn" id="saveNameBtn">Save</button>
+          </div>
+          <div id="profileStatusNote" class="status-note" style="display:none;"></div>
+
+          <label style="margin-top:8px;">Your Chatly ID</label>
+          <div class="id-box" style="margin-bottom:14px;">
+            <span id="myIdText"></span>
+            <button class="btn secondary" id="copyIdBtn" style="padding:6px 10px;">Copy</button>
+          </div>
+
+          <div class="row">
+            <button class="btn secondary" id="accountsBtn" type="button" style="flex:1;">Accounts</button>
+            <button class="btn danger" id="logoutBtn" type="button">Log Out</button>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -862,19 +933,38 @@
 
   <div class="modal-backdrop" id="accountModal">
     <div class="modal-card">
-      <h2>Chatly Accounts</h2>
+      <div class="between">
+        <h2>Accounts</h2>
+        <div class="row">
+          <button class="btn secondary" id="openRecycleBinBtn" type="button" title="Recycle Bin" aria-label="Recycle Bin" style="padding:6px 10px;">🗑</button>
+          <button class="btn secondary" id="closeAccountModalBtn" type="button" style="display:none;padding:6px 10px;">✕</button>
+        </div>
+      </div>
       <p class="small-note" style="margin:0;">
-        Switch to an existing account or create a new Chatly ID. Each account keeps its own friends, outgoing requests, and messages.
+        Switch accounts, move accounts to the 30-day Recycle Bin, or create a new account.
       </p>
       <div id="savedAccountsList"></div>
       <div style="margin-top:4px;">
-        <label for="newAccountNameInput">New Account Display Name</label>
-        <input id="newAccountNameInput" placeholder="e.g. Second Account" autocomplete="off" />
+        <label for="newAccountNameInput">New Account Display Name (Required)</label>
+        <input id="newAccountNameInput" placeholder="Enter display name" autocomplete="off" />
+        <div id="accountModalError" class="status-note err" style="display:none;"></div>
       </div>
       <div class="row" style="justify-content:flex-end;">
-        <button class="btn secondary" id="closeAccountModalBtn" type="button" style="display:none;">Close</button>
         <button class="btn ok" id="createAccountBtn" type="button">Create New Account</button>
       </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="recycleBinModal">
+    <div class="modal-card">
+      <div class="between">
+        <h3>Recycle Bin</h3>
+        <button class="btn secondary" id="closeRecycleBinBtn" type="button" style="padding:5px 10px;">✕</button>
+      </div>
+      <p class="small-note" style="margin:0;">
+        Deleted accounts are permanently removed after 30 days.
+      </p>
+      <div id="recycleBinList"></div>
     </div>
   </div>
 
@@ -882,14 +972,14 @@
     <div class="modal-card">
       <h2>Welcome to Chatly</h2>
       <p class="small-note" style="margin:0;">
-        Add a display name for your profile.
+        A display name is required to continue.
       </p>
       <div>
-        <label for="firstTimeNameInput">Display Name</label>
-        <input id="firstTimeNameInput" placeholder="Enter your name (optional)" autocomplete="off" />
+        <label for="firstTimeNameInput">Display Name (Required)</label>
+        <input id="firstTimeNameInput" placeholder="Enter your name" autocomplete="off" />
+        <div id="firstTimeError" class="status-note err" style="display:none;"></div>
       </div>
       <div class="row" style="justify-content:flex-end;">
-        <button class="btn secondary" id="skipNameBtn" type="button">Use Chatly ID</button>
         <button class="btn" id="confirmNameBtn" type="button">Continue</button>
       </div>
     </div>
@@ -926,6 +1016,8 @@
     const LEGACY_STORAGE_KEY = "chatly_state_v2";
     const ACCOUNTS_KEY = "chatly_accounts_v1";
     const ACTIVE_ACCOUNT_KEY = "chatly_active_account_v1";
+    const RECYCLE_BIN_KEY = "chatly_accounts_recycle_bin_v1";
+    const RECYCLE_BIN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
     const DEFAULT_RELAY_URL = "https://chatly-v555.onrender.com";
     const ACTIVE_POLL_MS = 3000;
     const IDLE_POLL_MS = 60000;
@@ -960,10 +1052,10 @@
 
     function createEmptyAccountState(id, name = "", hasSetName = false) {
       const cleanId = normalizeId(id);
-      const cleanName = (name || "").trim() || cleanId;
+      const cleanName = (name || "").trim();
       return {
         me: { id: cleanId, name: cleanName },
-        hasSetName,
+        hasSetName: Boolean(hasSetName && cleanName),
         relayUrl: DEFAULT_RELAY_URL,
         relayBootId: null,
         lastPollId: 0,
@@ -982,9 +1074,10 @@
 
     function normalizeAccountState(raw, fallbackId) {
       const id = normalizeId(raw?.me?.id || fallbackId || randomId());
+      const cleanName = (raw?.me?.name || "").trim();
       return {
-        me: { id, name: (raw?.me?.name || "").trim() || id },
-        hasSetName: typeof raw?.hasSetName === "boolean" ? raw.hasSetName : true,
+        me: { id, name: cleanName },
+        hasSetName: Boolean(cleanName),
         relayUrl: raw?.relayUrl || DEFAULT_RELAY_URL,
         relayBootId: raw?.relayBootId || null,
         lastPollId: Number(raw?.lastPollId || 0),
@@ -1001,13 +1094,40 @@
       };
     }
 
+    function pruneRecycleBin(bin) {
+      const now = Date.now();
+      let changed = false;
+      const next = {};
+      for (const [id, entry] of Object.entries(bin || {})) {
+        const deletedAt = Number(entry?.deletedAt || 0);
+        if (deletedAt > 0 && (now - deletedAt) < RECYCLE_BIN_TTL_MS) {
+          next[id] = entry;
+        } else {
+          changed = true;
+        }
+      }
+      return { bin: next, changed };
+    }
+
     function loadAccountsStore() {
       let accounts = {};
+      let recycleBin = {};
       try {
         accounts = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || "{}") || {};
       } catch (_) {
         accounts = {};
       }
+      try {
+        recycleBin = JSON.parse(localStorage.getItem(RECYCLE_BIN_KEY) || "{}") || {};
+      } catch (_) {
+        recycleBin = {};
+      }
+      const pruned = pruneRecycleBin(recycleBin);
+      recycleBin = pruned.bin;
+      if (pruned.changed) {
+        try { localStorage.setItem(RECYCLE_BIN_KEY, JSON.stringify(recycleBin)); } catch (_) {}
+      }
+
       if (!Object.keys(accounts).length) {
         try {
           const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) || "null");
@@ -1020,9 +1140,9 @@
         } catch (_) {}
       }
       const activeId = localStorage.getItem(ACTIVE_ACCOUNT_KEY);
-      if (activeId && accounts[activeId]) return { accounts, activeId };
-      if (activeId === "__LOGGED_OUT__") return { accounts, activeId: null };
-      return { accounts, activeId: Object.keys(accounts)[0] || null };
+      if (activeId && accounts[activeId]) return { accounts, recycleBin, activeId };
+      if (activeId === "__LOGGED_OUT__") return { accounts, recycleBin, activeId: null };
+      return { accounts, recycleBin, activeId: Object.keys(accounts)[0] || null };
     }
 
     let store = loadAccountsStore();
@@ -1075,6 +1195,7 @@
     function persistAccountsStore() {
       try {
         localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(store.accounts));
+        localStorage.setItem(RECYCLE_BIN_KEY, JSON.stringify(store.recycleBin));
         if (store.activeId) localStorage.setItem(ACTIVE_ACCOUNT_KEY, store.activeId);
         else localStorage.setItem(ACTIVE_ACCOUNT_KEY, "__LOGGED_OUT__");
       } catch (_) {
@@ -1091,6 +1212,14 @@
 
     function setFriendStatusNote(msg, isErr = false) {
       const el = document.getElementById("friendStatusNote");
+      if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
+      el.style.display = "block";
+      el.className = `status-note${isErr ? " err" : ""}`;
+      el.textContent = msg;
+    }
+
+    function setProfileStatusNote(msg, isErr = false) {
+      const el = document.getElementById("profileStatusNote");
       if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
       el.style.display = "block";
       el.className = `status-note${isErr ? " err" : ""}`;
@@ -1272,6 +1401,193 @@
       }
       if (fallback) return fallback;
       throw new Error("Image too large to encode");
+    }
+
+    // Persistent voice audio controller (survives polling & re-renders)
+    const WAVEFORM_HEIGHTS = [
+      30, 52, 74, 46, 92, 68, 38, 84, 100, 62, 44, 78, 95, 56, 36, 72,
+      88, 50, 66, 90, 48, 76, 58, 40, 82, 64, 46, 70, 52, 34
+    ];
+    const audioPlayers = new Map(); // msgId -> { audio, src, duration, rafId }
+    let activeAudioMsgId = null;
+
+    function formatAudioClock(sec) {
+      if (!Number.isFinite(sec) || sec < 0) return "00:00";
+      const total = Math.floor(sec);
+      const mins = Math.floor(total / 60);
+      const rem = total % 60;
+      return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
+    }
+
+    function stopAudioRaf(entry) {
+      if (entry?.rafId) {
+        cancelAnimationFrame(entry.rafId);
+        entry.rafId = null;
+      }
+    }
+
+    function syncVoicePlayerUi(msgId) {
+      const entry = audioPlayers.get(msgId);
+      const el = document.querySelector(`[data-voice-msg-id="${CSS.escape(String(msgId))}"]`);
+      if (!entry || !el) return;
+
+      const audio = entry.audio;
+      const isPlaying = !audio.paused && !audio.ended;
+      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : (entry.duration || 0);
+      const cur = Math.min(dur || audio.currentTime || 0, audio.currentTime || 0);
+      const ratio = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
+
+      const btn = el.querySelector(".voice-play-btn");
+      if (btn) {
+        btn.innerHTML = isPlaying
+          ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>`
+          : `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg>`;
+        btn.setAttribute("aria-label", isPlaying ? "Pause voice message" : "Play voice message");
+      }
+
+      const bars = el.querySelectorAll(".voice-bar");
+      const playedCount = Math.round(ratio * bars.length);
+      bars.forEach((bar, i) => {
+        bar.classList.toggle("played", i < playedCount);
+      });
+
+      const timeEl = el.querySelector(".voice-time");
+      if (timeEl) {
+        timeEl.textContent = `${formatAudioClock(cur)}/${formatAudioClock(dur)}`;
+      }
+    }
+
+    function getOrCreateAudioEntry(msgId, src) {
+      let entry = audioPlayers.get(msgId);
+      if (!entry) {
+        const audio = new Audio();
+        audio.preload = "metadata";
+        audio.src = src;
+        entry = { audio, src, duration: 0, rafId: null };
+        audio.addEventListener("loadedmetadata", () => {
+          if (Number.isFinite(audio.duration) && audio.duration > 0) {
+            entry.duration = audio.duration;
+          }
+          syncVoicePlayerUi(msgId);
+        });
+        audio.addEventListener("timeupdate", () => syncVoicePlayerUi(msgId));
+        audio.addEventListener("play", () => {
+          if (activeAudioMsgId && activeAudioMsgId !== msgId) {
+            const prev = audioPlayers.get(activeAudioMsgId);
+            if (prev) {
+              prev.audio.pause();
+              stopAudioRaf(prev);
+              syncVoicePlayerUi(activeAudioMsgId);
+            }
+          }
+          activeAudioMsgId = msgId;
+          const tick = () => {
+            syncVoicePlayerUi(msgId);
+            if (!audio.paused && !audio.ended) {
+              entry.rafId = requestAnimationFrame(tick);
+            } else {
+              stopAudioRaf(entry);
+            }
+          };
+          stopAudioRaf(entry);
+          entry.rafId = requestAnimationFrame(tick);
+          syncVoicePlayerUi(msgId);
+        });
+        audio.addEventListener("pause", () => {
+          stopAudioRaf(entry);
+          syncVoicePlayerUi(msgId);
+        });
+        audio.addEventListener("ended", () => {
+          stopAudioRaf(entry);
+          audio.currentTime = 0;
+          syncVoicePlayerUi(msgId);
+        });
+        audioPlayers.set(msgId, entry);
+      } else if (entry.src !== src) {
+        entry.audio.pause();
+        stopAudioRaf(entry);
+        entry.src = src;
+        entry.audio.src = src;
+        entry.duration = 0;
+      }
+      return entry;
+    }
+
+    function buildVoicePlayerElement(msg) {
+      const msgId = String(msg.id);
+      const entry = getOrCreateAudioEntry(msgId, msg.audio);
+
+      const wrap = document.createElement("div");
+      wrap.className = "voice-player";
+      wrap.dataset.voiceMsgId = msgId;
+
+      const top = document.createElement("div");
+      top.className = "voice-top";
+
+      const playBtn = document.createElement("button");
+      playBtn.type = "button";
+      playBtn.className = "voice-play-btn";
+      playBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        if (entry.audio.paused || entry.audio.ended) {
+          entry.audio.play().catch(() => {});
+        } else {
+          entry.audio.pause();
+        }
+      });
+
+      const barsEl = document.createElement("div");
+      barsEl.className = "voice-bars";
+      WAVEFORM_HEIGHTS.forEach(h => {
+        const bar = document.createElement("div");
+        bar.className = "voice-bar";
+        bar.style.height = `${Math.max(22, Math.min(100, h))}%`;
+        barsEl.appendChild(bar);
+      });
+
+      const seekToClientX = clientX => {
+        const rect = barsEl.getBoundingClientRect();
+        if (!rect.width) return;
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        const dur = Number.isFinite(entry.audio.duration) && entry.audio.duration > 0 ? entry.audio.duration : (entry.duration || 0);
+        if (dur > 0) {
+          entry.audio.currentTime = ratio * dur;
+          syncVoicePlayerUi(msgId);
+        }
+      };
+
+      let scrubbing = false;
+      barsEl.addEventListener("pointerdown", e => {
+        e.stopPropagation();
+        scrubbing = true;
+        barsEl.setPointerCapture?.(e.pointerId);
+        seekToClientX(e.clientX);
+      });
+      barsEl.addEventListener("pointermove", e => {
+        if (!scrubbing) return;
+        e.stopPropagation();
+        seekToClientX(e.clientX);
+      });
+      const finishScrub = e => {
+        if (!scrubbing) return;
+        e.stopPropagation();
+        scrubbing = false;
+        seekToClientX(e.clientX);
+      };
+      barsEl.addEventListener("pointerup", finishScrub);
+      barsEl.addEventListener("pointercancel", () => { scrubbing = false; });
+
+      const timeEl = document.createElement("div");
+      timeEl.className = "voice-time";
+      timeEl.textContent = "00:00/00:00";
+
+      top.appendChild(playBtn);
+      top.appendChild(barsEl);
+      wrap.appendChild(top);
+      wrap.appendChild(timeEl);
+
+      queueMicrotask(() => syncVoicePlayerUi(msgId));
+      return wrap;
     }
 
     // Voice recorder with Capacitor/WebView diagnostics
@@ -2203,9 +2519,7 @@
             bubble.appendChild(imgEl);
           }
           if (m.audio) {
-            const audioEl = document.createElement("audio");
-            audioEl.className = "chat-audio"; audioEl.controls = true; audioEl.preload = "metadata"; audioEl.src = m.audio;
-            bubble.appendChild(audioEl);
+            bubble.appendChild(buildVoicePlayerElement(m));
           }
           if (m.text) {
             const textEl = document.createElement("div");
@@ -2247,10 +2561,10 @@
         document.getElementById("headerSub").textContent = "Logged out";
         return;
       }
-      const displayName = (state.me.name || "").trim() || state.me.id;
+      const displayName = (state.me.name || "").trim();
       document.getElementById("nameInput").value = displayName;
       document.getElementById("myIdText").textContent = state.me.id;
-      document.getElementById("headerSub").textContent = `${displayName} · ${state.me.id}`;
+      document.getElementById("headerSub").textContent = `${displayName || state.me.id} · ${state.me.id}`;
     }
 
     function renderAll() {
@@ -2270,19 +2584,121 @@
       renderAll();
     }
 
+    function setAccountModalError(msg) {
+      const el = document.getElementById("accountModalError");
+      if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
+      el.style.display = "block"; el.textContent = msg;
+    }
+
     function openAccountModal(allowClose = true) {
+      const pruned = pruneRecycleBin(store.recycleBin);
+      if (pruned.changed) { store.recycleBin = pruned.bin; persistAccountsStore(); }
+
+      setAccountModalError("");
       const listEl = document.getElementById("savedAccountsList");
       const ids = Object.keys(store.accounts);
       listEl.innerHTML = ids.length
         ? ids.map(id => {
             const acc = store.accounts[id];
             const isCurrent = state && state.me.id === id;
-            return `<div class="list-item" data-acc-id="${escapeHtml(id)}"><div><div style="font-weight:700;font-size:14px;">${escapeHtml(acc.me?.name || id)}</div><div class="small-note" style="font-family:monospace;">${escapeHtml(id)}</div></div><span class="status-tag ${isCurrent ? "st-ok" : "st-exists"}">${isCurrent ? "Active" : "Switch"}</span></div>`;
+            return `
+              <div class="req-item" data-acc-row="${escapeHtml(id)}">
+                <div style="min-width:0;flex:1;cursor:pointer;" data-acc-switch="${escapeHtml(id)}">
+                  <div style="font-weight:700;font-size:14px;">${escapeHtml(acc.me?.name || id)}</div>
+                  <div class="small-note" style="font-family:monospace;">${escapeHtml(id)}</div>
+                </div>
+                <div class="row">
+                  <span class="status-tag ${isCurrent ? "st-ok" : "st-exists"}">${isCurrent ? "Active" : "Switch"}</span>
+                  <button class="btn danger acc-delete-btn" data-acc-delete="${escapeHtml(id)}" type="button" style="padding:6px 9px;">Delete</button>
+                </div>
+              </div>
+            `;
           }).join("")
         : `<div class="small-note">No saved accounts yet. Create one below.</div>`;
-      listEl.querySelectorAll("[data-acc-id]").forEach(el => el.addEventListener("click", () => switchToAccount(el.dataset.accId)));
-      document.getElementById("closeAccountModalBtn").style.display = allowClose ? "inline-block" : "none";
+
+      listEl.querySelectorAll("[data-acc-switch]").forEach(el => {
+        el.addEventListener("click", () => switchToAccount(el.dataset.accSwitch));
+      });
+      listEl.querySelectorAll("[data-acc-delete]").forEach(btn => {
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          deleteAccountToRecycleBin(btn.dataset.accDelete);
+        });
+      });
+
+      document.getElementById("closeAccountModalBtn").style.display = allowClose && state ? "inline-block" : "none";
       document.getElementById("accountModal").classList.add("active");
+    }
+
+    function deleteAccountToRecycleBin(accId) {
+      const id = normalizeId(accId);
+      const acc = store.accounts[id];
+      if (!acc) return;
+      if (!confirm(`Move ${acc.me?.name || id} (${id}) to the Recycle Bin? It will be permanently deleted after 30 days.`)) return;
+
+      store.recycleBin[id] = {
+        account: normalizeAccountState(acc, id),
+        deletedAt: Date.now()
+      };
+      delete store.accounts[id];
+
+      if (state && state.me.id === id) {
+        activeChat = null; clearReplyTarget(); cleanupRecorder();
+        const remainingIds = Object.keys(store.accounts);
+        if (remainingIds.length) {
+          store.activeId = remainingIds[0];
+          state = normalizeAccountState(store.accounts[store.activeId], store.activeId);
+        } else {
+          store.activeId = null;
+          state = null;
+        }
+      }
+      persistAccountsStore();
+      renderAll();
+      openAccountModal(Boolean(state));
+    }
+
+    function openRecycleBinModal() {
+      const pruned = pruneRecycleBin(store.recycleBin);
+      if (pruned.changed) { store.recycleBin = pruned.bin; persistAccountsStore(); }
+
+      const listEl = document.getElementById("recycleBinList");
+      const entries = Object.entries(store.recycleBin || {});
+      listEl.innerHTML = entries.length
+        ? entries.map(([id, entry]) => {
+            const acc = entry.account || {};
+            const daysLeft = Math.max(1, Math.ceil((RECYCLE_BIN_TTL_MS - (Date.now() - Number(entry.deletedAt || Date.now()))) / (24 * 60 * 60 * 1000)));
+            return `
+              <div class="req-item">
+                <div style="min-width:0;">
+                  <div style="font-weight:700;font-size:14px;">${escapeHtml(acc.me?.name || id)}</div>
+                  <div class="small-note" style="font-family:monospace;">${escapeHtml(id)} · ${daysLeft}d left</div>
+                </div>
+                <button class="btn ok recover-acc-btn" data-recover-id="${escapeHtml(id)}" type="button" style="padding:6px 10px;">Recover</button>
+              </div>
+            `;
+          }).join("")
+        : `<div class="small-note">Recycle Bin is empty.</div>`;
+
+      listEl.querySelectorAll(".recover-acc-btn").forEach(btn => {
+        btn.addEventListener("click", () => recoverAccountFromRecycleBin(btn.dataset.recoverId));
+      });
+      document.getElementById("recycleBinModal").classList.add("active");
+    }
+
+    function recoverAccountFromRecycleBin(accId) {
+      const id = normalizeId(accId);
+      const entry = store.recycleBin[id];
+      if (!entry?.account) return;
+      store.accounts[id] = normalizeAccountState(entry.account, id);
+      delete store.recycleBin[id];
+      store.activeId = id;
+      state = store.accounts[id];
+      activeChat = null; clearReplyTarget(); cleanupRecorder();
+      persistAccountsStore();
+      document.getElementById("recycleBinModal").classList.remove("active");
+      document.getElementById("accountModal").classList.remove("active");
+      renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
     }
 
     function switchToAccount(accId) {
@@ -2295,18 +2711,21 @@
     }
 
     function createNewAccount(rawName) {
-      let id = randomId();
-      while (store.accounts[id]) id = randomId();
       const cleaned = (rawName || "").trim();
-      const newAcc = createEmptyAccountState(id, cleaned || id, Boolean(cleaned));
+      if (!cleaned) {
+        setAccountModalError("Display name is required.");
+        return;
+      }
+      setAccountModalError("");
+      let id = randomId();
+      while (store.accounts[id] || store.recycleBin[id]) id = randomId();
+      const newAcc = createEmptyAccountState(id, cleaned, true);
       store.accounts[id] = newAcc; store.activeId = id; state = newAcc;
       activeChat = null; clearReplyTarget(); cleanupRecorder();
       persistAccountsStore();
       document.getElementById("accountModal").classList.remove("active");
       document.getElementById("newAccountNameInput").value = "";
-      renderAll(); registerPeerOnRelay();
-      if (!cleaned) maybeOpenFirstTimeModal();
-      schedulePoll(); pollRelay();
+      renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
     }
 
     function logoutCurrentAccount() {
@@ -2335,17 +2754,24 @@
     function finalizeFirstTimeName(rawName) {
       if (!state) return;
       const cleaned = (rawName || "").trim();
-      state.me.name = cleaned || state.me.id; state.hasSetName = true;
+      const errEl = document.getElementById("firstTimeError");
+      if (!cleaned) {
+        errEl.textContent = "Display name is required.";
+        errEl.style.display = "block";
+        return;
+      }
+      errEl.style.display = "none";
+      state.me.name = cleaned; state.hasSetName = true;
       saveState();
       document.getElementById("firstTimeModal").classList.remove("active");
       renderAll();
     }
 
     function maybeOpenFirstTimeModal() {
-      if (!state || state.hasSetName) return;
-      document.getElementById("modalDefaultId").textContent = state.me.id;
+      if (!state || (state.hasSetName && (state.me.name || "").trim())) return;
       const input = document.getElementById("firstTimeNameInput");
       input.value = "";
+      document.getElementById("firstTimeError").style.display = "none";
       document.getElementById("firstTimeModal").classList.add("active");
       setTimeout(() => input.focus(), 50);
     }
@@ -2641,7 +3067,12 @@
     document.getElementById("saveNameBtn").addEventListener("click", () => {
       if (!state) return;
       const val = document.getElementById("nameInput").value.trim();
-      state.me.name = val || state.me.id; state.hasSetName = true;
+      if (!val) {
+        setProfileStatusNote("Display name is required.", true);
+        return;
+      }
+      setProfileStatusNote("Display name saved.");
+      state.me.name = val; state.hasSetName = true;
       saveState(); renderAll();
     });
 
@@ -2652,19 +3083,28 @@
       setTimeout(() => (document.getElementById("copyIdBtn").textContent = "Copy"), 1200);
     });
 
-    document.getElementById("switchAccountBtn").addEventListener("click", () => openAccountModal(true));
+    document.getElementById("accountsBtn").addEventListener("click", () => openAccountModal(Boolean(state)));
+    document.getElementById("openRecycleBinBtn").addEventListener("click", openRecycleBinModal);
+    document.getElementById("closeRecycleBinBtn").addEventListener("click", () => document.getElementById("recycleBinModal").classList.remove("active"));
     document.getElementById("logoutBtn").addEventListener("click", logoutCurrentAccount);
     document.getElementById("closeAccountModalBtn").addEventListener("click", () => document.getElementById("accountModal").classList.remove("active"));
     document.getElementById("createAccountBtn").addEventListener("click", () => createNewAccount(document.getElementById("newAccountNameInput").value));
+    document.getElementById("newAccountNameInput").addEventListener("keydown", e => {
+      if (e.key === "Enter") createNewAccount(e.target.value);
+    });
 
     document.getElementById("syncNowBtn").addEventListener("click", async () => { markActive(); await registerPeerOnRelay(); await pollRelay(); });
     document.getElementById("reconnectBtn").addEventListener("click", reconnectToRelayRam);
 
     document.getElementById("confirmNameBtn").addEventListener("click", () => finalizeFirstTimeName(document.getElementById("firstTimeNameInput").value));
-    document.getElementById("skipNameBtn").addEventListener("click", () => finalizeFirstTimeName(""));
     document.getElementById("firstTimeNameInput").addEventListener("keydown", e => { if (e.key === "Enter") finalizeFirstTimeName(e.target.value); });
 
     setInterval(renderFriends, 5000);
+    setInterval(() => {
+      const pruned = pruneRecycleBin(store.recycleBin);
+      if (pruned.changed) { store.recycleBin = pruned.bin; persistAccountsStore(); }
+    }, 60000);
+
     renderAll();
     if (!state) openAccountModal(false);
     else { saveState(); registerPeerOnRelay(); maybeOpenFirstTimeModal(); schedulePoll(); pollRelay(); }
