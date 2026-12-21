@@ -34,8 +34,11 @@ ALLOWED_TYPES = {
     "unblock_user",
     "msg_edit",
     "msg_del_all",
+    "msg_seen",
     "group_create",
     "group_update",
+    "group_delete",
+    "group_leave",
     "group_chat",
 }
 
@@ -221,7 +224,6 @@ def poll():
         known_peers[user_id] = time.time()
         raw_inbox = inboxes.get(user_id, [])
         max_id_in_inbox = raw_inbox[-1]["id"] if raw_inbox else 0
-        # If relay restarted or client cursor is ahead of relay counter, rewind safely
         effective_since = 0 if (since_id > 0 and max_id_in_inbox == 0 and counter == 0) else since_id
         items = [dict(pkt) for pkt in raw_inbox if pkt["id"] > effective_since]
     return jsonify({
