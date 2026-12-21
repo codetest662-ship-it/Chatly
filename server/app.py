@@ -186,6 +186,10 @@ def send_signal():
         return jsonify({"error": "Invalid signal payload"}), 400
     if pkt_type in {"msg_edit", "msg_del_all"} and not data.get("msg_id"):
         return jsonify({"error": "msg_id required for message controls"}), 400
+    if pkt_type == "msg_edit":
+        edited_text = data.get("text")
+        if not isinstance(edited_text, str) or not edited_text.strip():
+            return jsonify({"error": "text required for message edits"}), 400
 
     image = data.get("image")
     if isinstance(image, str):

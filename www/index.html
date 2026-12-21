@@ -2983,7 +2983,7 @@
 
     async function sendMessageControl(type, msg) {
       if (!state || !activeChat || !msg) return;
-      const common = { type, from: state.me.id, msg_id: msg.id };
+      const common = { type, from: state.me.id, msg_id: msg.id, text: type === "msg_edit" ? String(msg.text ?? "") : "" };
       if (activeChat.kind === "friend") {
         return postSignal({ ...common, to: normalizeId(activeChat.id) });
       }
