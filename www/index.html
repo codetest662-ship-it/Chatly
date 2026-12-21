@@ -325,6 +325,17 @@
       border-bottom-left-radius: 4px;
     }
 
+    .chat-image {
+      display: block;
+      max-width: 100%;
+      max-height: 280px;
+      width: auto;
+      border-radius: 10px;
+      margin-bottom: 4px;
+      object-fit: cover;
+      cursor: pointer;
+    }
+
     .sender-label {
       font-size: 11px;
       font-weight: 700;
@@ -430,6 +441,51 @@
     .checkbox-row input[type="checkbox"] {
       width: auto;
     }
+
+    /* FULL-SCREEN IMAGE VIEWER */
+    .image-viewer {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    .image-viewer.active {
+      display: flex;
+    }
+
+    .image-viewer img {
+      max-width: 100vw;
+      max-height: 100dvh;
+      object-fit: contain;
+      transform-origin: center center;
+      will-change: transform;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    .image-viewer-close {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(0, 0, 0, 0.65);
+      color: #fff;
+      font-size: 20px;
+      line-height: 1;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      z-index: 101;
+    }
   </style>
 </head>
 <body>
@@ -493,6 +549,8 @@
         </div>
 
         <div class="row" id="composerRow">
+          <input type="file" id="imageFileInput" accept="image/*" style="display:none;" />
+          <button class="btn secondary" id="pickImageBtn" type="button" style="padding:10px 12px;" title="Send picture">📷</button>
           <input id="msgInput" placeholder="Write a text message..." />
           <button class="btn" id="sendMsgBtn">Send</button>
         </div>
@@ -597,6 +655,12 @@
     </div>
   </div>
 
+  <!-- FULL-SCREEN IMAGE VIEWER -->
+  <div class="image-viewer" id="imageViewer">
+    <button class="image-viewer-close" id="closeImageViewerBtn" type="button" aria-label="Close preview">✕</button>
+    <img id="imageViewerImg" src="" alt="Full screen preview" />
+  </div>
+
   <script>
     const STORAGE_KEY = "chatly_state_v2";
     const DEFAULT_RELAY_URL = "https://chatly-v555.onrender.com";
@@ -606,6 +670,8 @@
     const EXIST_TIMEOUT_MS = 10 * 60 * 1000;
     const EDIT_DELETE_ALL_WINDOW_MS = 10 * 60 * 1000;
     const LONG_PRESS_MS = 600;
+    const MAX_IMAGE_DIM = 1080;
+    const IMAGE_QUALITY = 0.75;
 
     function randomId() {
       const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -646,7 +712,11 @@
     let pollTimer = null;
 
     function saveState() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        alert("Storage full! Try clearing older chats or photos.");
+      }
     }
 
     function escapeHtml(str) {
@@ -697,6 +767,145 @@
       });
       return res.ok;
     }
+
+    function compressImageFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const img = new Image();
+          img.onload = () => {
+            let { width, height } = img;
+            if (width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM) {
+              if (width > height) {
+                height = Math.round((height * MAX_IMAGE_DIM) / width);
+                width = MAX_IMAGE_DIM;
+              } else {
+                width = Math.round((width * MAX_IMAGE_DIM) / height);
+                height = MAX_IMAGE_DIM;
+              }
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL("image/jpeg", IMAGE_QUALITY));
+          };
+          img.onerror = reject;
+          img.src = e.target.result;
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    /* FULL-SCREEN IMAGE VIEWER WITH PINCH-TO-ZOOM & PAN */
+    const imageViewer = document.getElementById("imageViewer");
+    const imageViewerImg = document.getElementById("imageViewerImg");
+    const closeImageViewerBtn = document.getElementById("closeImageViewerBtn");
+
+    let imgScale = 1;
+    let imgTx = 0;
+    let imgTy = 0;
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+    let panStartX = 0;
+    let panStartY = 0;
+    let panOriginX = 0;
+    let panOriginY = 0;
+    let isPanning = false;
+    let lastTapTime = 0;
+
+    function applyImageTransform() {
+      imageViewerImg.style.transform = `translate(${imgTx}px, ${imgTy}px) scale(${imgScale})`;
+    }
+
+    function resetImageTransform() {
+      imgScale = 1;
+      imgTx = 0;
+      imgTy = 0;
+      applyImageTransform();
+    }
+
+    function openImageViewer(src) {
+      imageViewerImg.src = src;
+      resetImageTransform();
+      imageViewer.classList.add("active");
+    }
+
+    function closeImageViewer() {
+      imageViewer.classList.remove("active");
+      imageViewerImg.src = "";
+      resetImageTransform();
+    }
+
+    closeImageViewerBtn.addEventListener("click", closeImageViewer);
+
+    function getTouchDistance(t1, t2) {
+      const dx = t1.clientX - t2.clientX;
+      const dy = t1.clientY - t2.clientY;
+      return Math.hypot(dx, dy);
+    }
+
+    imageViewer.addEventListener("touchstart", (e) => {
+      if (e.target === closeImageViewerBtn) return;
+
+      if (e.touches.length === 2) {
+        isPanning = false;
+        pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
+        pinchStartScale = imgScale;
+      } else if (e.touches.length === 1) {
+        const now = Date.now();
+        if (now - lastTapTime < 280) {
+          // Double-tap to zoom in/out
+          if (imgScale > 1.1) {
+            resetImageTransform();
+          } else {
+            imgScale = 2.5;
+            imgTx = 0;
+            imgTy = 0;
+            applyImageTransform();
+          }
+          lastTapTime = 0;
+          return;
+        }
+        lastTapTime = now;
+
+        if (imgScale > 1) {
+          isPanning = true;
+          panStartX = e.touches[0].clientX;
+          panStartY = e.touches[0].clientY;
+          panOriginX = imgTx;
+          panOriginY = imgTy;
+        }
+      }
+    }, { passive: false });
+
+    imageViewer.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        e.preventDefault();
+        const dist = getTouchDistance(e.touches[0], e.touches[1]);
+        imgScale = Math.min(5, Math.max(1, pinchStartScale * (dist / pinchStartDist)));
+        if (imgScale <= 1) {
+          imgTx = 0;
+          imgTy = 0;
+        }
+        applyImageTransform();
+      } else if (e.touches.length === 1 && isPanning && imgScale > 1) {
+        e.preventDefault();
+        imgTx = panOriginX + (e.touches[0].clientX - panStartX);
+        imgTy = panOriginY + (e.touches[0].clientY - panStartY);
+        applyImageTransform();
+      }
+    }, { passive: false });
+
+    imageViewer.addEventListener("touchend", (e) => {
+      if (e.touches.length < 2) pinchStartDist = 0;
+      if (e.touches.length === 0) {
+        isPanning = false;
+        if (imgScale <= 1.02) resetImageTransform();
+      }
+    });
 
     function openActionSheet(title, buttons) {
       document.getElementById("actionSheetTitle").textContent = title;
@@ -804,10 +1013,13 @@
 
     function setReplyTarget(msg) {
       const senderName = msg.fromMe ? getDisplayName(state.me.id) : getDisplayName(msg.from);
+      const previewText = msg.deletedForAll
+        ? "Message deleted"
+        : (msg.text || (msg.image ? "📷 Photo" : ""));
       replyDraft = {
         id: msg.id,
         senderName,
-        text: msg.deletedForAll ? "Message deleted" : msg.text
+        text: previewText
       };
       document.getElementById("replyTargetAuthor").textContent = `Replying to ${senderName}`;
       document.getElementById("replyTargetText").textContent = replyDraft.text;
@@ -916,7 +1128,8 @@
               id: pkt.msg_id || pkt.id,
               from: pkt.from,
               fromMe: false,
-              text: pkt.text,
+              text: pkt.text || "",
+              image: pkt.image || null,
               replyTo: pkt.reply_to || null,
               edited: false,
               deletedForAll: false,
@@ -942,6 +1155,7 @@
             if (target) {
               target.deletedForAll = true;
               target.text = "This message was deleted";
+              target.image = null;
               gotNew = true;
             }
           } else if (pkt.type === "group_create") {
@@ -974,7 +1188,8 @@
                 from: pkt.from,
                 fromName: pkt.from_name || getDisplayName(pkt.from),
                 fromMe: pkt.from === state.me.id,
-                text: pkt.text,
+                text: pkt.text || "",
+                image: pkt.image || null,
                 replyTo: pkt.reply_to || null,
                 edited: false,
                 deletedForAll: false,
@@ -992,6 +1207,14 @@
       } catch (_) {}
     }
 
+    function messagePreview(msg) {
+      if (!msg) return "";
+      if (msg.deletedForAll) return "This message was deleted";
+      if (msg.text) return msg.text;
+      if (msg.image) return "📷 Photo";
+      return "";
+    }
+
     function renderChatsList() {
       const box = document.getElementById("chatsContainer");
       const rows = [];
@@ -1004,7 +1227,7 @@
           kind: "friend",
           id: c.id,
           title: getDisplayName(c.id),
-          sub: c.blockedByMe ? "You have blocked this user!" : (c.blockedByThem ? "This user has blocked you!" : (last ? last.text : "Tap to chat")),
+          sub: c.blockedByMe ? "You have blocked this user!" : (c.blockedByThem ? "This user has blocked you!" : (last ? messagePreview(last) : "Tap to chat")),
           ts: last ? last.ts : 0
         });
       });
@@ -1018,7 +1241,7 @@
           kind: "group",
           id: g.id,
           title: g.name,
-          sub: last ? `${last.fromName || getDisplayName(last.from)}: ${last.text}` : `${(g.members || []).length} members`,
+          sub: last ? `${last.fromName || getDisplayName(last.from)}: ${messagePreview(last)}` : `${(g.members || []).length} members`,
           ts: last ? last.ts : 0
         });
       });
@@ -1271,29 +1494,31 @@
       ];
 
       if (msg.fromMe) {
-        buttons.push({
-          label: within10Min ? "Edit" : "Edit (10m limit passed)",
-          variant: "secondary",
-          disabled: !canEditOrDeleteAll,
-          onClick: async () => {
-            const nextText = prompt("Edit message:", msg.text);
-            if (nextText === null) return;
-            const trimmed = nextText.trim();
-            if (!trimmed) return;
-            msg.text = trimmed;
-            msg.edited = true;
-            saveState();
-            renderChat();
-            await postSignal({
-              type: "msg_edit",
-              from: state.me.id,
-              to: activeChat.kind === "friend" ? activeChat.id : undefined,
-              group_id: activeChat.kind === "group" ? activeChat.id : undefined,
-              msg_id: msg.id,
-              text: trimmed
-            });
-          }
-        });
+        if (!msg.image || msg.text) {
+          buttons.push({
+            label: within10Min ? "Edit" : "Edit (10m limit passed)",
+            variant: "secondary",
+            disabled: !canEditOrDeleteAll,
+            onClick: async () => {
+              const nextText = prompt("Edit message:", msg.text || "");
+              if (nextText === null) return;
+              const trimmed = nextText.trim();
+              if (!trimmed) return;
+              msg.text = trimmed;
+              msg.edited = true;
+              saveState();
+              renderChat();
+              await postSignal({
+                type: "msg_edit",
+                from: state.me.id,
+                to: activeChat.kind === "friend" ? activeChat.id : undefined,
+                group_id: activeChat.kind === "group" ? activeChat.id : undefined,
+                msg_id: msg.id,
+                text: trimmed
+              });
+            }
+          });
+        }
 
         buttons.push({
           label: within10Min ? "Delete for everyone" : "Delete for everyone (10m limit passed)",
@@ -1302,6 +1527,7 @@
           onClick: async () => {
             msg.deletedForAll = true;
             msg.text = "This message was deleted";
+            msg.image = null;
             saveState();
             renderChat();
             await postSignal({
@@ -1402,10 +1628,28 @@
         if (m.replyTo) {
           html += `<div class="reply-quote"><strong>${escapeHtml(m.replyTo.senderName)}</strong>: ${escapeHtml(m.replyTo.text)}</div>`;
         }
-        html += `<div>${escapeHtml(m.deletedForAll ? "This message was deleted" : m.text)}</div>`;
+        if (m.deletedForAll) {
+          html += `<div>This message was deleted</div>`;
+        } else {
+          if (m.image) {
+            html += `<img class="chat-image" src="${escapeHtml(m.image)}" alt="Sent photo" />`;
+          }
+          if (m.text) {
+            html += `<div>${escapeHtml(m.text)}</div>`;
+          }
+        }
         html += `<div class="meta">${new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${m.edited && !m.deletedForAll ? " · edited" : ""}</div>`;
 
         bubble.innerHTML = html;
+
+        const imgEl = bubble.querySelector(".chat-image");
+        if (imgEl && m.image) {
+          imgEl.addEventListener("click", (e) => {
+            e.stopPropagation();
+            openImageViewer(m.image);
+          });
+        }
+
         attachSwipeToReply(bubble, m);
         attachLongPress(bubble, LONG_PRESS_MS, () => openMessageOptions(m));
 
@@ -1460,6 +1704,64 @@
       setTimeout(() => input.focus(), 50);
     }
 
+    async function sendChatPayload({ text = "", image = null }) {
+      if (!activeChat) return;
+      if (!text && !image) return;
+
+      const msgId = "MSG-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
+      const ts = Date.now();
+      const msgs = getMessages(activeChat.kind, activeChat.id);
+      msgs.push({
+        id: msgId,
+        from: state.me.id,
+        fromName: getDisplayName(state.me.id),
+        fromMe: true,
+        text,
+        image,
+        replyTo: replyDraft,
+        edited: false,
+        deletedForAll: false,
+        deletedForMe: false,
+        ts
+      });
+
+      const currentReply = replyDraft;
+      clearReplyTarget();
+      markActive();
+      renderChat();
+
+      if (activeChat.kind === "friend") {
+        await postSignal({
+          type: "chat",
+          msg_id: msgId,
+          from: state.me.id,
+          from_name: getDisplayName(state.me.id),
+          to: activeChat.id,
+          text,
+          image,
+          reply_to: currentReply,
+          ts
+        });
+      } else {
+        const g = state.groups[activeChat.id];
+        const targets = (g?.members || []).filter(m => m !== state.me.id && !(g.banned || []).includes(m));
+        for (const memberId of targets) {
+          await postSignal({
+            type: "group_chat",
+            msg_id: msgId,
+            group_id: activeChat.id,
+            from: state.me.id,
+            from_name: getDisplayName(state.me.id),
+            to: memberId,
+            text,
+            image,
+            reply_to: currentReply,
+            ts
+          });
+        }
+      }
+    }
+
     document.querySelectorAll(".tab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
@@ -1506,56 +1808,27 @@
       const input = document.getElementById("msgInput");
       const text = input.value.trim();
       if (!text || !activeChat) return;
-
-      const msgId = "MSG-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
-      const ts = Date.now();
-      const msgs = getMessages(activeChat.kind, activeChat.id);
-      msgs.push({
-        id: msgId,
-        from: state.me.id,
-        fromName: getDisplayName(state.me.id),
-        fromMe: true,
-        text,
-        replyTo: replyDraft,
-        edited: false,
-        deletedForAll: false,
-        deletedForMe: false,
-        ts
-      });
-
-      const currentReply = replyDraft;
       input.value = "";
-      clearReplyTarget();
-      markActive();
-      renderChat();
+      await sendChatPayload({ text });
+    });
 
-      if (activeChat.kind === "friend") {
-        await postSignal({
-          type: "chat",
-          msg_id: msgId,
-          from: state.me.id,
-          from_name: getDisplayName(state.me.id),
-          to: activeChat.id,
-          text,
-          reply_to: currentReply,
-          ts
-        });
-      } else {
-        const g = state.groups[activeChat.id];
-        const targets = (g?.members || []).filter(m => m !== state.me.id && !(g.banned || []).includes(m));
-        for (const memberId of targets) {
-          await postSignal({
-            type: "group_chat",
-            msg_id: msgId,
-            group_id: activeChat.id,
-            from: state.me.id,
-            from_name: getDisplayName(state.me.id),
-            to: memberId,
-            text,
-            reply_to: currentReply,
-            ts
-          });
-        }
+    document.getElementById("pickImageBtn").addEventListener("click", () => {
+      if (!activeChat) return;
+      document.getElementById("imageFileInput").click();
+    });
+
+    document.getElementById("imageFileInput").addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file || !activeChat) return;
+      try {
+        const dataUrl = await compressImageFile(file);
+        const input = document.getElementById("msgInput");
+        const caption = input.value.trim();
+        input.value = "";
+        await sendChatPayload({ text: caption, image: dataUrl });
+      } catch (_) {
+        alert("Could not load that image.");
       }
     });
 
@@ -1784,3 +2057,4 @@
   </script>
 </body>
 </html>
+```[cite: 1]

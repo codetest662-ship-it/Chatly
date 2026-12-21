@@ -10,6 +10,21 @@ CORS(app)
 inboxes = {}
 counter = 0
 TTL_SECONDS = 3600  # expire unread transient packets after 1 hour
+MAX_IMAGE_CHARS = 1_500_000  # ~1.1MB base64 data URL cap to protect Render memory
+
+ALLOWED_TYPES = {
+    "chat",
+    "friend_req",
+    "friend_ack",
+    "unfriend_user",
+    "block_user",
+    "unblock_user",
+    "msg_edit",
+    "msg_del_all",
+    "group_create",
+    "group_update",
+    "group_chat",
+}
 
 
 def cleanup_old():
@@ -35,18 +50,37 @@ def send_signal():
     sender = str(data.get("from", "")).strip()
     target = str(data.get("to", "")).strip()
 
-    if pkt_type not in {"chat", "friend_req", "friend_ack"} or not sender or not target:
+    if pkt_type not in ALLOWED_TYPES or not sender or not target:
         return jsonify({"error": "Invalid signal payload"}), 400
+
+    image = data.get("image")
+    if isinstance(image, str):
+        if not image.startswith("data:image/"):
+            return jsonify({"error": "Invalid image format"}), 400
+        if len(image) > MAX_IMAGE_CHARS:
+            return jsonify({"error": "Image too large"}), 413
+    else:
+        image = None
 
     counter += 1
     packet = {
         "id": counter,
         "type": pkt_type,
+        "msg_id": data.get("msg_id"),
         "from": sender,
+        "from_name": str(data.get("from_name", ""))[:120] if data.get("from_name") else "",
         "to": target,
-        "text": str(data.get("text", ""))[:1000] if pkt_type == "chat" else "",
+        "group_id": str(data.get("group_id", "")) if data.get("group_id") else None,
+        "text": str(data.get("text", ""))[:2000] if pkt_type in {"chat", "group_chat", "msg_edit"} else "",
+        "image": image if pkt_type in {"chat", "group_chat"} else None,
+        "reply_to": data.get("reply_to") if isinstance(data.get("reply_to"), dict) else None,
         "status": str(data.get("status", "")) if pkt_type == "friend_ack" else "",
         "req_id": str(data.get("req_id", "")) if data.get("req_id") else "",
+        "group": data.get("group") if pkt_type == "group_create" and isinstance(data.get("group"), dict) else None,
+        "name": str(data.get("name", ""))[:120] if data.get("name") else None,
+        "members": data.get("members") if isinstance(data.get("members"), list) else None,
+        "banned": data.get("banned") if isinstance(data.get("banned"), list) else None,
+        "ownerId": str(data.get("ownerId", "")) if data.get("ownerId") else None,
         "ts": time.time(),
     }
 
