@@ -20,6 +20,7 @@ TTL_SECONDS = 3600
 PEER_TTL_SECONDS = 86400
 MAX_IMAGE_CHARS = 3_600_000
 MAX_AUDIO_CHARS = 4_500_000
+app.config["MAX_CONTENT_LENGTH"] = 16 * 1024 * 1024
 state_lock = threading.Lock()
 
 ALLOWED_TYPES = {
@@ -41,6 +42,7 @@ ALLOWED_TYPES = {
     "group_leave",
     "group_chat",
     "group_history_sync",
+    "peer_key",
 }
 
 
@@ -71,9 +73,11 @@ def enqueue_packet_locked(target, pkt_type, sender, data, extra=None):
     if pkt_type == "friend_req_reply" and not raw_status:
         raw_status = "presence"
 
-    history_chunk = data.get("history_chunk") if pkt_type == "group_history_sync" and isinstance(data.get("history_chunk"), list) else None
-    if history_chunk is not None:
+    history_chunk = data.get("history_chunk") if pkt_type == "group_history_sync" and isinstance(data.get("history_chunk"), (list, str)) else None
+    if isinstance(history_chunk, list):
         history_chunk = history_chunk[:25]
+    elif isinstance(history_chunk, str):
+        history_chunk = history_chunk[:8_000_000]
 
     packet = {
         "id": counter,
@@ -83,7 +87,7 @@ def enqueue_packet_locked(target, pkt_type, sender, data, extra=None):
         "from_name": str(data.get("from_name", ""))[:120] if data.get("from_name") else "",
         "to": target,
         "group_id": str(data.get("group_id", "")) if data.get("group_id") else None,
-        "text": str(data.get("text", ""))[:2000] if pkt_type in {"chat", "group_chat", "msg_edit"} else "",
+        "text": str(data.get("text", ""))[:8_000_000] if pkt_type in {"chat", "group_chat", "msg_edit"} else "",
         "image": extra.get("image"),
         "audio": extra.get("audio"),
         "reply_to": data.get("reply_to") if isinstance(data.get("reply_to"), dict) else None,
@@ -96,6 +100,7 @@ def enqueue_packet_locked(target, pkt_type, sender, data, extra=None):
         "ownerId": str(data.get("ownerId", "")) if data.get("ownerId") else None,
         "prevOwnerId": str(data.get("prevOwnerId", "")) if data.get("prevOwnerId") else None,
         "history_chunk": history_chunk,
+        "public_key": data.get("public_key") if pkt_type == "peer_key" and isinstance(data.get("public_key"), dict) else None,
         "chunk_index": int(data.get("chunk_index", 0)) if pkt_type == "group_history_sync" else 0,
         "chunk_total": int(data.get("chunk_total", 1)) if pkt_type == "group_history_sync" else 1,
         "ts": ts_val,
@@ -172,24 +177,9 @@ def send_signal():
     pkt_type = str(data.get("type", "")).strip()
     sender = str(data.get("from", "")).strip().upper()
     target = str(data.get("to", "")).strip().upper()
-    raw_targets = data.get("to_many", [])
-    if not isinstance(raw_targets, list):
-        raw_targets = []
-    targets = list(dict.fromkeys(
-        str(item).strip().upper() for item in raw_targets
-        if isinstance(item, (str, int)) and str(item).strip()
-    ))
-    if target and target not in targets:
-        targets.insert(0, target)
 
-    if pkt_type not in ALLOWED_TYPES or not sender or not targets:
+    if pkt_type not in ALLOWED_TYPES or not sender or not target:
         return jsonify({"error": "Invalid signal payload"}), 400
-    if pkt_type in {"msg_edit", "msg_del_all"} and not data.get("msg_id"):
-        return jsonify({"error": "msg_id required for message controls"}), 400
-    if pkt_type == "msg_edit":
-        edited_text = data.get("text")
-        if not isinstance(edited_text, str) or not edited_text.strip():
-            return jsonify({"error": "text required for message edits"}), 400
 
     image = data.get("image")
     if isinstance(image, str):
@@ -212,33 +202,22 @@ def send_signal():
     with state_lock:
         cleanup_old_locked()
         known_peers[sender] = time.time()
-        queued = []
-        inbox_lengths = {}
-        for recipient in targets:
-            if recipient == sender:
-                continue
-            known_peers.setdefault(recipient, time.time())
-            pkt_id = enqueue_packet_locked(
-                target=recipient,
-                pkt_type=pkt_type,
-                sender=sender,
-                data=data,
-                extra={
-                    "image": image if pkt_type in {"chat", "group_chat"} else None,
-                    "audio": audio if pkt_type in {"chat", "group_chat"} else None,
-                },
-            )
-            queued.append(pkt_id)
-            inbox_lengths[recipient] = len(inboxes.get(recipient, []))
-    if not queued:
-        return jsonify({"error": "No valid recipients"}), 400
+        known_peers.setdefault(target, time.time())
+        pkt_id = enqueue_packet_locked(
+            target=target,
+            pkt_type=pkt_type,
+            sender=sender,
+            data=data,
+            extra={
+                "image": image if pkt_type in {"chat", "group_chat"} else None,
+                "audio": audio if pkt_type in {"chat", "group_chat"} else None,
+            },
+        )
+        inbox_len = len(inboxes.get(target, []))
     return jsonify({
         "queued": True,
-        "packet_id": queued[0],
-        "packet_ids": queued,
-        "queued_count": len(queued),
-        "target_inbox_len": inbox_lengths.get(target, next(iter(inbox_lengths.values()), 0)),
-        "target_inbox_lengths": inbox_lengths,
+        "packet_id": pkt_id,
+        "target_inbox_len": inbox_len,
         "relay_boot_id": RELAY_BOOT_ID,
     }), 201
 

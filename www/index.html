@@ -611,26 +611,6 @@
       display: flex;
     }
 
-    .edit-bar {
-      display: none;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 8px 12px;
-      margin: 0 0 8px;
-      border-left: 3px solid var(--accent);
-      border-radius: 9px;
-      background: var(--surface-2);
-      color: #a9c5ff;
-      font-size: 13px;
-      font-weight: 700;
-    }
-    .edit-bar.active { display: flex; }
-    .edit-cancel {
-      border: 0; background: transparent; color: var(--text);
-      font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 5px;
-    }
-
     #composerRow {
       display: flex;
       align-items: flex-end;
@@ -889,10 +869,6 @@
             <button class="btn secondary" id="cancelReplyBtn" style="padding:5px 9px;">✕</button>
           </div>
 
-          <div class="edit-bar" id="editBar">
-            <span>Editing Message</span>
-            <button class="edit-cancel" id="cancelEditBtn" type="button" aria-label="Cancel editing" title="Cancel editing">×</button>
-          </div>
           <div id="composerRow">
             <input type="file" id="imageFileInput" accept="image/*" style="display:none;" />
             <button class="plus-btn" id="pickImageBtn" type="button" title="Send picture" aria-label="Send picture">
@@ -1574,7 +1550,6 @@
     let state = null;
     let activeChat = null;
     let replyDraft = null;
-    let editingMessage = null;
     let pollTimer = null;
     let pollInFlight = false;
     let lastRenderedChatKey = null;
@@ -1732,6 +1707,119 @@
       }
     }
 
+    // Automatic device-to-device E2EE. Each Chatly account creates a local
+    // ECDH identity; public keys are exchanged through the relay, private keys
+    // never leave this browser. Messages use AES-256-GCM with fresh IVs.
+    const CHATLY_E2EE_PREFIX = "CHATLYAUTO1:";
+    const peerPublicKeys = new Map();
+    const peerKeySentAt = new Map();
+    let localE2EEIdentity = null;
+
+    function bytesToB64(bytes) {
+      let binary = ""; const arr = new Uint8Array(bytes);
+      for (let i = 0; i < arr.length; i += 0x8000) binary += String.fromCharCode(...arr.subarray(i, i + 0x8000));
+      return btoa(binary);
+    }
+    function b64ToBytes(value) {
+      const binary = atob(value); const out = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+      return out;
+    }
+    async function getLocalE2EEIdentity() {
+      if (localE2EEIdentity?.accountId === normalizeId(state?.me?.id)) return localE2EEIdentity;
+      localE2EEIdentity = null;
+      peerPublicKeys.clear(); peerKeySentAt.clear();
+      if (!state?.me?.id || !window.crypto?.subtle) throw new Error("This browser does not support secure message encryption.");
+      const storageKey = `chatly.e2ee.identity.${normalizeId(state.me.id)}`;
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(storageKey) || "null"); } catch (_) {}
+      if (saved?.privateKey && saved?.publicKey) {
+        const privateKey = await crypto.subtle.importKey("jwk", saved.privateKey, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveKey"]);
+        const publicKey = await crypto.subtle.importKey("jwk", saved.publicKey, { name: "ECDH", namedCurve: "P-256" }, true, []);
+        localE2EEIdentity = { privateKey, publicKey, publicJwk: saved.publicKey, accountId: normalizeId(state.me.id) };
+      } else {
+        const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveKey"]);
+        const privateKey = await crypto.subtle.exportKey("jwk", pair.privateKey);
+        const publicJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
+        localStorage.setItem(storageKey, JSON.stringify({ privateKey, publicKey: publicJwk }));
+        localE2EEIdentity = { privateKey: pair.privateKey, publicKey: pair.publicKey, publicJwk, accountId: normalizeId(state.me.id) };
+      }
+      return localE2EEIdentity;
+    }
+    async function publishMyPublicKey(peerId, force = false) {
+      peerId = normalizeId(peerId);
+      if (!peerId || peerId === state.me.id) return;
+      const last = peerKeySentAt.get(peerId) || 0;
+      if (!force && Date.now() - last < 60000) return;
+      const identity = await getLocalE2EEIdentity();
+      const result = await postSignal({ type: "peer_key", from: state.me.id, to: peerId, public_key: identity.publicJwk });
+      if (result.ok) peerKeySentAt.set(peerId, Date.now());
+    }
+    async function receivePeerPublicKey(peerId, jwk) {
+      peerId = normalizeId(peerId);
+      if (!peerId || peerId === state.me.id || !jwk?.kty || jwk.crv !== "P-256") return;
+      const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDH", namedCurve: "P-256" }, true, []);
+      peerPublicKeys.set(peerId, key);
+      try { localStorage.setItem(`chatly.e2ee.peer.${normalizeId(state.me.id)}.${peerId}`, JSON.stringify(jwk)); } catch (_) {}
+      await publishMyPublicKey(peerId);
+    }
+    async function loadPeerPublicKey(peerId) {
+      peerId = normalizeId(peerId);
+      if (peerPublicKeys.has(peerId)) return peerPublicKeys.get(peerId);
+      try {
+        const jwk = JSON.parse(localStorage.getItem(`chatly.e2ee.peer.${normalizeId(state.me.id)}.${peerId}`) || "null");
+        if (jwk) {
+          const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDH", namedCurve: "P-256" }, true, []);
+          peerPublicKeys.set(peerId, key); return key;
+        }
+      } catch (_) {}
+      return null;
+    }
+    async function ensurePeerPublicKey(peerId) {
+      peerId = normalizeId(peerId);
+      let key = await loadPeerPublicKey(peerId);
+      if (key) return key;
+      await publishMyPublicKey(peerId, true);
+      const until = Date.now() + 18000;
+      while (Date.now() < until) {
+        if (pollInFlight === false) await pollRelay();
+        key = await loadPeerPublicKey(peerId);
+        if (key) return key;
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+      throw new Error(`Could not establish encrypted connection with ${peerId}. Ask them to open Chatly and try again.`);
+    }
+    async function derivePeerMessageKey(peerId) {
+      const [identity, publicKey] = await Promise.all([getLocalE2EEIdentity(), ensurePeerPublicKey(peerId)]);
+      return crypto.subtle.deriveKey({ name: "ECDH", public: publicKey }, identity.privateKey,
+        { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    }
+    async function encryptChatlyObject(peerId, value) {
+      const key = await derivePeerMessageKey(peerId);
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const plain = new TextEncoder().encode(JSON.stringify(value));
+      const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain);
+      return CHATLY_E2EE_PREFIX + JSON.stringify({ v: 1, i: bytesToB64(iv), c: bytesToB64(cipher) });
+    }
+    async function decryptChatlyObject(peerId, envelope) {
+      if (typeof envelope !== "string" || !envelope.startsWith(CHATLY_E2EE_PREFIX)) throw new Error("Message is not using automatic Chatly encryption");
+      const box = JSON.parse(envelope.slice(CHATLY_E2EE_PREFIX.length));
+      if (box.v !== 1) throw new Error("Unsupported encrypted message version");
+      const key = await derivePeerMessageKey(peerId);
+      const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(box.i) }, key, b64ToBytes(box.c));
+      return JSON.parse(new TextDecoder().decode(plain));
+    }
+    async function decryptIncomingPacket(pkt) {
+      if (pkt.type === "chat" || pkt.type === "msg_edit" || pkt.type === "group_chat") {
+        const decoded = await decryptChatlyObject(pkt.from, pkt.text || "");
+        if (pkt.type === "msg_edit") pkt.text = decoded.text || "";
+        else { pkt.text = decoded.text || ""; pkt.image = decoded.image || null; pkt.audio = decoded.audio || null; pkt.reply_to = decoded.reply_to || null; }
+      } else if (pkt.type === "group_history_sync" && typeof pkt.history_chunk === "string") {
+        pkt.history_chunk = await decryptChatlyObject(pkt.from, pkt.history_chunk);
+      }
+      return pkt;
+    }
+
     async function postSignal(payload) {
       return postJson("/signal", payload);
     }
@@ -1773,7 +1861,7 @@
             banned: group.banned || [],
             ownerId: group.ownerId,
             prevOwnerId: prevOwnerId || group.ownerId,
-            history_chunk: chunks[idx],
+            history_chunk: await encryptChatlyObject(targetId, chunks[idx]),
             chunk_index: idx,
             chunk_total: chunks.length
           });
@@ -1784,6 +1872,15 @@
     async function registerPeerOnRelay() {
       if (!state?.me?.id) return { ok: false };
       const res = await postJson("/register_peer", { user_id: state.me.id });
+      if (res.ok) {
+        try {
+          await getLocalE2EEIdentity();
+          const peers = new Set(Object.keys(state.contacts || {}).map(normalizeId));
+          Object.values(state.groups || {}).forEach(g => (g.members || []).forEach(id => peers.add(normalizeId(id))));
+          peers.delete(state.me.id);
+          for (const peerId of peers) await publishMyPublicKey(peerId);
+        } catch (e) { console.warn("Chatly encryption identity setup failed", e); }
+      }
       if (res.ok && res.data?.relay_boot_id) {
         if (state.relayBootId && state.relayBootId !== res.data.relay_boot_id) state.lastPollId = 0;
         state.relayBootId = res.data.relay_boot_id;
@@ -2470,11 +2567,24 @@
         const items = data.items || [];
         let gotNew = false, newForActiveChat = 0, maxProcessedId = state.lastPollId;
 
-        for (const pkt of items) {
+        for (const rawPkt of items) {
+          let pkt = rawPkt;
+          if (["chat", "group_chat", "msg_edit", "group_history_sync"].includes(pkt.type)) {
+            try { pkt = await decryptIncomingPacket(pkt); }
+            catch (e) {
+              console.warn("Chatly could not decrypt an incoming packet", e);
+              showToast("Encrypted message", "Could not decrypt this message. The sender may need to reopen Chatly to refresh the secure connection.");
+              if (pkt.id > maxProcessedId) maxProcessedId = pkt.id;
+              continue;
+            }
+          }
           const fromId = normalizeId(pkt.from);
           const status = normalizeStatus(pkt.status);
 
-          if (pkt.type === "friend_req_probe") {
+          if (pkt.type === "peer_key") {
+            try { await receivePeerPublicKey(fromId, pkt.public_key); }
+            catch (e) { console.warn("Could not import peer encryption key", e); }
+          } else if (pkt.type === "friend_req_probe") {
             const out = state.outgoingRequests[fromId];
             if (out && out.status === "pending") {
               await postSignal({ type: "friend_req_reply", from: state.me.id, from_name: getDisplayName(state.me.id), to: fromId, status: "pending", req_id: out.reqId });
@@ -2959,55 +3069,6 @@
       });
     }
 
-    function cancelMessageEdit(clearInput = true) {
-      editingMessage = null;
-      document.getElementById("editBar")?.classList.remove("active");
-      const input = document.getElementById("msgInput");
-      if (clearInput && input) input.value = "";
-      if (input) { input.placeholder = "Message"; autoGrowComposer(); }
-      updateComposerIcon();
-    }
-
-    function beginMessageEdit(msg) {
-      if (!msg || msg.deletedForAll || !msg.fromMe || !activeChat) return;
-      clearReplyTarget();
-      editingMessage = { id: msg.id, chatKey: getChatKey(activeChat.kind, activeChat.id) };
-      const input = document.getElementById("msgInput");
-      input.value = msg.text || "";
-      input.placeholder = "Edit message";
-      document.getElementById("editBar").classList.add("active");
-      autoGrowComposer();
-      input.focus({ preventScroll: true });
-      input.setSelectionRange(input.value.length, input.value.length);
-    }
-
-    async function sendMessageControl(type, msg) {
-      if (!state || !activeChat || !msg) return;
-      const common = { type, from: state.me.id, msg_id: msg.id, text: type === "msg_edit" ? String(msg.text ?? "") : "" };
-      if (activeChat.kind === "friend") {
-        return postSignal({ ...common, to: normalizeId(activeChat.id) });
-      }
-      const group = state.groups[activeChat.id];
-      const recipients = (group?.members || []).map(normalizeId)
-        .filter(id => id && id !== state.me.id && !(group?.banned || []).map(normalizeId).includes(id));
-      if (!recipients.length) return { ok: true, data: { queued: 0 } };
-      return postSignal({ ...common, group_id: activeChat.id, to_many: recipients });
-    }
-
-    async function applyMessageEdit(text) {
-      if (!editingMessage || !activeChat || !state) return false;
-      const chatKey = getChatKey(activeChat.kind, activeChat.id);
-      if (editingMessage.chatKey !== chatKey) { cancelMessageEdit(); return false; }
-      const msg = getMessages(activeChat.kind, activeChat.id).find(m => String(m.id) === String(editingMessage.id));
-      if (!msg) { cancelMessageEdit(); return false; }
-      msg.text = text; msg.edited = true;
-      saveState(); renderChat();
-      const result = await sendMessageControl("msg_edit", msg);
-      if (result && result.ok === false) alert(`Message updated on this device, but relay rejected the edit (${result.error || result.status}).`);
-      cancelMessageEdit();
-      return true;
-    }
-
     function openMessageOptions(msg) {
       const within10Min = (Date.now() - normalizeTs(msg.ts)) <= EDIT_DELETE_ALL_WINDOW_MS;
       const canEditOrDeleteAll = Boolean(msg.fromMe && within10Min && !msg.deletedForAll);
@@ -3027,7 +3088,19 @@
         if ((!msg.image && !msg.hasImage && !msg.audio && !msg.hasAudio) || msg.text) {
           buttons.push({
             label: within10Min ? "Edit" : "Edit (10m limit passed)", variant: "secondary", disabled: !canEditOrDeleteAll,
-            onClick: () => beginMessageEdit(msg)
+            onClick: async () => {
+              const nextText = prompt("Edit message:", msg.text || "");
+              if (nextText === null || !nextText.trim()) return;
+              msg.text = nextText.trim(); msg.edited = true;
+              saveState(); renderChat();
+              const editTargets = activeChat.kind === "friend"
+                ? [normalizeId(activeChat.id)]
+                : (state.groups[activeChat.id]?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(state.groups[activeChat.id]?.banned || []).map(normalizeId).includes(id));
+              for (const targetId of editTargets) {
+                const encrypted = await encryptChatlyObject(targetId, { text: msg.text });
+                await postSignal({ type: "msg_edit", from: state.me.id, to: targetId, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id, text: encrypted });
+              }
+            }
           });
         }
         buttons.push({
@@ -3035,12 +3108,10 @@
           onClick: async () => {
             await chatlyStorage.deleteMedia(state.me.id, msg.id, "image", msg.imageRef);
             await chatlyStorage.deleteMedia(state.me.id, msg.id, "audio", msg.audioRef);
-            if (editingMessage && String(editingMessage.id) === String(msg.id)) cancelMessageEdit();
             msg.deletedForAll = true; msg.text = "This message was deleted";
             msg.image = null; msg.audio = null; msg.hasImage = false; msg.hasAudio = false;
             saveState(); renderChat();
-            const result = await sendMessageControl("msg_del_all", msg);
-            if (result && result.ok === false) alert(`Deleted on this device, but relay rejected the deletion (${result.error || result.status}).`);
+            await postSignal({ type: "msg_del_all", from: state.me.id, to: activeChat.kind === "friend" ? activeChat.id : undefined, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id });
           }
         });
       }
@@ -3056,7 +3127,6 @@
       }
 
       const currentKey = getChatKey(activeChat.kind, activeChat.id);
-      if (editingMessage && editingMessage.chatKey !== currentKey) cancelMessageEdit();
       const isSwitchingChat = lastRenderedChatKey !== currentKey;
       lastRenderedChatKey = currentKey;
       listView.style.display = "none"; view.classList.add("active");
@@ -3483,9 +3553,10 @@
       markActive(); renderChat();
 
       if (activeChat.kind === "friend") {
+        const encrypted = await encryptChatlyObject(normalizeId(activeChat.id), { text, image, audio, reply_to: currentReply });
         const res = await postSignal({
           type: "chat", msg_id: msgId, from: state.me.id, from_name: getDisplayName(state.me.id),
-          to: normalizeId(activeChat.id), text, image, audio, reply_to: currentReply, ts
+          to: normalizeId(activeChat.id), text: encrypted, ts
         });
         if (!res.ok) alert(`Message saved locally, but relay rejected it (${res.error || res.status}).`);
       } else {
@@ -3493,10 +3564,11 @@
         const targets = (g?.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
         let failed = 0;
         for (const memberId of targets) {
+          const encrypted = await encryptChatlyObject(memberId, { text, image, audio, reply_to: currentReply });
           const res = await postSignal({
             type: "group_chat", msg_id: msgId, group_id: activeChat.id,
             from: state.me.id, from_name: getDisplayName(state.me.id),
-            to: memberId, text, image, audio, reply_to: currentReply, ts
+            to: memberId, text: encrypted, ts
           });
           if (!res.ok) failed++;
         }
@@ -3519,29 +3591,23 @@
     document.getElementById("refreshRequestsBtn").addEventListener("click", refreshIncomingRequests);
 
     const msgInputEl = document.getElementById("msgInput");
-    document.getElementById("cancelEditBtn").addEventListener("click", () => { cancelMessageEdit(); msgInputEl.focus({ preventScroll: true }); });
     msgInputEl.addEventListener("input", autoGrowComposer);
     msgInputEl.addEventListener("keydown", async e => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         const text = msgInputEl.value.trim();
         if (!text || !activeChat) return;
-        if (editingMessage) { await applyMessageEdit(text); msgInputEl.focus({ preventScroll: true }); return; }
         msgInputEl.value = ""; autoGrowComposer();
         await sendChatPayload({ text });
-        msgInputEl.focus({ preventScroll: true });
       }
     });
 
-    document.getElementById("voiceOrSendBtn").addEventListener("pointerdown", e => e.preventDefault());
     document.getElementById("voiceOrSendBtn").addEventListener("click", async () => {
       const text = msgInputEl.value.trim();
       if (text) {
         if (!activeChat) return;
-        if (editingMessage) { await applyMessageEdit(text); msgInputEl.focus({ preventScroll: true }); return; }
         msgInputEl.value = ""; autoGrowComposer();
         await sendChatPayload({ text });
-        msgInputEl.focus({ preventScroll: true });
       } else if (mediaRecorder && mediaRecorder.state === "recording") {
         stopVoiceRecording("send");
       } else {
@@ -3552,7 +3618,7 @@
     document.getElementById("pickImageBtn").addEventListener("click", () => { if (activeChat) document.getElementById("imageFileInput").click(); });
     document.getElementById("imageFileInput").addEventListener("change", async e => {
       const file = e.target.files?.[0]; e.target.value = "";
-      if (!file || !activeChat || editingMessage) return;
+      if (!file || !activeChat) return;
       try {
         const dataUrl = await compressImageFile(file);
         const caption = msgInputEl.value.trim();
