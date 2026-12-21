@@ -535,7 +535,6 @@
       width: auto;
     }
 
-    /* FULL-SCREEN IMAGE VIEWER */
     .image-viewer {
       position: fixed;
       inset: 0;
@@ -605,7 +604,6 @@
   </nav>
 
   <main>
-    <!-- DEDICATED CHATS UI -->
     <section class="panel active" id="chatsTab">
       <div id="chatsListView">
         <div class="card">
@@ -663,7 +661,6 @@
       </div>
     </section>
 
-    <!-- FRIENDS & REQUESTS TAB -->
     <section class="panel" id="friendsTab">
       <div class="card">
         <h3>Add Friend by ID</h3>
@@ -691,7 +688,6 @@
       </div>
     </section>
 
-    <!-- GROUPS TAB -->
     <section class="panel" id="groupsTab">
       <div class="card">
         <h3>Create Group</h3>
@@ -708,7 +704,6 @@
       </div>
     </section>
 
-    <!-- PROFILE TAB -->
     <section class="panel" id="profileTab">
       <div class="card">
         <h3>Your Local Identity</h3>
@@ -730,7 +725,6 @@
     </section>
   </main>
 
-  <!-- ACCOUNT SWITCHER / CREATE MODAL -->
   <div class="modal-backdrop" id="accountModal">
     <div class="modal-card">
       <h2>Chatly Accounts</h2>
@@ -749,7 +743,6 @@
     </div>
   </div>
 
-  <!-- FIRST-TIME NAME MODAL -->
   <div class="modal-backdrop" id="firstTimeModal">
     <div class="modal-card">
       <h2>Welcome to Chatly</h2>
@@ -767,7 +760,6 @@
     </div>
   </div>
 
-  <!-- ACTION SHEET MODAL (LONG-PRESS MESSAGE / FRIEND / MEMBER) -->
   <div class="modal-backdrop" id="actionSheetModal">
     <div class="modal-card">
       <h3 id="actionSheetTitle">Options</h3>
@@ -776,7 +768,6 @@
     </div>
   </div>
 
-  <!-- GROUP MEMBERS MODAL -->
   <div class="modal-backdrop" id="membersModal">
     <div class="modal-card">
       <div class="between">
@@ -788,7 +779,6 @@
     </div>
   </div>
 
-  <!-- FULL-SCREEN IMAGE VIEWER -->
   <div class="image-viewer" id="imageViewer">
     <button class="image-viewer-close" id="closeImageViewerBtn" type="button" aria-label="Close preview">✕</button>
     <img id="imageViewerImg" src="" alt="Full screen preview" />
@@ -817,6 +807,14 @@
       return out;
     }
 
+    function normalizeId(id) {
+      return String(id || "").trim().toUpperCase();
+    }
+
+    function normalizeStatus(status) {
+      return String(status || "").trim().toLowerCase();
+    }
+
     function normalizeTs(ts) {
       const n = Number(ts);
       if (!Number.isFinite(n) || n <= 0) return Date.now();
@@ -824,11 +822,13 @@
     }
 
     function createEmptyAccountState(id, name = "", hasSetName = false) {
-      const cleanName = (name || "").trim() || id;
+      const cleanId = normalizeId(id);
+      const cleanName = (name || "").trim() || cleanId;
       return {
-        me: { id, name: cleanName },
+        me: { id: cleanId, name: cleanName },
         hasSetName,
         relayUrl: DEFAULT_RELAY_URL,
+        relayBootId: null,
         lastPollId: 0,
         lastActivityAt: Date.now(),
         contacts: {},
@@ -840,11 +840,12 @@
     }
 
     function normalizeAccountState(raw, fallbackId) {
-      const id = (raw?.me?.id || fallbackId || randomId()).toUpperCase();
+      const id = normalizeId(raw?.me?.id || fallbackId || randomId());
       return {
         me: { id, name: (raw?.me?.name || "").trim() || id },
         hasSetName: typeof raw?.hasSetName === "boolean" ? raw.hasSetName : true,
         relayUrl: raw?.relayUrl || DEFAULT_RELAY_URL,
+        relayBootId: raw?.relayBootId || null,
         lastPollId: Number(raw?.lastPollId || 0),
         lastActivityAt: Number(raw?.lastActivityAt || Date.now()),
         contacts: raw?.contacts || {},
@@ -867,9 +868,10 @@
         try {
           const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) || "null");
           if (legacy?.me?.id) {
-            accounts[legacy.me.id] = normalizeAccountState(legacy, legacy.me.id);
+            const id = normalizeId(legacy.me.id);
+            accounts[id] = normalizeAccountState(legacy, id);
             localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
-            localStorage.setItem(ACTIVE_ACCOUNT_KEY, legacy.me.id);
+            localStorage.setItem(ACTIVE_ACCOUNT_KEY, id);
           }
         } catch (_) {}
       }
@@ -890,6 +892,7 @@
     let activeChat = null;
     let replyDraft = null;
     let pollTimer = null;
+    let pollInFlight = false;
 
     let lastRenderedChatKey = null;
     let isUserScrolledUp = false;
@@ -934,11 +937,12 @@
     }
 
     function getDisplayName(userId) {
-      if (!state) return userId;
-      if (userId === state.me.id) return (state.me.name || "").trim() || state.me.id;
-      const c = state.contacts[userId];
+      const id = normalizeId(userId);
+      if (!state) return id;
+      if (id === state.me.id) return (state.me.name || "").trim() || state.me.id;
+      const c = state.contacts[id];
       if (c && c.name && c.name.trim()) return c.name.trim();
-      return userId;
+      return id;
     }
 
     function markActive() {
@@ -992,7 +996,15 @@
 
     async function registerPeerOnRelay() {
       if (!state?.me?.id) return { ok: false };
-      return postJson("/register_peer", { user_id: state.me.id });
+      const res = await postJson("/register_peer", { user_id: state.me.id });
+      if (res.ok && res.data?.relay_boot_id) {
+        if (state.relayBootId && state.relayBootId !== res.data.relay_boot_id) {
+          state.lastPollId = 0;
+        }
+        state.relayBootId = res.data.relay_boot_id;
+        saveState();
+      }
+      return res;
     }
 
     async function reconnectToRelayRam() {
@@ -1004,9 +1016,8 @@
       try {
         markActive();
         const res = await registerPeerOnRelay();
-        // Re-announce presence to connected friends/groups so they also know you're back in RAM
-        const peerIds = new Set(Object.keys(state.contacts || {}));
-        Object.values(state.groups || {}).forEach(g => (g.members || []).forEach(id => peerIds.add(id)));
+        const peerIds = new Set(Object.keys(state.contacts || {}).map(normalizeId));
+        Object.values(state.groups || {}).forEach(g => (g.members || []).forEach(id => peerIds.add(normalizeId(id))));
         peerIds.delete(state.me.id);
         for (const peerId of peerIds) {
           await postSignal({
@@ -1014,6 +1025,7 @@
             from: state.me.id,
             from_name: getDisplayName(state.me.id),
             to: peerId,
+            status: "presence",
             req_id: `RAM-${state.me.id}`
           });
         }
@@ -1103,7 +1115,6 @@
       throw new Error("Image too large to encode");
     }
 
-    /* HIGH-QUALITY VOICE MESSAGE RECORDER */
     let mediaRecorder = null;
     let recChunks = [];
     let recStream = null;
@@ -1215,7 +1226,6 @@
       mediaRecorder.stop();
     }
 
-    /* FULL-SCREEN IMAGE VIEWER WITH PINCH-TO-ZOOM & PAN */
     const imageViewer = document.getElementById("imageViewer");
     const imageViewerImg = document.getElementById("imageViewerImg");
     const closeImageViewerBtn = document.getElementById("closeImageViewerBtn");
@@ -1389,13 +1399,19 @@
     document.getElementById("cancelReplyBtn").addEventListener("click", clearReplyTarget);
 
     function getChatKey(kind, id) {
-      return `${kind}:${id}`;
+      return `${kind}:${kind === "friend" ? normalizeId(id) : id}`;
     }
 
     function getMessages(kind, id) {
       const key = getChatKey(kind, id);
       if (!state.messages[key]) state.messages[key] = [];
       return state.messages[key];
+    }
+
+    function appendMessageUnique(msgs, msg) {
+      if (msgs.some(m => String(m.id) === String(msg.id))) return false;
+      msgs.push(msg);
+      return true;
     }
 
     function resolveReplyDisplay(msgs, replyTo) {
@@ -1458,23 +1474,26 @@
       ta.style.height = Math.min(130, ta.scrollHeight) + "px";
     }
 
-    function shouldIgnoreIncomingRequest(fromId) {
-      if (!fromId || fromId === state.me.id) return true;
-      const contact = state.contacts[fromId];
+    function shouldIgnoreIncomingRequest(fromId, reqId) {
+      const senderId = normalizeId(fromId);
+      if (!senderId || senderId === state.me.id) return true;
+      const contact = state.contacts[senderId];
       if (contact?.blockedByMe || contact?.blockedByThem) return true;
       if (contact?.state === "accepted" && !contact?.unfriended) return true;
       return state.incoming.some(r =>
-        r.from === fromId &&
-        (r.decision === null || r.decision === "accepted" || r.decision === "rejected")
+        (reqId && r.reqId === reqId) ||
+        (normalizeId(r.from) === senderId &&
+          (r.decision === null || r.decision === "accepted" || r.decision === "rejected"))
       );
     }
 
     function maybeRecordIncomingRequest(fromId, fromName, reqId) {
-      if (shouldIgnoreIncomingRequest(fromId)) return false;
+      const senderId = normalizeId(fromId);
+      if (shouldIgnoreIncomingRequest(senderId, reqId)) return false;
       state.incoming.push({
-        reqId: reqId || `REQ-${fromId}`,
-        from: fromId,
-        fromName: fromName || fromId,
+        reqId: reqId || `REQ-${senderId}`,
+        from: senderId,
+        fromName: fromName || senderId,
         ackedExists: false,
         decision: null
       });
@@ -1482,10 +1501,11 @@
     }
 
     async function cancelFriendRequest(friendId) {
-      const c = state.contacts[friendId];
-      const out = state.outgoingRequests[friendId];
+      const peerId = normalizeId(friendId);
+      const c = state.contacts[peerId];
+      const out = state.outgoingRequests[peerId];
       const reqId = out?.reqId || c?.reqId || "";
-      delete state.outgoingRequests[friendId];
+      delete state.outgoingRequests[peerId];
       if (c && c.state !== "accepted") {
         c.state = "cancelled";
         c.reqId = null;
@@ -1497,10 +1517,10 @@
         type: "friend_cancel",
         from: state.me.id,
         from_name: getDisplayName(state.me.id),
-        to: friendId,
+        to: peerId,
         req_id: reqId
       });
-      if (res.ok) setFriendStatusNote(`Cancelled outgoing request to ${friendId}.`);
+      if (res.ok) setFriendStatusNote(`Cancelled outgoing request to ${peerId}.`);
       else setFriendStatusNote(`Removed locally, relay error (${res.error || res.status}).`, true);
     }
 
@@ -1517,83 +1537,102 @@
     }
 
     async function pollRelay() {
-      if (!state) return;
+      if (!state || pollInFlight) return;
       const relay = (state.relayUrl || DEFAULT_RELAY_URL).trim();
       if (!relay || !state.me.id) return;
+      pollInFlight = true;
       try {
         const base = relay.replace(/\/+$/, "");
         const url = `${base}/poll?user_id=${encodeURIComponent(state.me.id)}&since_id=${state.lastPollId}`;
         const res = await fetch(url);
         if (!res.ok) return;
         const data = await res.json();
+
+        if (data.relay_boot_id && state.relayBootId && state.relayBootId !== data.relay_boot_id) {
+          state.lastPollId = 0;
+        }
+        if (data.relay_boot_id) {
+          state.relayBootId = data.relay_boot_id;
+        }
+
         const items = data.items || [];
         let gotNew = false;
         let newForActiveChat = 0;
+        let maxProcessedId = state.lastPollId;
 
         for (const pkt of items) {
-          if (pkt.id > state.lastPollId) state.lastPollId = pkt.id;
+          const fromId = normalizeId(pkt.from);
+          const status = normalizeStatus(pkt.status);
 
           if (pkt.type === "friend_req_probe") {
-            const out = state.outgoingRequests[pkt.from];
+            const out = state.outgoingRequests[fromId];
             if (out && out.status === "pending") {
               await postSignal({
                 type: "friend_req_reply",
                 from: state.me.id,
                 from_name: getDisplayName(state.me.id),
-                to: pkt.from,
+                to: fromId,
+                status: "pending",
                 req_id: out.reqId
               });
             }
           } else if (pkt.type === "friend_req_reply" || pkt.type === "friend_req") {
-            if (maybeRecordIncomingRequest(pkt.from, pkt.from_name, pkt.req_id)) gotNew = true;
-            const item = state.incoming.find(r => r.from === pkt.from && !r.decision);
-            if (item && !item.ackedExists && pkt.type === "friend_req") {
-              item.ackedExists = true;
-              await postSignal({
-                type: "friend_ack",
-                from: state.me.id,
-                from_name: getDisplayName(state.me.id),
-                to: pkt.from,
-                req_id: item.reqId,
-                status: "exists"
-              });
+            if (status !== "presence") {
+              if (maybeRecordIncomingRequest(fromId, pkt.from_name, pkt.req_id)) gotNew = true;
+              const item = state.incoming.find(r => normalizeId(r.from) === fromId && !r.decision);
+              if (item && !item.ackedExists && pkt.type === "friend_req") {
+                item.ackedExists = true;
+                await postSignal({
+                  type: "friend_ack",
+                  from: state.me.id,
+                  from_name: getDisplayName(state.me.id),
+                  to: fromId,
+                  req_id: item.reqId,
+                  status: "exists"
+                });
+              }
             }
           } else if (pkt.type === "friend_cancel") {
             const before = state.incoming.length;
             state.incoming = state.incoming.filter(r => {
               if (r.decision) return true;
               if (pkt.req_id) return r.reqId !== pkt.req_id;
-              return r.from !== pkt.from;
+              return normalizeId(r.from) !== fromId;
             });
             if (state.incoming.length !== before) gotNew = true;
           } else if (pkt.type === "friend_ack") {
-            const c = state.contacts[pkt.from];
+            const c = state.contacts[fromId];
             if (pkt.from_name && c) c.name = pkt.from_name;
-            if (pkt.status === "accepted" || pkt.status === "rejected") delete state.outgoingRequests[pkt.from];
+            if (status === "accepted" || status === "rejected" || status === "declined") {
+              delete state.outgoingRequests[fromId];
+            }
             if (c) {
-              if (pkt.status === "exists" && c.state === "pending") { c.state = "exists"; gotNew = true; }
-              else if (pkt.status === "accepted") { c.state = "accepted"; c.unfriended = false; c.reqId = null; if (pkt.from_name) c.name = pkt.from_name; gotNew = true; }
-              else if (pkt.status === "rejected") { c.state = "rejected"; c.reqId = null; gotNew = true; }
+              if (status === "exists" && c.state === "pending") { c.state = "exists"; gotNew = true; }
+              else if (status === "accepted") { c.state = "accepted"; c.unfriended = false; c.reqId = null; if (pkt.from_name) c.name = pkt.from_name; gotNew = true; }
+              else if (status === "rejected" || status === "declined") { c.state = "rejected"; c.reqId = null; gotNew = true; }
             }
           } else if (pkt.type === "unfriend_user") {
-            const c = state.contacts[pkt.from];
+            const c = state.contacts[fromId];
             if (c) { c.unfriended = true; gotNew = true; }
           } else if (pkt.type === "block_user") {
-            const c = state.contacts[pkt.from] || { id: pkt.from, name: pkt.from_name || pkt.from, state: "accepted" };
+            const c = state.contacts[fromId] || { id: fromId, name: pkt.from_name || fromId, state: "accepted" };
             c.blockedByThem = true;
-            state.contacts[pkt.from] = c;
+            state.contacts[fromId] = c;
             gotNew = true;
           } else if (pkt.type === "unblock_user") {
-            const c = state.contacts[pkt.from];
+            const c = state.contacts[fromId];
             if (c) { c.blockedByThem = false; gotNew = true; }
           } else if (pkt.type === "chat") {
-            const c = state.contacts[pkt.from];
-            if (c?.blockedByMe || c?.blockedByThem) continue;
-            if (!c) state.contacts[pkt.from] = { id: pkt.from, name: pkt.from_name || pkt.from, state: "accepted" };
-            const msgs = getMessages("friend", pkt.from);
-            msgs.push({
+            const c = state.contacts[fromId];
+            if (c?.blockedByMe || c?.blockedByThem) {
+              if (pkt.id > maxProcessedId) maxProcessedId = pkt.id;
+              continue;
+            }
+            if (!c) state.contacts[fromId] = { id: fromId, name: pkt.from_name || fromId, state: "accepted" };
+            const msgs = getMessages("friend", fromId);
+            const added = appendMessageUnique(msgs, {
               id: pkt.msg_id || pkt.id,
-              from: pkt.from,
+              from: fromId,
               fromMe: false,
               text: pkt.text || "",
               image: pkt.image || null,
@@ -1604,16 +1643,18 @@
               deletedForMe: false,
               ts: normalizeTs(pkt.ts)
             });
-            gotNew = true;
-            if (activeChat?.kind === "friend" && activeChat.id === pkt.from) newForActiveChat++;
+            if (added) {
+              gotNew = true;
+              if (activeChat?.kind === "friend" && normalizeId(activeChat.id) === fromId) newForActiveChat++;
+            }
           } else if (pkt.type === "msg_edit") {
-            const chatId = pkt.group_id || pkt.from;
+            const chatId = pkt.group_id || fromId;
             const kind = pkt.group_id ? "group" : "friend";
             const msgs = getMessages(kind, chatId);
             const target = msgs.find(m => String(m.id) === String(pkt.msg_id));
             if (target) { target.text = pkt.text; target.edited = true; gotNew = true; }
           } else if (pkt.type === "msg_del_all") {
-            const chatId = pkt.group_id || pkt.from;
+            const chatId = pkt.group_id || fromId;
             const kind = pkt.group_id ? "group" : "friend";
             const msgs = getMessages(kind, chatId);
             const target = msgs.find(m => String(m.id) === String(pkt.msg_id));
@@ -1621,27 +1662,33 @@
           } else if (pkt.type === "group_create") {
             const g = pkt.group;
             if (g && g.id) {
-              state.groups[g.id] = { id: g.id, name: g.name, ownerId: g.ownerId, members: g.members || [], banned: g.banned || [] };
+              state.groups[g.id] = {
+                id: g.id,
+                name: g.name,
+                ownerId: normalizeId(g.ownerId),
+                members: (g.members || []).map(normalizeId),
+                banned: (g.banned || []).map(normalizeId)
+              };
               gotNew = true;
             }
           } else if (pkt.type === "group_update") {
             const g = state.groups[pkt.group_id];
             if (g) {
               if (pkt.name) g.name = pkt.name;
-              if (Array.isArray(pkt.members)) g.members = pkt.members;
-              if (Array.isArray(pkt.banned)) g.banned = pkt.banned;
-              if (pkt.ownerId) g.ownerId = pkt.ownerId;
+              if (Array.isArray(pkt.members)) g.members = pkt.members.map(normalizeId);
+              if (Array.isArray(pkt.banned)) g.banned = pkt.banned.map(normalizeId);
+              if (pkt.ownerId) g.ownerId = normalizeId(pkt.ownerId);
               gotNew = true;
             }
           } else if (pkt.type === "group_chat") {
             const g = state.groups[pkt.group_id];
             if (g && !(g.banned || []).includes(state.me.id) && (g.members || []).includes(state.me.id)) {
               const msgs = getMessages("group", pkt.group_id);
-              msgs.push({
+              const added = appendMessageUnique(msgs, {
                 id: pkt.msg_id || pkt.id,
-                from: pkt.from,
-                fromName: pkt.from_name || getDisplayName(pkt.from),
-                fromMe: pkt.from === state.me.id,
+                from: fromId,
+                fromName: pkt.from_name || getDisplayName(fromId),
+                fromMe: fromId === state.me.id,
                 text: pkt.text || "",
                 image: pkt.image || null,
                 audio: pkt.audio || null,
@@ -1651,17 +1698,25 @@
                 deletedForMe: false,
                 ts: normalizeTs(pkt.ts)
               });
-              gotNew = true;
-              if (activeChat?.kind === "group" && activeChat.id === pkt.group_id) newForActiveChat++;
+              if (added) {
+                gotNew = true;
+                if (activeChat?.kind === "group" && activeChat.id === pkt.group_id) newForActiveChat++;
+              }
             }
           }
+
+          if (pkt.id > maxProcessedId) maxProcessedId = pkt.id;
         }
 
+        state.lastPollId = maxProcessedId;
         if (isUserScrolledUp && newForActiveChat > 0) unreadBelowCount += newForActiveChat;
         if (gotNew) state.lastActivityAt = Date.now();
         saveState();
         renderAll();
       } catch (_) {}
+      finally {
+        pollInFlight = false;
+      }
     }
 
     function messagePreview(msg) {
@@ -1741,33 +1796,34 @@
     }
 
     function openFriendOptions(friendId) {
-      const c = state.contacts[friendId];
+      const peerId = normalizeId(friendId);
+      const c = state.contacts[peerId];
       if (!c) return;
-      const name = getDisplayName(friendId);
+      const name = getDisplayName(peerId);
       const buttons = [];
       if (hasOutgoingPending(c)) {
-        buttons.push({ label: "Cancel Friend Request", variant: "danger", onClick: () => cancelFriendRequest(friendId) });
+        buttons.push({ label: "Cancel Friend Request", variant: "danger", onClick: () => cancelFriendRequest(peerId) });
       }
       if (c.blockedByMe) {
         buttons.push({
           label: "Unblock", variant: "ok",
-          onClick: async () => { c.blockedByMe = false; saveState(); renderAll(); await postSignal({ type: "unblock_user", from: state.me.id, to: friendId }); }
+          onClick: async () => { c.blockedByMe = false; saveState(); renderAll(); await postSignal({ type: "unblock_user", from: state.me.id, to: peerId }); }
         });
       } else {
         buttons.push({
           label: "Block", variant: "danger",
-          onClick: async () => { c.blockedByMe = true; saveState(); renderAll(); await postSignal({ type: "block_user", from: state.me.id, from_name: getDisplayName(state.me.id), to: friendId }); }
+          onClick: async () => { c.blockedByMe = true; saveState(); renderAll(); await postSignal({ type: "block_user", from: state.me.id, from_name: getDisplayName(state.me.id), to: peerId }); }
         });
       }
       if (!c.unfriended && c.state === "accepted") {
         buttons.push({
           label: "Unfriend", variant: "secondary",
-          onClick: async () => { c.unfriended = true; if (activeChat?.kind === "friend" && activeChat.id === friendId) activeChat = null; saveState(); renderAll(); await postSignal({ type: "unfriend_user", from: state.me.id, to: friendId }); }
+          onClick: async () => { c.unfriended = true; if (activeChat?.kind === "friend" && normalizeId(activeChat.id) === peerId) activeChat = null; saveState(); renderAll(); await postSignal({ type: "unfriend_user", from: state.me.id, to: peerId }); }
         });
       } else if (c.unfriended || c.state === "cancelled" || c.state === "rejected") {
-        buttons.push({ label: "Re-add Friend", variant: "ok", onClick: () => sendFriendRequestTo(friendId) });
+        buttons.push({ label: "Re-add Friend", variant: "ok", onClick: () => sendFriendRequestTo(peerId) });
       }
-      openActionSheet(`${name} (${friendId})`, buttons);
+      openActionSheet(`${name} (${peerId})`, buttons);
     }
 
     function renderFriends() {
@@ -1829,11 +1885,12 @@
           const req = state.incoming.find(x => x.reqId === btn.dataset.req);
           if (!req) return;
           const decision = btn.dataset.act;
+          const senderId = normalizeId(req.from);
           req.decision = decision;
           if (decision === "accepted") {
-            state.contacts[req.from] = { id: req.from, name: req.fromName || req.from, state: "accepted", unfriended: false };
+            state.contacts[senderId] = { id: senderId, name: req.fromName || senderId, state: "accepted", unfriended: false };
           }
-          await postSignal({ type: "friend_ack", from: state.me.id, from_name: getDisplayName(state.me.id), to: req.from, req_id: req.reqId, status: decision });
+          await postSignal({ type: "friend_ack", from: state.me.id, from_name: getDisplayName(state.me.id), to: senderId, req_id: req.reqId, status: decision });
           markActive(); renderAll();
         });
       });
@@ -1939,13 +1996,14 @@
       if (activeChat.kind === "friend") {
         editGroupBtn.style.display = "none";
         membersBtn.style.display = "none";
-        const c = state.contacts[activeChat.id] || { id: activeChat.id, name: activeChat.id };
-        document.getElementById("chatTitle").textContent = getDisplayName(activeChat.id);
-        document.getElementById("chatSubtitle").textContent = activeChat.id;
+        const peerId = normalizeId(activeChat.id);
+        const c = state.contacts[peerId] || { id: peerId, name: peerId };
+        document.getElementById("chatTitle").textContent = getDisplayName(peerId);
+        document.getElementById("chatSubtitle").textContent = peerId;
         if (c.blockedByMe) {
           canSend = false; banner.style.display = "flex";
           banner.innerHTML = `<span>You have blocked this user!</span><button class="btn ok" id="bannerUnblockBtn" style="padding:6px 10px;">Unblock</button>`;
-          document.getElementById("bannerUnblockBtn").addEventListener("click", async () => { c.blockedByMe = false; saveState(); renderAll(); await postSignal({ type: "unblock_user", from: state.me.id, to: activeChat.id }); });
+          document.getElementById("bannerUnblockBtn").addEventListener("click", async () => { c.blockedByMe = false; saveState(); renderAll(); await postSignal({ type: "unblock_user", from: state.me.id, to: peerId }); });
         } else if (c.blockedByThem) {
           canSend = false; banner.style.display = "flex"; banner.innerHTML = `<span>This user has blocked you!</span>`;
         } else if (c.unfriended) {
@@ -1978,37 +2036,63 @@
         const bubble = document.createElement("div");
         bubble.className = `bubble ${m.fromMe ? "me" : "them"}`;
 
-        let html = "";
         if (activeChat.kind === "group" && !m.fromMe) {
-          html += `<div class="sender-label">${escapeHtml(m.fromName || getDisplayName(m.from))}</div>`;
+          const senderEl = document.createElement("div");
+          senderEl.className = "sender-label";
+          senderEl.textContent = m.fromName || getDisplayName(m.from);
+          bubble.appendChild(senderEl);
         }
+
         const resolvedReply = resolveReplyDisplay(allMsgs, m.replyTo);
         if (resolvedReply) {
-          html += `<div class="reply-quote" data-reply-id="${escapeHtml(String(m.replyTo.id))}"><strong>${escapeHtml(resolvedReply.senderName)}</strong>: ${escapeHtml(resolvedReply.text)}</div>`;
+          const quoteEl = document.createElement("div");
+          quoteEl.className = "reply-quote";
+          const strongEl = document.createElement("strong");
+          strongEl.textContent = resolvedReply.senderName;
+          quoteEl.appendChild(strongEl);
+          quoteEl.appendChild(document.createTextNode(`: ${resolvedReply.text}`));
+          if (m.replyTo?.id != null) {
+            quoteEl.addEventListener("click", (e) => {
+              e.stopPropagation();
+              scrollToMessage(m.replyTo.id);
+            });
+          }
+          bubble.appendChild(quoteEl);
         }
+
         if (m.deletedForAll) {
-          html += `<div>This message was deleted</div>`;
+          const delEl = document.createElement("div");
+          delEl.textContent = "This message was deleted";
+          bubble.appendChild(delEl);
         } else {
-          if (m.image) html += `<img class="chat-image" src="${escapeHtml(m.image)}" alt="Sent photo" />`;
-          if (m.audio) html += `<audio class="chat-audio" controls preload="metadata" src="${escapeHtml(m.audio)}"></audio>`;
-          if (m.text) html += `<div>${escapeHtml(m.text)}</div>`;
+          if (m.image) {
+            const imgEl = document.createElement("img");
+            imgEl.className = "chat-image";
+            imgEl.src = m.image;
+            imgEl.alt = "Sent photo";
+            imgEl.addEventListener("click", (e) => { e.stopPropagation(); openImageViewer(m.image); });
+            bubble.appendChild(imgEl);
+          }
+          if (m.audio) {
+            const audioEl = document.createElement("audio");
+            audioEl.className = "chat-audio";
+            audioEl.controls = true;
+            audioEl.preload = "metadata";
+            audioEl.src = m.audio;
+            bubble.appendChild(audioEl);
+          }
+          if (m.text) {
+            const textEl = document.createElement("div");
+            textEl.textContent = m.text;
+            bubble.appendChild(textEl);
+          }
         }
-        html += `<div class="meta">${new Date(normalizeTs(m.ts)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${m.edited && !m.deletedForAll ? " · edited" : ""}</div>`;
 
-        bubble.innerHTML = html;
-
-        const replyQuoteEl = bubble.querySelector(".reply-quote");
-        if (replyQuoteEl && m.replyTo?.id != null) {
-          replyQuoteEl.addEventListener("click", (e) => {
-            e.stopPropagation();
-            scrollToMessage(m.replyTo.id);
-          });
-        }
-
-        const imgEl = bubble.querySelector(".chat-image");
-        if (imgEl && m.image) {
-          imgEl.addEventListener("click", (e) => { e.stopPropagation(); openImageViewer(m.image); });
-        }
+        const metaEl = document.createElement("div");
+        metaEl.className = "meta";
+        const timeStr = new Date(normalizeTs(m.ts)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        metaEl.textContent = `${timeStr}${m.edited && !m.deletedForAll ? " · edited" : ""}`;
+        bubble.appendChild(metaEl);
 
         attachSwipeToReply(bubble, m);
         attachLongPress(bubble, LONG_PRESS_MS, () => openMessageOptions(m));
@@ -2114,7 +2198,7 @@
     }
 
     function openChat(kind, id) {
-      activeChat = { kind, id };
+      activeChat = { kind, id: kind === "friend" ? normalizeId(id) : id };
       clearReplyTarget();
       cleanupRecorder();
       unreadBelowCount = 0;
@@ -2144,8 +2228,9 @@
       setTimeout(() => input.focus(), 50);
     }
 
-    async function sendFriendRequestTo(target) {
+    async function sendFriendRequestTo(targetId) {
       if (!state) return;
+      const target = normalizeId(targetId);
       const reqId = "REQ-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
       const existing = state.contacts[target];
       state.outgoingRequests[target] = { reqId, to: target, toName: existing?.name || target, status: "pending", sentAt: Date.now() };
@@ -2171,7 +2256,7 @@
       const msgs = getMessages(activeChat.kind, activeChat.id);
       const currentReply = replyDraft;
 
-      msgs.push({
+      appendMessageUnique(msgs, {
         id: msgId, from: state.me.id, fromName: getDisplayName(state.me.id),
         fromMe: true, text, image, audio, replyTo: currentReply,
         edited: false, deletedForAll: false, deletedForMe: false, ts
@@ -2184,14 +2269,15 @@
       renderChat();
 
       if (activeChat.kind === "friend") {
+        const peerId = normalizeId(activeChat.id);
         const res = await postSignal({
           type: "chat", msg_id: msgId, from: state.me.id, from_name: getDisplayName(state.me.id),
-          to: activeChat.id, text, image, audio, reply_to: currentReply, ts
+          to: peerId, text, image, audio, reply_to: currentReply, ts
         });
         if (!res.ok) alert(`Message saved locally, but relay rejected it (${res.error || res.status}).`);
       } else {
         const g = state.groups[activeChat.id];
-        const targets = (g?.members || []).filter(m => m !== state.me.id && !(g.banned || []).includes(m));
+        const targets = (g?.members || []).map(normalizeId).filter(m => m !== state.me.id && !(g.banned || []).includes(m));
         let failed = 0;
         for (const memberId of targets) {
           const res = await postSignal({
@@ -2219,7 +2305,7 @@
     document.getElementById("addFriendBtn").addEventListener("click", async () => {
       if (!state) return;
       const input = document.getElementById("targetIdInput");
-      const target = input.value.trim().toUpperCase();
+      const target = normalizeId(input.value);
       if (!target) return;
       if (target === state.me.id) { setFriendStatusNote("You can't add your own Chatly ID.", true); return; }
       input.value = "";
@@ -2291,7 +2377,7 @@
       const nameInput = document.getElementById("newGroupNameInput");
       const groupName = nameInput.value.trim();
       if (!groupName) return;
-      const selected = Array.from(document.querySelectorAll(".group-member-chk:checked")).map(c => c.value);
+      const selected = Array.from(document.querySelectorAll(".group-member-chk:checked")).map(c => normalizeId(c.value));
       const members = Array.from(new Set([state.me.id, ...selected]));
       const groupId = "GRP-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
       const groupObj = { id: groupId, name: groupName, ownerId: state.me.id, members, banned: [] };

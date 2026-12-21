@@ -1,7 +1,9 @@
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
 import os
+import threading
 import time
+import uuid
 
 app = Flask(__name__)
 CORS(app)
@@ -13,10 +15,12 @@ WWW_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "www"))
 inboxes = {}
 known_peers = {}  # { user_id: last_seen_ts }
 counter = 0
+RELAY_BOOT_ID = uuid.uuid4().hex[:12]
 TTL_SECONDS = 3600
 PEER_TTL_SECONDS = 86400
 MAX_IMAGE_CHARS = 3_600_000
 MAX_AUDIO_CHARS = 4_500_000
+state_lock = threading.Lock()
 
 ALLOWED_TYPES = {
     "chat",
@@ -36,7 +40,7 @@ ALLOWED_TYPES = {
 }
 
 
-def cleanup_old():
+def cleanup_old_locked():
     now = time.time()
     for uid in list(inboxes.keys()):
         inboxes[uid] = [pkt for pkt in inboxes[uid] if now - pkt.get("ts", now) < TTL_SECONDS]
@@ -47,7 +51,7 @@ def cleanup_old():
             del known_peers[uid]
 
 
-def enqueue_packet(target, pkt_type, sender, data, extra=None):
+def enqueue_packet_locked(target, pkt_type, sender, data, extra=None):
     global counter
     counter += 1
     extra = extra or {}
@@ -58,6 +62,10 @@ def enqueue_packet(target, pkt_type, sender, data, extra=None):
             ts_val = ts_val / 1000.0
     except (TypeError, ValueError):
         ts_val = time.time()
+
+    raw_status = str(data.get("status", "")).strip().lower()
+    if pkt_type == "friend_req_reply" and not raw_status:
+        raw_status = "presence"
 
     packet = {
         "id": counter,
@@ -71,7 +79,7 @@ def enqueue_packet(target, pkt_type, sender, data, extra=None):
         "image": extra.get("image"),
         "audio": extra.get("audio"),
         "reply_to": data.get("reply_to") if isinstance(data.get("reply_to"), dict) else None,
-        "status": str(data.get("status", "")) if pkt_type == "friend_ack" else "",
+        "status": raw_status if pkt_type in {"friend_ack", "friend_req_reply"} else "",
         "req_id": str(data.get("req_id", "")) if data.get("req_id") else "",
         "group": data.get("group") if pkt_type == "group_create" and isinstance(data.get("group"), dict) else None,
         "name": str(data.get("name", ""))[:120] if data.get("name") else None,
@@ -94,49 +102,50 @@ def serve_index():
 
 @app.get("/health")
 def health():
-    return jsonify({"status": "ok", "app": "Chatly Relay"}), 200
+    return jsonify({"status": "ok", "app": "Chatly Relay", "relay_boot_id": RELAY_BOOT_ID}), 200
 
 
 @app.post("/register_peer")
 def register_peer():
-    cleanup_old()
     data = request.get_json(silent=True) or {}
     user_id = str(data.get("user_id", "")).strip().upper()
     if not user_id:
         return jsonify({"error": "user_id required"}), 400
-    known_peers[user_id] = time.time()
-    return jsonify({"registered": True, "peers_count": len(known_peers)}), 200
+    with state_lock:
+        cleanup_old_locked()
+        known_peers[user_id] = time.time()
+        peers_count = len(known_peers)
+    return jsonify({"registered": True, "peers_count": peers_count, "relay_boot_id": RELAY_BOOT_ID}), 200
 
 
 @app.post("/requests/refresh")
 def refresh_requests():
-    cleanup_old()
     data = request.get_json(silent=True) or {}
     user_id = str(data.get("user_id", "")).strip().upper()
     if not user_id:
         return jsonify({"error": "user_id required"}), 400
 
     now = time.time()
-    known_peers[user_id] = now
+    with state_lock:
+        cleanup_old_locked()
+        known_peers[user_id] = now
+        probed = []
+        for peer_id in list(known_peers.keys()):
+            if peer_id == user_id:
+                continue
+            enqueue_packet_locked(
+                target=peer_id,
+                pkt_type="friend_req_probe",
+                sender=user_id,
+                data={"from_name": data.get("from_name", ""), "req_id": f"PRB-{int(now * 1000)}"},
+            )
+            probed.append(peer_id)
 
-    probed = []
-    for peer_id in list(known_peers.keys()):
-        if peer_id == user_id:
-            continue
-        enqueue_packet(
-            target=peer_id,
-            pkt_type="friend_req_probe",
-            sender=user_id,
-            data={"from_name": data.get("from_name", ""), "req_id": f"PRB-{int(now * 1000)}"},
-        )
-        probed.append(peer_id)
-
-    return jsonify({"probed": len(probed), "peers": probed}), 200
+    return jsonify({"probed": len(probed), "peers": probed, "relay_boot_id": RELAY_BOOT_ID}), 200
 
 
 @app.post("/signal")
 def send_signal():
-    cleanup_old()
     data = request.get_json(silent=True) or {}
 
     pkt_type = str(data.get("type", "")).strip()
@@ -145,8 +154,6 @@ def send_signal():
 
     if pkt_type not in ALLOWED_TYPES or not sender or not target:
         return jsonify({"error": "Invalid signal payload"}), 400
-
-    known_peers[sender] = time.time()
 
     image = data.get("image")
     if isinstance(image, str):
@@ -166,22 +173,24 @@ def send_signal():
     else:
         audio = None
 
-    pkt_id = enqueue_packet(
-        target=target,
-        pkt_type=pkt_type,
-        sender=sender,
-        data=data,
-        extra={
-            "image": image if pkt_type in {"chat", "group_chat"} else None,
-            "audio": audio if pkt_type in {"chat", "group_chat"} else None,
-        },
-    )
-    return jsonify({"queued": True, "packet_id": pkt_id}), 201
+    with state_lock:
+        cleanup_old_locked()
+        known_peers[sender] = time.time()
+        pkt_id = enqueue_packet_locked(
+            target=target,
+            pkt_type=pkt_type,
+            sender=sender,
+            data=data,
+            extra={
+                "image": image if pkt_type in {"chat", "group_chat"} else None,
+                "audio": audio if pkt_type in {"chat", "group_chat"} else None,
+            },
+        )
+    return jsonify({"queued": True, "packet_id": pkt_id, "relay_boot_id": RELAY_BOOT_ID}), 201
 
 
 @app.get("/poll")
 def poll():
-    cleanup_old()
     user_id = str(request.args.get("user_id", "")).strip().upper()
     try:
         since_id = int(request.args.get("since_id", "0"))
@@ -191,9 +200,11 @@ def poll():
     if not user_id:
         return jsonify({"error": "user_id required"}), 400
 
-    known_peers[user_id] = time.time()
-    items = [pkt for pkt in inboxes.get(user_id, []) if pkt["id"] > since_id]
-    return jsonify({"items": items}), 200
+    with state_lock:
+        cleanup_old_locked()
+        known_peers[user_id] = time.time()
+        items = [dict(pkt) for pkt in inboxes.get(user_id, []) if pkt["id"] > since_id]
+    return jsonify({"items": items, "relay_boot_id": RELAY_BOOT_ID}), 200
 
 
 if __name__ == "__main__":
