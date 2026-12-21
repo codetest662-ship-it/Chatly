@@ -1,9 +1,12 @@
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
+import os
 import time
 
 app = Flask(__name__)
 CORS(app)
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # In-memory transient inbox per target user ID:
 # { target_id: [ { "id": 1, "type": "...", "from": "...", "to": "...", ... } ] }
@@ -33,6 +36,12 @@ def cleanup_old():
         inboxes[uid] = [pkt for pkt in inboxes[uid] if now - pkt.get("ts", now) < TTL_SECONDS]
         if not inboxes[uid]:
             del inboxes[uid]
+
+
+@app.get("/")
+@app.get("/index.html")
+def serve_index():
+    return send_from_directory(BASE_DIR, "index.html")
 
 
 @app.get("/health")
