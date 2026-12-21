@@ -46,6 +46,16 @@
       overflow: hidden;
     }
 
+    .app-shell.in-chat header,
+    .app-shell.in-chat nav.tabs {
+      display: none;
+    }
+
+    .app-shell.in-chat main {
+      padding: 0;
+      gap: 0;
+    }
+
     header {
       background: var(--surface);
       border-bottom: 1px solid var(--border);
@@ -322,8 +332,11 @@
       display: none;
       flex-direction: column;
       flex: 1;
-      gap: 8px;
+      gap: 0;
       min-height: 0;
+      height: 100%;
+      width: 100%;
+      background: var(--bg);
     }
 
     .chat-view.active {
@@ -332,34 +345,33 @@
 
     .chat-topbar {
       background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
+      border-bottom: 1px solid var(--border);
+      border-radius: 0;
       padding: 8px 10px;
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
       flex-shrink: 0;
     }
 
     .chat-topbar-left {
       display: flex;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
       min-width: 0;
-      flex: 1 1 140px;
+      flex: 1;
     }
 
     .chat-topbar-actions {
       display: flex;
       align-items: center;
-      gap: 5px;
-      flex-wrap: wrap;
+      gap: 4px;
       flex-shrink: 0;
     }
 
-    .chat-topbar-actions .btn {
+    .chat-topbar-actions .btn,
+    .chat-topbar-left .btn {
       padding: 6px 8px;
       font-size: 12px;
       line-height: 1.1;
@@ -379,7 +391,7 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-      padding: 4px 2px 12px;
+      padding: 10px 12px 14px;
       scroll-behavior: auto;
     }
 
@@ -566,8 +578,9 @@
       background: rgba(239, 68, 68, 0.14);
       border: 1px solid rgba(239, 68, 68, 0.35);
       color: #fecaca;
-      border-radius: 12px;
-      padding: 10px 12px;
+      border-radius: 10px;
+      padding: 8px 12px;
+      margin: 6px 10px 0;
       font-size: 13px;
       display: flex;
       align-items: center;
@@ -576,11 +589,12 @@
       flex-shrink: 0;
     }
 
-    .reply-bar {
+    .reply-bar, .edit-bar {
       background: var(--surface-2);
       border-left: 3px solid var(--accent);
       border-radius: 10px;
       padding: 8px 10px;
+      margin: 0 10px 6px;
       font-size: 12px;
       display: none;
       align-items: center;
@@ -589,7 +603,11 @@
       flex-shrink: 0;
     }
 
-    .reply-bar.active {
+    .edit-bar {
+      border-left-color: var(--warn);
+    }
+
+    .reply-bar.active, .edit-bar.active {
       display: flex;
     }
 
@@ -599,6 +617,7 @@
       color: #fecaca;
       border-radius: 10px;
       padding: 7px 10px;
+      margin: 0 10px 6px;
       font-size: 12px;
       display: none;
       align-items: center;
@@ -616,6 +635,9 @@
       align-items: flex-end;
       gap: 8px;
       width: 100%;
+      padding: 8px 10px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
       flex-shrink: 0;
     }
 
@@ -831,6 +853,7 @@
           <div class="chat-topbar">
             <div class="chat-topbar-left">
               <button class="btn secondary" id="backToChatsBtn" style="padding:6px 10px;">←</button>
+              <button class="btn secondary" id="groupMenuBtn" style="display:none;" title="Group options" aria-label="Group options">⋮</button>
               <div style="min-width:0;">
                 <div id="chatTitle" style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
                 <div class="small-note" id="chatSubtitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
@@ -838,10 +861,6 @@
             </div>
             <div class="chat-topbar-actions">
               <button class="btn secondary" id="muteChatBtn" title="Mute">🔕</button>
-              <button class="btn secondary" id="addGroupMembersBtn" style="display:none;" title="Add Members">+👥</button>
-              <button class="btn secondary" id="editGroupNameBtn" style="display:none;">Rename</button>
-              <button class="btn secondary" id="groupMembersBtn" style="display:none;" title="Members">👥</button>
-              <button class="btn secondary" id="leaveOrDeleteGroupBtn" style="display:none;">Leave</button>
               <button class="btn danger" id="clearChatBtn">Clear</button>
             </div>
           </div>
@@ -861,6 +880,11 @@
             </div>
           </div>
 
+          <div class="edit-bar" id="editBar">
+            <div style="font-weight:700;color:#fcd34d;">Editing Message</div>
+            <button class="btn secondary" id="cancelEditBtn" type="button" style="padding:4px 9px;">✕</button>
+          </div>
+
           <div class="reply-bar" id="replyBar">
             <div style="min-width:0;">
               <div style="font-weight:700;color:#9ec0ff;" id="replyTargetAuthor"></div>
@@ -877,7 +901,7 @@
                 <line x1="5" y1="12" x2="19" y2="12"></line>
               </svg>
             </button>
-            <textarea id="msgInput" rows="1" placeholder="Message"></textarea>
+            <textarea id="msgInput" rows="1" placeholder="Message" autocapitalize="sentences" autocorrect="on"></textarea>
             <button class="wa-action-btn" id="voiceOrSendBtn" type="button" title="Record voice or send" aria-label="Record voice or send">
               <svg id="micIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
                 <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/>
@@ -1550,6 +1574,7 @@
     let state = null;
     let activeChat = null;
     let replyDraft = null;
+    let editingMsg = null;
     let pollTimer = null;
     let pollInFlight = false;
     let lastRenderedChatKey = null;
@@ -1559,6 +1584,12 @@
     let toastTimeout = null;
     let toastAction = null;
     let lastStorageWarnAt = 0;
+
+    function syncChatShellMode() {
+      const shell = document.getElementById("appShell");
+      if (!shell) return;
+      shell.classList.toggle("in-chat", Boolean(state && activeChat));
+    }
 
     function syncVisualViewport() {
       const vv = window.visualViewport;
@@ -1709,7 +1740,7 @@
 
     // Automatic device-to-device E2EE. Each Chatly account creates a local
     // ECDH identity; public keys are exchanged through the relay and mirrored
-    // in chatlyStorage alongside localStorage. Messages use AES-256-GCM.
+    // in chatlyStorage alongside localStorage. Messages and edits use AES-256-GCM.
     const CHATLY_E2EE_PREFIX = "CHATLYAUTO1:";
     const peerPublicKeys = new Map();
     const peerKeySentAt = new Map();
@@ -2439,6 +2470,7 @@
     }
 
     function setReplyTarget(msg) {
+      cancelEditTarget(false);
       const senderName = msg.fromMe ? getDisplayName(state.me.id) : getDisplayName(msg.from);
       const previewText = msg.deletedForAll ? "Message deleted" : (msg.text || ((msg.image || msg.hasImage) ? "📷 Photo" : ((msg.audio || msg.hasAudio) ? "🎤 Voice message" : "")));
       replyDraft = { id: msg.id, senderName, text: previewText };
@@ -2449,6 +2481,32 @@
     }
     function clearReplyTarget() { replyDraft = null; document.getElementById("replyBar").classList.remove("active"); }
     document.getElementById("cancelReplyBtn").addEventListener("click", clearReplyTarget);
+
+    function startEditTarget(msg) {
+      if (!activeChat || !msg) return;
+      clearReplyTarget();
+      editingMsg = {
+        kind: activeChat.kind,
+        chatId: activeChat.id,
+        msgId: msg.id
+      };
+      document.getElementById("editBar").classList.add("active");
+      const ta = document.getElementById("msgInput");
+      ta.value = msg.text || "";
+      autoGrowComposer();
+      ta.focus();
+    }
+
+    function cancelEditTarget(clearInput = true) {
+      editingMsg = null;
+      document.getElementById("editBar").classList.remove("active");
+      if (clearInput) {
+        const ta = document.getElementById("msgInput");
+        ta.value = "";
+        autoGrowComposer();
+      }
+    }
+    document.getElementById("cancelEditBtn").addEventListener("click", () => cancelEditTarget(true));
 
     function getChatKey(kind, id) { return `${kind}:${kind === "friend" ? normalizeId(id) : id}`; }
     function getMessages(kind, id) {
@@ -2464,8 +2522,8 @@
 
     function updateComposerIcon() {
       const hasText = Boolean(document.getElementById("msgInput").value.trim());
-      document.getElementById("micIcon").style.display = hasText ? "none" : "block";
-      document.getElementById("sendIcon").style.display = hasText ? "block" : "none";
+      document.getElementById("micIcon").style.display = hasText || editingMsg ? "none" : "block";
+      document.getElementById("sendIcon").style.display = hasText || editingMsg ? "block" : "none";
     }
 
     function autoGrowComposer() {
@@ -2475,10 +2533,12 @@
       updateComposerIcon();
     }
 
-    function keepComposerFocused() {
+    function resetCapsAndKeepFocused() {
       const ta = document.getElementById("msgInput");
       if (!activeChat || document.getElementById("composerRow").style.display === "none") return;
+      ta.setAttribute("autocapitalize", "none");
       requestAnimationFrame(() => {
+        ta.setAttribute("autocapitalize", "sentences");
         ta.focus({ preventScroll: true });
       });
     }
@@ -3096,6 +3156,44 @@
       });
     }
 
+    async function commitEditedMessage(nextText) {
+      if (!state || !editingMsg) return false;
+      const trimmed = (nextText || "").trim();
+      if (!trimmed) return false;
+
+      const { kind, chatId, msgId } = editingMsg;
+      const msg = getMessages(kind, chatId).find(m => String(m.id) === String(msgId));
+      cancelEditTarget(true);
+      resetCapsAndKeepFocused();
+
+      if (!msg) return true;
+      msg.text = trimmed;
+      msg.edited = true;
+      saveState();
+      renderChat();
+
+      const editTargets = kind === "friend"
+        ? [normalizeId(chatId)]
+        : (state.groups[chatId]?.members || [])
+            .map(normalizeId)
+            .filter(id => id && id !== state.me.id && !(state.groups[chatId]?.banned || []).map(normalizeId).includes(id));
+
+      for (const targetId of editTargets) {
+        try {
+          const encrypted = await encryptChatlyObject(targetId, { text: msg.text }, 2500);
+          await postSignal({
+            type: "msg_edit",
+            from: state.me.id,
+            to: targetId,
+            group_id: kind === "group" ? chatId : undefined,
+            msg_id: msg.id,
+            text: encrypted
+          });
+        } catch (_) {}
+      }
+      return true;
+    }
+
     function openMessageOptions(msg) {
       const within10Min = (Date.now() - normalizeTs(msg.ts)) <= EDIT_DELETE_ALL_WINDOW_MS;
       const canEditOrDeleteAll = Boolean(msg.fromMe && within10Min && !msg.deletedForAll);
@@ -3115,21 +3213,7 @@
         if ((!msg.image && !msg.hasImage && !msg.audio && !msg.hasAudio) || msg.text) {
           buttons.push({
             label: within10Min ? "Edit" : "Edit (10m limit passed)", variant: "secondary", disabled: !canEditOrDeleteAll,
-            onClick: async () => {
-              const nextText = prompt("Edit message:", msg.text || "");
-              if (nextText === null || !nextText.trim()) return;
-              msg.text = nextText.trim(); msg.edited = true;
-              saveState(); renderChat();
-              const editTargets = activeChat.kind === "friend"
-                ? [normalizeId(activeChat.id)]
-                : (state.groups[activeChat.id]?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(state.groups[activeChat.id]?.banned || []).map(normalizeId).includes(id));
-              for (const targetId of editTargets) {
-                try {
-                  const encrypted = await encryptChatlyObject(targetId, { text: msg.text }, 2500);
-                  await postSignal({ type: "msg_edit", from: state.me.id, to: targetId, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id, text: encrypted });
-                } catch (_) {}
-              }
-            }
+            onClick: () => startEditTarget(msg)
           });
         }
         buttons.push({
@@ -3152,12 +3236,35 @@
       openActionSheet("Message Actions", buttons);
     }
 
+    function openGroupOptionsSheet() {
+      if (!activeChat || activeChat.kind !== "group") return;
+      const g = state.groups[activeChat.id];
+      if (!g) return;
+      const isOwner = g.ownerId === state.me.id;
+      const buttons = [
+        { label: "Members", variant: "secondary", onClick: openMembersModal }
+      ];
+      if (isOwner) {
+        buttons.push(
+          { label: "Add Members", variant: "secondary", onClick: openAddMembersModal },
+          { label: "Rename Group", variant: "secondary", onClick: renameCurrentGroup },
+          { label: "Delete Group", variant: "danger", onClick: leaveOrDeleteGroup }
+        );
+      } else {
+        buttons.push({ label: "Leave Group", variant: "secondary", onClick: leaveOrDeleteGroup });
+      }
+      openActionSheet(g.name, buttons);
+    }
+
     function renderChat() {
+      syncChatShellMode();
       const listView = document.getElementById("chatsListView");
       const view = document.getElementById("activeChatView");
       if (!state || !activeChat) {
         view.classList.remove("active"); listView.style.display = "block";
-        clearReplyTarget(); cleanupRecorder(); lastRenderedChatKey = null; return;
+        clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); lastRenderedChatKey = null;
+        syncChatShellMode();
+        return;
       }
 
       const currentKey = getChatKey(activeChat.kind, activeChat.id);
@@ -3167,18 +3274,14 @@
 
       const banner = document.getElementById("blockBanner");
       const composer = document.getElementById("composerRow");
-      const addMembersBtn = document.getElementById("addGroupMembersBtn");
-      const editGroupBtn = document.getElementById("editGroupNameBtn");
-      const membersBtn = document.getElementById("groupMembersBtn");
-      const leaveOrDeleteBtn = document.getElementById("leaveOrDeleteGroupBtn");
+      const groupMenuBtn = document.getElementById("groupMenuBtn");
       const muteBtn = document.getElementById("muteChatBtn");
 
       muteBtn.textContent = isChatMuted(currentKey) ? "🔇" : "🔕";
 
       let canSend = true;
       banner.style.display = "none"; banner.innerHTML = "";
-      addMembersBtn.style.display = "none"; editGroupBtn.style.display = "none";
-      membersBtn.style.display = "none"; leaveOrDeleteBtn.style.display = "none";
+      groupMenuBtn.style.display = "none";
 
       if (activeChat.kind === "friend") {
         const peerId = normalizeId(activeChat.id);
@@ -3199,17 +3302,7 @@
         if (!g || (g.banned || []).includes(state.me.id)) { activeChat = null; renderChat(); return; }
         document.getElementById("chatTitle").textContent = g.name;
         document.getElementById("chatSubtitle").textContent = `${(g.members || []).length} members`;
-        membersBtn.style.display = "inline-block";
-        leaveOrDeleteBtn.style.display = "inline-block";
-        if (g.ownerId === state.me.id) {
-          addMembersBtn.style.display = "inline-block";
-          editGroupBtn.style.display = "inline-block";
-          leaveOrDeleteBtn.textContent = "Delete";
-          leaveOrDeleteBtn.className = "btn danger";
-        } else {
-          leaveOrDeleteBtn.textContent = "Leave";
-          leaveOrDeleteBtn.className = "btn secondary";
-        }
+        groupMenuBtn.style.display = "inline-block";
       }
 
       composer.style.display = canSend ? "flex" : "none";
@@ -3410,7 +3503,7 @@
       void chatlyStorage.deleteAccount(id);
 
       if (state && state.me.id === id) {
-        activeChat = null; clearReplyTarget(); cleanupRecorder();
+        activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
         const remainingIds = Object.keys(store.accounts);
         if (remainingIds.length) {
           store.activeId = remainingIds[0];
@@ -3461,7 +3554,7 @@
       delete store.recycleBin[id];
       store.activeId = id;
       state = store.accounts[id];
-      activeChat = null; clearReplyTarget(); cleanupRecorder();
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
       void persistAccountsStore(id);
       document.getElementById("recycleBinModal").classList.remove("active");
       document.getElementById("accountModal").classList.remove("active");
@@ -3470,7 +3563,7 @@
 
     function switchToAccount(accId) {
       if (!store.accounts[accId]) return;
-      activeChat = null; clearReplyTarget(); cleanupRecorder();
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
       store.activeId = accId; state = normalizeAccountState(store.accounts[accId], accId);
       void persistAccountsStore(accId);
       document.getElementById("accountModal").classList.remove("active");
@@ -3488,7 +3581,7 @@
       while (store.accounts[id] || store.recycleBin[id]) id = randomId();
       const newAcc = createEmptyAccountState(id, cleaned, true);
       store.accounts[id] = newAcc; store.activeId = id; state = newAcc;
-      activeChat = null; clearReplyTarget(); cleanupRecorder();
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
       void persistAccountsStore(id);
       document.getElementById("accountModal").classList.remove("active");
       document.getElementById("newAccountNameInput").value = "";
@@ -3498,7 +3591,7 @@
     function logoutCurrentAccount() {
       if (state) saveState();
       if (pollTimer) clearTimeout(pollTimer);
-      activeChat = null; clearReplyTarget(); cleanupRecorder();
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
       state = null; store.activeId = null; void persistAccountsStore();
       renderAll(); openAccountModal(false);
     }
@@ -3509,7 +3602,7 @@
       activeChat = { kind, id: cleanId };
       delete state.hiddenChats[chatKey];
       state.unreadCounts[chatKey] = 0;
-      clearReplyTarget(); cleanupRecorder();
+      clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
       unreadBelowCount = 0; isUserScrolledUp = false;
       switchToTab("chatsTab");
       const msgs = getMessages(kind, cleanId);
@@ -3586,7 +3679,7 @@
       appendMessageUnique(msgs, msgObj);
       clearReplyTarget(); unreadBelowCount = 0; isUserScrolledUp = false;
       markActive(); renderChat();
-      keepComposerFocused();
+      resetCapsAndKeepFocused();
 
       if (activeChat.kind === "friend") {
         const peerId = normalizeId(activeChat.id);
@@ -3642,25 +3735,32 @@
         e.preventDefault();
         const text = msgInputEl.value.trim();
         if (!text || !activeChat) return;
+        if (editingMsg) {
+          await commitEditedMessage(text);
+          return;
+        }
         msgInputEl.value = ""; autoGrowComposer();
-        keepComposerFocused();
+        resetCapsAndKeepFocused();
         await sendChatPayload({ text });
       }
     });
 
     const voiceOrSendBtn = document.getElementById("voiceOrSendBtn");
     voiceOrSendBtn.addEventListener("pointerdown", e => {
-      if (msgInputEl.value.trim()) {
+      if (msgInputEl.value.trim() || editingMsg) {
         e.preventDefault();
-        keepComposerFocused();
+        resetCapsAndKeepFocused();
       }
     });
     voiceOrSendBtn.addEventListener("click", async () => {
       const text = msgInputEl.value.trim();
-      if (text) {
+      if (editingMsg) {
+        if (!text) return;
+        await commitEditedMessage(text);
+      } else if (text) {
         if (!activeChat) return;
         msgInputEl.value = ""; autoGrowComposer();
-        keepComposerFocused();
+        resetCapsAndKeepFocused();
         await sendChatPayload({ text });
       } else if (mediaRecorder && mediaRecorder.state === "recording") {
         stopVoiceRecording("send");
@@ -3696,7 +3796,9 @@
       saveState(); renderChat();
     });
 
-    document.getElementById("addGroupMembersBtn").addEventListener("click", () => {
+    document.getElementById("groupMenuBtn").addEventListener("click", openGroupOptionsSheet);
+
+    function openAddMembersModal() {
       if (!activeChat || activeChat.kind !== "group") return;
       const g = state.groups[activeChat.id];
       if (!g || g.ownerId !== state.me.id) return;
@@ -3709,7 +3811,7 @@
         ? candidates.map(c => `<label class="checkbox-row"><input type="checkbox" class="add-member-chk" value="${escapeHtml(c.id)}" /><span>${escapeHtml(getDisplayName(c.id))} (${escapeHtml(c.id)})</span></label>`).join("")
         : `<div class="small-note">No eligible friends left to add.</div>`;
       document.getElementById("addMembersModal").classList.add("active");
-    });
+    }
 
     document.getElementById("closeAddMembersModalBtn").addEventListener("click", () => {
       document.getElementById("addMembersModal").classList.remove("active");
@@ -3743,7 +3845,7 @@
       }
     });
 
-    document.getElementById("leaveOrDeleteGroupBtn").addEventListener("click", async () => {
+    async function leaveOrDeleteGroup() {
       if (!activeChat || activeChat.kind !== "group") return;
       const g = state.groups[activeChat.id];
       if (!g) return;
@@ -3759,7 +3861,7 @@
         activeChat = null; saveState(); renderAll();
         for (const memberId of targets) await postSignal({ type: "group_leave", from: state.me.id, to: memberId, group_id: gid });
       }
-    });
+    }
 
     document.getElementById("backToChatsBtn").addEventListener("click", () => { activeChat = null; cleanupRecorder(); renderChat(); renderChatsList(); });
     document.getElementById("clearChatBtn").addEventListener("click", async () => {
@@ -3792,7 +3894,7 @@
       }
     });
 
-    document.getElementById("editGroupNameBtn").addEventListener("click", async () => {
+    async function renameCurrentGroup() {
       if (!activeChat || activeChat.kind !== "group") return;
       const g = state.groups[activeChat.id];
       if (!g || g.ownerId !== state.me.id) return;
@@ -3802,7 +3904,7 @@
       for (const memberId of g.members || []) {
         if (memberId !== state.me.id) await postSignal({ type: "group_update", from: state.me.id, to: memberId, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId });
       }
-    });
+    }
 
     function openMembersModal() {
       if (!activeChat || activeChat.kind !== "group") return;
@@ -3870,7 +3972,6 @@
       document.getElementById("membersModal").classList.add("active");
     }
 
-    document.getElementById("groupMembersBtn").addEventListener("click", openMembersModal);
     document.getElementById("closeMembersModalBtn").addEventListener("click", () => document.getElementById("membersModal").classList.remove("active"));
 
     document.getElementById("saveNameBtn").addEventListener("click", () => {
