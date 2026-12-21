@@ -10,13 +10,13 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 WWW_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "www"))
 
 # In-memory transient inbox per target user ID:
-# { target_id: [ { "id": 1, "type": "...", "from": "...", "to": "...", ... } ] }
 inboxes = {}
 known_peers = {}  # { user_id: last_seen_ts }
 counter = 0
-TTL_SECONDS = 3600  # expire unread transient packets after 1 hour
-PEER_TTL_SECONDS = 86400  # keep active peers for probe fan-out for 24 hours
-MAX_IMAGE_CHARS = 3_600_000  # ~2.7MB base64 data URL cap for near-original image quality
+TTL_SECONDS = 3600
+PEER_TTL_SECONDS = 86400
+MAX_IMAGE_CHARS = 3_600_000
+MAX_AUDIO_CHARS = 4_500_000
 
 ALLOWED_TYPES = {
     "chat",
@@ -50,6 +50,15 @@ def cleanup_old():
 def enqueue_packet(target, pkt_type, sender, data, extra=None):
     global counter
     counter += 1
+    extra = extra or {}
+    client_ts = data.get("ts")
+    try:
+        ts_val = float(client_ts)
+        if ts_val > 1e12:
+            ts_val = ts_val / 1000.0
+    except (TypeError, ValueError):
+        ts_val = time.time()
+
     packet = {
         "id": counter,
         "type": pkt_type,
@@ -59,7 +68,8 @@ def enqueue_packet(target, pkt_type, sender, data, extra=None):
         "to": target,
         "group_id": str(data.get("group_id", "")) if data.get("group_id") else None,
         "text": str(data.get("text", ""))[:2000] if pkt_type in {"chat", "group_chat", "msg_edit"} else "",
-        "image": (extra or {}).get("image"),
+        "image": extra.get("image"),
+        "audio": extra.get("audio"),
         "reply_to": data.get("reply_to") if isinstance(data.get("reply_to"), dict) else None,
         "status": str(data.get("status", "")) if pkt_type == "friend_ack" else "",
         "req_id": str(data.get("req_id", "")) if data.get("req_id") else "",
@@ -68,7 +78,7 @@ def enqueue_packet(target, pkt_type, sender, data, extra=None):
         "members": data.get("members") if isinstance(data.get("members"), list) else None,
         "banned": data.get("banned") if isinstance(data.get("banned"), list) else None,
         "ownerId": str(data.get("ownerId", "")) if data.get("ownerId") else None,
-        "ts": time.time(),
+        "ts": ts_val,
     }
     inboxes.setdefault(target, []).append(packet)
     return counter
@@ -147,12 +157,24 @@ def send_signal():
     else:
         image = None
 
+    audio = data.get("audio")
+    if isinstance(audio, str):
+        if not audio.startswith("data:audio/"):
+            return jsonify({"error": "Invalid audio format"}), 400
+        if len(audio) > MAX_AUDIO_CHARS:
+            return jsonify({"error": "Audio too large"}), 413
+    else:
+        audio = None
+
     pkt_id = enqueue_packet(
         target=target,
         pkt_type=pkt_type,
         sender=sender,
         data=data,
-        extra={"image": image if pkt_type in {"chat", "group_chat"} else None},
+        extra={
+            "image": image if pkt_type in {"chat", "group_chat"} else None,
+            "audio": audio if pkt_type in {"chat", "group_chat"} else None,
+        },
     )
     return jsonify({"queued": True, "packet_id": pkt_id}), 201
 

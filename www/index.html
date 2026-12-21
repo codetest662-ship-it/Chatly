@@ -158,7 +158,7 @@
       margin-bottom: 5px;
     }
 
-    input, select {
+    input, select, textarea {
       width: 100%;
       background: var(--surface-2);
       border: 1px solid var(--border);
@@ -166,10 +166,18 @@
       border-radius: 12px;
       padding: 11px 12px;
       font-size: 14px;
+      font-family: inherit;
       outline: none;
     }
 
-    input:focus, select:focus {
+    textarea#msgInput {
+      resize: none;
+      max-height: 130px;
+      line-height: 1.35;
+      overflow-y: auto;
+    }
+
+    input:focus, select:focus, textarea:focus {
       border-color: var(--accent);
     }
 
@@ -218,6 +226,16 @@
       background: var(--danger);
     }
 
+    button.btn.recording {
+      background: var(--danger);
+      animation: pulseRec 1s infinite;
+    }
+
+    @keyframes pulseRec {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
+    }
+
     .id-box {
       background: var(--surface-2);
       border: 1px dashed rgba(255, 255, 255, 0.18);
@@ -264,6 +282,7 @@
       flex: 1;
       gap: 10px;
       min-height: 0;
+      position: relative;
     }
 
     .chat-view.active {
@@ -281,13 +300,45 @@
       gap: 8px;
     }
 
+    .messages-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
     .messages {
       flex: 1;
       overflow-y: auto;
       display: flex;
       flex-direction: column;
       gap: 8px;
-      padding: 4px 2px;
+      padding: 4px 2px 12px;
+      scroll-behavior: smooth;
+    }
+
+    .scroll-down-btn {
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid rgba(79, 140, 255, 0.45);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      z-index: 15;
+    }
+
+    .scroll-down-btn.visible {
+      display: flex;
     }
 
     .bubble-wrap {
@@ -311,6 +362,13 @@
       font-size: 14px;
       line-height: 1.35;
       word-wrap: break-word;
+      white-space: pre-wrap;
+      transition: box-shadow 0.25s ease, outline 0.25s ease;
+    }
+
+    .bubble.highlight {
+      outline: 2px solid #9ec0ff;
+      box-shadow: 0 0 0 5px rgba(79, 140, 255, 0.28);
     }
 
     .bubble.me {
@@ -336,6 +394,14 @@
       cursor: pointer;
     }
 
+    .chat-audio {
+      display: block;
+      width: 240px;
+      max-width: 100%;
+      height: 38px;
+      margin-bottom: 4px;
+    }
+
     .sender-label {
       font-size: 11px;
       font-weight: 700;
@@ -350,7 +416,8 @@
       border-radius: 8px;
       font-size: 12px;
       margin-bottom: 6px;
-      opacity: 0.92;
+      opacity: 0.95;
+      cursor: pointer;
     }
 
     .meta {
@@ -385,6 +452,23 @@
     }
 
     .reply-bar.active {
+      display: flex;
+    }
+
+    .rec-bar {
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 12px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .rec-bar.active {
       display: flex;
     }
 
@@ -548,7 +632,18 @@
 
         <div id="blockBanner" class="banner-box" style="display:none;"></div>
 
-        <div class="messages" id="messagesBox"></div>
+        <div class="messages-wrap">
+          <div class="messages" id="messagesBox"></div>
+          <button class="scroll-down-btn" id="scrollDownBtn" type="button">↓ Bottom <span id="unreadBelowCount" style="display:none;"></span></button>
+        </div>
+
+        <div class="rec-bar" id="recBar">
+          <span id="recTimerText">Recording HQ voice... 0:00</span>
+          <div class="row">
+            <button class="btn secondary" id="cancelRecBtn" type="button" style="padding:4px 9px;">Cancel</button>
+            <button class="btn ok" id="sendRecBtn" type="button" style="padding:4px 9px;">Send</button>
+          </div>
+        </div>
 
         <div class="reply-bar" id="replyBar">
           <div style="min-width:0;">
@@ -558,11 +653,12 @@
           <button class="btn secondary" id="cancelReplyBtn" style="padding:5px 9px;">✕</button>
         </div>
 
-        <div class="row" id="composerRow">
+        <div class="row" id="composerRow" style="align-items:flex-end;">
           <input type="file" id="imageFileInput" accept="image/*" style="display:none;" />
           <button class="btn secondary" id="pickImageBtn" type="button" style="padding:10px 12px;" title="Send picture">📷</button>
-          <input id="msgInput" placeholder="Write a text message..." />
-          <button class="btn" id="sendMsgBtn">Send</button>
+          <button class="btn secondary" id="voiceRecBtn" type="button" style="padding:10px 12px;" title="Record voice message">🎤</button>
+          <textarea id="msgInput" rows="1" placeholder="Write a text message..."></textarea>
+          <button class="btn" id="sendMsgBtn" type="button">Send</button>
         </div>
       </div>
     </section>
@@ -709,7 +805,8 @@
     const EXIST_TIMEOUT_MS = 10 * 60 * 1000;
     const EDIT_DELETE_ALL_WINDOW_MS = 10 * 60 * 1000;
     const LONG_PRESS_MS = 600;
-    const MAX_IMAGE_CHARS_CLIENT = 3_600_000; // matches backend ~3.6M base64 data URL cap (~2.7MB)
+    const MAX_IMAGE_CHARS_CLIENT = 3_600_000;
+    const MAX_AUDIO_CHARS_CLIENT = 4_500_000;
     const IMAGE_DIMENSIONS = [2560, 2048, 1600, 1280];
     const IMAGE_QUALITIES = [0.95, 0.90, 0.85, 0.80];
 
@@ -718,6 +815,12 @@
       let out = "CHT-";
       for (let i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * chars.length)];
       return out;
+    }
+
+    function normalizeTs(ts) {
+      const n = Number(ts);
+      if (!Number.isFinite(n) || n <= 0) return Date.now();
+      return n < 1e12 ? Math.round(n * 1000) : Math.round(n);
     }
 
     function createEmptyAccountState(id, name = "", hasSetName = false) {
@@ -788,6 +891,11 @@
     let replyDraft = null; // { id, senderName, text }
     let pollTimer = null;
 
+    // Scroll state tracking so polling never yanks the user out of history
+    let lastRenderedChatKey = null;
+    let isUserScrolledUp = false;
+    let unreadBelowCount = 0;
+
     function persistAccountsStore() {
       try {
         localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(store.accounts));
@@ -797,7 +905,7 @@
           localStorage.setItem(ACTIVE_ACCOUNT_KEY, "__LOGGED_OUT__");
         }
       } catch (e) {
-        alert("Storage full! Try clearing older chats or photos.");
+        alert("Storage full! Try clearing older chats or photos/voice notes.");
       }
     }
 
@@ -888,6 +996,12 @@
       await postJson("/register_peer", { user_id: state.me.id });
     }
 
+    function autoGrowComposer() {
+      const ta = document.getElementById("msgInput");
+      ta.style.height = "auto";
+      ta.style.height = Math.min(130, ta.scrollHeight) + "px";
+    }
+
     function readFileAsDataUrl(file) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -910,7 +1024,6 @@
       const originalDataUrl = await readFileAsDataUrl(file);
       const isSupportedRaster = /^data:image\/(jpeg|jpg|png|webp);/i.test(originalDataUrl);
 
-      // 1. Keep original untouched if it already fits within the relay payload limit.
       if (isSupportedRaster && originalDataUrl.length <= MAX_IMAGE_CHARS_CLIENT) {
         return originalDataUrl;
       }
@@ -919,7 +1032,6 @@
       const origW = img.naturalWidth || img.width;
       const origH = img.naturalHeight || img.height;
 
-      // 2. If PNG or WebP at original resolution fits, preserve original format.
       if (file.type === "image/png" || file.type === "image/webp") {
         const canvas = document.createElement("canvas");
         canvas.width = origW;
@@ -930,12 +1042,9 @@
         ctx.drawImage(img, 0, 0, origW, origH);
         const mime = file.type === "image/png" ? "image/png" : "image/webp";
         const candidate = canvas.toDataURL(mime, 0.95);
-        if (candidate.length <= MAX_IMAGE_CHARS_CLIENT) {
-          return candidate;
-        }
+        if (candidate.length <= MAX_IMAGE_CHARS_CLIENT) return candidate;
       }
 
-      // 3. Otherwise step down dimensions & JPEG quality as gently as possible.
       let fallback = "";
       for (const maxDim of IMAGE_DIMENSIONS) {
         let width = origW;
@@ -949,7 +1058,6 @@
             height = maxDim;
           }
         }
-
         const canvas = document.createElement("canvas");
         canvas.width = width;
         canvas.height = height;
@@ -961,14 +1069,123 @@
         for (const q of IMAGE_QUALITIES) {
           const dataUrl = canvas.toDataURL("image/jpeg", q);
           fallback = dataUrl;
-          if (dataUrl.length <= MAX_IMAGE_CHARS_CLIENT) {
-            return dataUrl;
-          }
+          if (dataUrl.length <= MAX_IMAGE_CHARS_CLIENT) return dataUrl;
         }
       }
-
       if (fallback) return fallback;
       throw new Error("Image too large to encode");
+    }
+
+    /* HIGH-QUALITY VOICE MESSAGE RECORDER */
+    let mediaRecorder = null;
+    let recChunks = [];
+    let recStream = null;
+    let recTimer = null;
+    let recSeconds = 0;
+    let recAction = "cancel"; // 'cancel' | 'send'
+
+    function pickAudioMimeType() {
+      const candidates = [
+        "audio/webm;codecs=opus",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+        "audio/webm"
+      ];
+      if (!window.MediaRecorder) return "";
+      for (const t of candidates) {
+        if (MediaRecorder.isTypeSupported(t)) return t;
+      }
+      return "";
+    }
+
+    function formatRecTime(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${m}:${String(s).padStart(2, "0")}`;
+    }
+
+    function cleanupRecorder() {
+      if (recTimer) {
+        clearInterval(recTimer);
+        recTimer = null;
+      }
+      if (recStream) {
+        recStream.getTracks().forEach(t => t.stop());
+        recStream = null;
+      }
+      mediaRecorder = null;
+      recChunks = [];
+      recSeconds = 0;
+      document.getElementById("recBar").classList.remove("active");
+      document.getElementById("voiceRecBtn").classList.remove("recording");
+    }
+
+    async function startVoiceRecording() {
+      if (!activeChat || !navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+        alert("Voice recording is not supported on this device/browser.");
+        return;
+      }
+      try {
+        recStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+            channelCount: 1,
+            sampleRate: 48000
+          }
+        });
+        const mimeType = pickAudioMimeType();
+        const opts = mimeType ? { mimeType, audioBitsPerSecond: 128000 } : { audioBitsPerSecond: 128000 };
+        mediaRecorder = new MediaRecorder(recStream, opts);
+        recChunks = [];
+        recSeconds = 0;
+        recAction = "cancel";
+
+        mediaRecorder.ondataavailable = (e) => {
+          if (e.data && e.data.size > 0) recChunks.push(e.data);
+        };
+
+        mediaRecorder.onstop = async () => {
+          const action = recAction;
+          const blob = new Blob(recChunks, { type: mediaRecorder?.mimeType || mimeType || "audio/webm" });
+          cleanupRecorder();
+          if (action !== "send" || !blob.size) return;
+
+          const reader = new FileReader();
+          reader.onload = async () => {
+            const audioDataUrl = reader.result;
+            if (typeof audioDataUrl !== "string" || audioDataUrl.length > MAX_AUDIO_CHARS_CLIENT) {
+              alert("Voice message is too long for the relay limit.");
+              return;
+            }
+            await sendChatPayload({ text: "", audio: audioDataUrl });
+          };
+          reader.readAsDataURL(blob);
+        };
+
+        mediaRecorder.start(250);
+        document.getElementById("recBar").classList.add("active");
+        document.getElementById("voiceRecBtn").classList.add("recording");
+        document.getElementById("recTimerText").textContent = "Recording HQ voice... 0:00";
+
+        recTimer = setInterval(() => {
+          recSeconds++;
+          document.getElementById("recTimerText").textContent = `Recording HQ voice... ${formatRecTime(recSeconds)}`;
+        }, 1000);
+      } catch (_) {
+        cleanupRecorder();
+        alert("Microphone permission denied or unavailable.");
+      }
+    }
+
+    function stopVoiceRecording(action) {
+      if (!mediaRecorder || mediaRecorder.state === "inactive") {
+        cleanupRecorder();
+        return;
+      }
+      recAction = action;
+      mediaRecorder.stop();
     }
 
     /* FULL-SCREEN IMAGE VIEWER WITH PINCH-TO-ZOOM & PAN */
@@ -976,52 +1193,36 @@
     const imageViewerImg = document.getElementById("imageViewerImg");
     const closeImageViewerBtn = document.getElementById("closeImageViewerBtn");
 
-    let imgScale = 1;
-    let imgTx = 0;
-    let imgTy = 0;
-    let pinchStartDist = 0;
-    let pinchStartScale = 1;
-    let panStartX = 0;
-    let panStartY = 0;
-    let panOriginX = 0;
-    let panOriginY = 0;
-    let isPanning = false;
-    let lastTapTime = 0;
+    let imgScale = 1, imgTx = 0, imgTy = 0;
+    let pinchStartDist = 0, pinchStartScale = 1;
+    let panStartX = 0, panStartY = 0, panOriginX = 0, panOriginY = 0;
+    let isPanning = false, lastTapTime = 0;
 
     function applyImageTransform() {
       imageViewerImg.style.transform = `translate(${imgTx}px, ${imgTy}px) scale(${imgScale})`;
     }
-
     function resetImageTransform() {
-      imgScale = 1;
-      imgTx = 0;
-      imgTy = 0;
+      imgScale = 1; imgTx = 0; imgTy = 0;
       applyImageTransform();
     }
-
     function openImageViewer(src) {
       imageViewerImg.src = src;
       resetImageTransform();
       imageViewer.classList.add("active");
     }
-
     function closeImageViewer() {
       imageViewer.classList.remove("active");
       imageViewerImg.src = "";
       resetImageTransform();
     }
-
     closeImageViewerBtn.addEventListener("click", closeImageViewer);
 
     function getTouchDistance(t1, t2) {
-      const dx = t1.clientX - t2.clientX;
-      const dy = t1.clientY - t2.clientY;
-      return Math.hypot(dx, dy);
+      return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
     }
 
     imageViewer.addEventListener("touchstart", (e) => {
       if (e.target === closeImageViewerBtn) return;
-
       if (e.touches.length === 2) {
         isPanning = false;
         pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
@@ -1029,19 +1230,13 @@
       } else if (e.touches.length === 1) {
         const now = Date.now();
         if (now - lastTapTime < 280) {
-          if (imgScale > 1.1) {
-            resetImageTransform();
-          } else {
-            imgScale = 2.5;
-            imgTx = 0;
-            imgTy = 0;
-            applyImageTransform();
-          }
+          imgScale = imgScale > 1.1 ? 1 : 2.5;
+          imgTx = 0; imgTy = 0;
+          applyImageTransform();
           lastTapTime = 0;
           return;
         }
         lastTapTime = now;
-
         if (imgScale > 1) {
           isPanning = true;
           panStartX = e.touches[0].clientX;
@@ -1055,12 +1250,8 @@
     imageViewer.addEventListener("touchmove", (e) => {
       if (e.touches.length === 2 && pinchStartDist > 0) {
         e.preventDefault();
-        const dist = getTouchDistance(e.touches[0], e.touches[1]);
-        imgScale = Math.min(5, Math.max(1, pinchStartScale * (dist / pinchStartDist)));
-        if (imgScale <= 1) {
-          imgTx = 0;
-          imgTy = 0;
-        }
+        imgScale = Math.min(5, Math.max(1, pinchStartScale * (getTouchDistance(e.touches[0], e.touches[1]) / pinchStartDist)));
+        if (imgScale <= 1) { imgTx = 0; imgTy = 0; }
         applyImageTransform();
       } else if (e.touches.length === 1 && isPanning && imgScale > 1) {
         e.preventDefault();
@@ -1100,42 +1291,24 @@
     function closeActionSheet() {
       document.getElementById("actionSheetModal").classList.remove("active");
     }
-
     document.getElementById("closeActionSheetBtn").addEventListener("click", closeActionSheet);
 
     function attachLongPress(el, ms, onLongPress, onClick) {
-      let timer = null;
-      let triggered = false;
-      let startX = 0;
-      let startY = 0;
-
+      let timer = null, triggered = false, startX = 0, startY = 0;
       const start = (e) => {
         triggered = false;
         const pt = e.touches ? e.touches[0] : e;
-        startX = pt.clientX;
-        startY = pt.clientY;
-        timer = setTimeout(() => {
-          triggered = true;
-          onLongPress();
-        }, ms);
+        startX = pt.clientX; startY = pt.clientY;
+        timer = setTimeout(() => { triggered = true; onLongPress(); }, ms);
       };
-
       const move = (e) => {
         if (!timer) return;
         const pt = e.touches ? e.touches[0] : e;
         if (Math.abs(pt.clientX - startX) > 12 || Math.abs(pt.clientY - startY) > 12) {
-          clearTimeout(timer);
-          timer = null;
+          clearTimeout(timer); timer = null;
         }
       };
-
-      const cancel = () => {
-        if (timer) {
-          clearTimeout(timer);
-          timer = null;
-        }
-      };
-
+      const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
       el.addEventListener("touchstart", start, { passive: true });
       el.addEventListener("touchmove", move, { passive: true });
       el.addEventListener("touchend", cancel);
@@ -1144,40 +1317,28 @@
       el.addEventListener("mousemove", move);
       el.addEventListener("mouseup", cancel);
       el.addEventListener("mouseleave", cancel);
-      el.addEventListener("click", () => {
-        if (!triggered && onClick) onClick();
-      });
+      el.addEventListener("click", () => { if (!triggered && onClick) onClick(); });
     }
 
     function attachSwipeToReply(bubbleEl, msg) {
-      let startX = 0;
-      let deltaX = 0;
-      let swiping = false;
-
+      let startX = 0, deltaX = 0, swiping = false;
       bubbleEl.addEventListener("touchstart", (e) => {
         if (!e.touches.length) return;
-        startX = e.touches[0].clientX;
-        deltaX = 0;
-        swiping = true;
+        startX = e.touches[0].clientX; deltaX = 0; swiping = true;
       }, { passive: true });
-
       bubbleEl.addEventListener("touchmove", (e) => {
         if (!swiping || !e.touches.length) return;
         deltaX = Math.max(0, Math.min(80, e.touches[0].clientX - startX));
         bubbleEl.style.transform = `translateX(${deltaX}px)`;
       }, { passive: true });
-
       const finishSwipe = () => {
         if (!swiping) return;
         swiping = false;
         const shouldReply = deltaX >= 42;
         bubbleEl.style.transform = "";
         deltaX = 0;
-        if (shouldReply) {
-          setReplyTarget(msg);
-        }
+        if (shouldReply) setReplyTarget(msg);
       };
-
       bubbleEl.addEventListener("touchend", finishSwipe);
       bubbleEl.addEventListener("touchcancel", finishSwipe);
     }
@@ -1186,12 +1347,8 @@
       const senderName = msg.fromMe ? getDisplayName(state.me.id) : getDisplayName(msg.from);
       const previewText = msg.deletedForAll
         ? "Message deleted"
-        : (msg.text || (msg.image ? "📷 Photo" : ""));
-      replyDraft = {
-        id: msg.id,
-        senderName,
-        text: previewText
-      };
+        : (msg.text || (msg.image ? "📷 Photo" : (msg.audio ? "🎤 Voice message" : "")));
+      replyDraft = { id: msg.id, senderName, text: previewText };
       document.getElementById("replyTargetAuthor").textContent = `Replying to ${senderName}`;
       document.getElementById("replyTargetText").textContent = replyDraft.text;
       document.getElementById("replyBar").classList.add("active");
@@ -1202,7 +1359,6 @@
       replyDraft = null;
       document.getElementById("replyBar").classList.remove("active");
     }
-
     document.getElementById("cancelReplyBtn").addEventListener("click", clearReplyTarget);
 
     function getChatKey(kind, id) {
@@ -1214,6 +1370,62 @@
       if (!state.messages[key]) state.messages[key] = [];
       return state.messages[key];
     }
+
+    function resolveReplyDisplay(msgs, replyTo) {
+      if (!replyTo) return null;
+      const orig = msgs.find(m => String(m.id) === String(replyTo.id));
+      if (orig) {
+        if (orig.deletedForAll) {
+          return { senderName: replyTo.senderName, text: "Message deleted", missing: false };
+        }
+        const liveText = orig.text || (orig.image ? "📷 Photo" : (orig.audio ? "🎤 Voice message" : ""));
+        return { senderName: replyTo.senderName, text: liveText, missing: false };
+      }
+      return { senderName: replyTo.senderName, text: replyTo.text || "Message deleted", missing: true };
+    }
+
+    function scrollToMessage(msgId) {
+      const box = document.getElementById("messagesBox");
+      const target = box.querySelector(`[data-msg-id="${CSS.escape(String(msgId))}"]`);
+      if (!target) return;
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+      const bubble = target.querySelector(".bubble");
+      if (bubble) {
+        bubble.classList.remove("highlight");
+        void bubble.offsetWidth;
+        bubble.classList.add("highlight");
+        setTimeout(() => bubble.classList.remove("highlight"), 1400);
+      }
+    }
+
+    function updateScrollDownButton() {
+      const box = document.getElementById("messagesBox");
+      const btn = document.getElementById("scrollDownBtn");
+      const badge = document.getElementById("unreadBelowCount");
+      const distanceFromBottom = box.scrollHeight - box.scrollTop - box.clientHeight;
+      isUserScrolledUp = distanceFromBottom > 90;
+
+      if (!isUserScrolledUp) {
+        unreadBelowCount = 0;
+      }
+      btn.classList.toggle("visible", isUserScrolledUp);
+      if (unreadBelowCount > 0) {
+        badge.style.display = "inline";
+        badge.textContent = `(${unreadBelowCount})`;
+      } else {
+        badge.style.display = "none";
+        badge.textContent = "";
+      }
+    }
+
+    document.getElementById("messagesBox").addEventListener("scroll", updateScrollDownButton, { passive: true });
+    document.getElementById("scrollDownBtn").addEventListener("click", () => {
+      const box = document.getElementById("messagesBox");
+      unreadBelowCount = 0;
+      isUserScrolledUp = false;
+      box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+      updateScrollDownButton();
+    });
 
     function shouldIgnoreIncomingRequest(fromId) {
       if (!fromId || fromId === state.me.id) return true;
@@ -1257,11 +1469,8 @@
         to: friendId,
         req_id: reqId
       });
-      if (res.ok) {
-        setFriendStatusNote(`Cancelled outgoing request to ${friendId}.`);
-      } else {
-        setFriendStatusNote(`Removed locally, relay error (${res.error || res.status}).`, true);
-      }
+      if (res.ok) setFriendStatusNote(`Cancelled outgoing request to ${friendId}.`);
+      else setFriendStatusNote(`Removed locally, relay error (${res.error || res.status}).`, true);
     }
 
     async function refreshIncomingRequests() {
@@ -1272,11 +1481,8 @@
         from_name: getDisplayName(state.me.id)
       });
       await pollRelay();
-      if (res.ok) {
-        setFriendStatusNote(`Refreshed (${res.data?.probed ?? 0} device(s) checked).`);
-      } else {
-        setFriendStatusNote(`Refresh failed (${res.error || res.status}).`, true);
-      }
+      if (res.ok) setFriendStatusNote(`Refreshed (${res.data?.probed ?? 0} device(s) checked).`);
+      else setFriendStatusNote(`Refresh failed (${res.error || res.status}).`, true);
     }
 
     async function pollRelay() {
@@ -1291,6 +1497,7 @@
         const data = await res.json();
         const items = data.items || [];
         let gotNew = false;
+        let newForActiveChat = 0;
 
         for (const pkt of items) {
           if (pkt.id > state.lastPollId) state.lastPollId = pkt.id;
@@ -1307,9 +1514,7 @@
               });
             }
           } else if (pkt.type === "friend_req_reply" || pkt.type === "friend_req") {
-            if (maybeRecordIncomingRequest(pkt.from, pkt.from_name, pkt.req_id)) {
-              gotNew = true;
-            }
+            if (maybeRecordIncomingRequest(pkt.from, pkt.from_name, pkt.req_id)) gotNew = true;
             const item = state.incoming.find(r => r.from === pkt.from && !r.decision);
             if (item && !item.ackedExists && pkt.type === "friend_req") {
               item.ackedExists = true;
@@ -1333,31 +1538,15 @@
           } else if (pkt.type === "friend_ack") {
             const c = state.contacts[pkt.from];
             if (pkt.from_name && c) c.name = pkt.from_name;
-            if (pkt.status === "accepted" || pkt.status === "rejected") {
-              delete state.outgoingRequests[pkt.from];
-            }
+            if (pkt.status === "accepted" || pkt.status === "rejected") delete state.outgoingRequests[pkt.from];
             if (c) {
-              if (pkt.status === "exists" && c.state === "pending") {
-                c.state = "exists";
-                gotNew = true;
-              } else if (pkt.status === "accepted") {
-                c.state = "accepted";
-                c.unfriended = false;
-                c.reqId = null;
-                if (pkt.from_name) c.name = pkt.from_name;
-                gotNew = true;
-              } else if (pkt.status === "rejected") {
-                c.state = "rejected";
-                c.reqId = null;
-                gotNew = true;
-              }
+              if (pkt.status === "exists" && c.state === "pending") { c.state = "exists"; gotNew = true; }
+              else if (pkt.status === "accepted") { c.state = "accepted"; c.unfriended = false; c.reqId = null; if (pkt.from_name) c.name = pkt.from_name; gotNew = true; }
+              else if (pkt.status === "rejected") { c.state = "rejected"; c.reqId = null; gotNew = true; }
             }
           } else if (pkt.type === "unfriend_user") {
             const c = state.contacts[pkt.from];
-            if (c) {
-              c.unfriended = true;
-              gotNew = true;
-            }
+            if (c) { c.unfriended = true; gotNew = true; }
           } else if (pkt.type === "block_user") {
             const c = state.contacts[pkt.from] || { id: pkt.from, name: pkt.from_name || pkt.from, state: "accepted" };
             c.blockedByThem = true;
@@ -1365,16 +1554,11 @@
             gotNew = true;
           } else if (pkt.type === "unblock_user") {
             const c = state.contacts[pkt.from];
-            if (c) {
-              c.blockedByThem = false;
-              gotNew = true;
-            }
+            if (c) { c.blockedByThem = false; gotNew = true; }
           } else if (pkt.type === "chat") {
             const c = state.contacts[pkt.from];
             if (c?.blockedByMe || c?.blockedByThem) continue;
-            if (!c) {
-              state.contacts[pkt.from] = { id: pkt.from, name: pkt.from_name || pkt.from, state: "accepted" };
-            }
+            if (!c) state.contacts[pkt.from] = { id: pkt.from, name: pkt.from_name || pkt.from, state: "accepted" };
             const msgs = getMessages("friend", pkt.from);
             msgs.push({
               id: pkt.msg_id || pkt.id,
@@ -1382,44 +1566,31 @@
               fromMe: false,
               text: pkt.text || "",
               image: pkt.image || null,
+              audio: pkt.audio || null,
               replyTo: pkt.reply_to || null,
               edited: false,
               deletedForAll: false,
               deletedForMe: false,
-              ts: pkt.ts || Date.now()
+              ts: normalizeTs(pkt.ts)
             });
             gotNew = true;
+            if (activeChat?.kind === "friend" && activeChat.id === pkt.from) newForActiveChat++;
           } else if (pkt.type === "msg_edit") {
             const chatId = pkt.group_id || pkt.from;
             const kind = pkt.group_id ? "group" : "friend";
             const msgs = getMessages(kind, chatId);
             const target = msgs.find(m => String(m.id) === String(pkt.msg_id));
-            if (target) {
-              target.text = pkt.text;
-              target.edited = true;
-              gotNew = true;
-            }
+            if (target) { target.text = pkt.text; target.edited = true; gotNew = true; }
           } else if (pkt.type === "msg_del_all") {
             const chatId = pkt.group_id || pkt.from;
             const kind = pkt.group_id ? "group" : "friend";
             const msgs = getMessages(kind, chatId);
             const target = msgs.find(m => String(m.id) === String(pkt.msg_id));
-            if (target) {
-              target.deletedForAll = true;
-              target.text = "This message was deleted";
-              target.image = null;
-              gotNew = true;
-            }
+            if (target) { target.deletedForAll = true; target.text = "This message was deleted"; target.image = null; target.audio = null; gotNew = true; }
           } else if (pkt.type === "group_create") {
             const g = pkt.group;
             if (g && g.id) {
-              state.groups[g.id] = {
-                id: g.id,
-                name: g.name,
-                ownerId: g.ownerId,
-                members: g.members || [],
-                banned: g.banned || []
-              };
+              state.groups[g.id] = { id: g.id, name: g.name, ownerId: g.ownerId, members: g.members || [], banned: g.banned || [] };
               gotNew = true;
             }
           } else if (pkt.type === "group_update") {
@@ -1442,17 +1613,22 @@
                 fromMe: pkt.from === state.me.id,
                 text: pkt.text || "",
                 image: pkt.image || null,
+                audio: pkt.audio || null,
                 replyTo: pkt.reply_to || null,
                 edited: false,
                 deletedForAll: false,
                 deletedForMe: false,
-                ts: pkt.ts || Date.now()
+                ts: normalizeTs(pkt.ts)
               });
               gotNew = true;
+              if (activeChat?.kind === "group" && activeChat.id === pkt.group_id) newForActiveChat++;
             }
           }
         }
 
+        if (isUserScrolledUp && newForActiveChat > 0) {
+          unreadBelowCount += newForActiveChat;
+        }
         if (gotNew) state.lastActivityAt = Date.now();
         saveState();
         renderAll();
@@ -1464,15 +1640,13 @@
       if (msg.deletedForAll) return "This message was deleted";
       if (msg.text) return msg.text;
       if (msg.image) return "📷 Photo";
+      if (msg.audio) return "🎤 Voice message";
       return "";
     }
 
     function renderChatsList() {
       const box = document.getElementById("chatsContainer");
-      if (!state) {
-        box.innerHTML = "Sign in or create an account to view chats.";
-        return;
-      }
+      if (!state) { box.innerHTML = "Sign in or create an account to view chats."; return; }
       const rows = [];
 
       Object.values(state.contacts).forEach(c => {
@@ -1480,34 +1654,25 @@
         const msgs = getMessages("friend", c.id).filter(m => !m.deletedForMe);
         const last = msgs[msgs.length - 1];
         rows.push({
-          kind: "friend",
-          id: c.id,
-          title: getDisplayName(c.id),
+          kind: "friend", id: c.id, title: getDisplayName(c.id),
           sub: c.blockedByMe ? "You have blocked this user!" : (c.blockedByThem ? "This user has blocked you!" : (last ? messagePreview(last) : "Tap to chat")),
-          ts: last ? last.ts : 0
+          ts: last ? normalizeTs(last.ts) : 0
         });
       });
 
       Object.values(state.groups).forEach(g => {
-        if ((g.banned || []).includes(state.me.id)) return;
-        if (!(g.members || []).includes(state.me.id)) return;
+        if ((g.banned || []).includes(state.me.id) || !(g.members || []).includes(state.me.id)) return;
         const msgs = getMessages("group", g.id).filter(m => !m.deletedForMe);
         const last = msgs[msgs.length - 1];
         rows.push({
-          kind: "group",
-          id: g.id,
-          title: g.name,
+          kind: "group", id: g.id, title: g.name,
           sub: last ? `${last.fromName || getDisplayName(last.from)}: ${messagePreview(last)}` : `${(g.members || []).length} members`,
-          ts: last ? last.ts : 0
+          ts: last ? normalizeTs(last.ts) : 0
         });
       });
 
       rows.sort((a, b) => b.ts - a.ts);
-
-      if (!rows.length) {
-        box.innerHTML = "No active chats yet. Add a friend or open a group.";
-        return;
-      }
+      if (!rows.length) { box.innerHTML = "No active chats yet. Add a friend or open a group."; return; }
 
       box.innerHTML = rows.map(r => `
         <div class="list-item" data-kind="${r.kind}" data-id="${escapeHtml(r.id)}">
@@ -1525,12 +1690,7 @@
     }
 
     function hasOutgoingPending(contact) {
-      return Boolean(
-        state?.outgoingRequests?.[contact.id] &&
-        !contact.blockedByMe &&
-        !contact.blockedByThem &&
-        !contact.unfriended
-      );
+      return Boolean(state?.outgoingRequests?.[contact.id] && !contact.blockedByMe && !contact.blockedByThem && !contact.unfriended);
     }
 
     function statusBadge(contact) {
@@ -1542,8 +1702,9 @@
       if (contact.state === "rejected") return `<span class="status-tag st-no">Declined</span>`;
       if (contact.state === "cancelled") return `<span class="status-tag st-pending">Cancelled</span>`;
       if (hasOutgoingPending(contact)) {
-        if (elapsed > EXIST_TIMEOUT_MS) return `<span class="status-tag st-no">Saved · No response yet</span>`;
-        return `<span class="status-tag st-pending">Sent (saved on device)</span>`;
+        return elapsed > EXIST_TIMEOUT_MS
+          ? `<span class="status-tag st-no">Saved · No response yet</span>`
+          : `<span class="status-tag st-pending">Sent (saved on device)</span>`;
       }
       if (contact.state === "exists") return `<span class="status-tag st-exists">ID active · awaiting reply</span>`;
       if (elapsed > EXIST_TIMEOUT_MS) return `<span class="status-tag st-no">No response yet</span>`;
@@ -1555,75 +1716,36 @@
       if (!c) return;
       const name = getDisplayName(friendId);
       const buttons = [];
-
       if (hasOutgoingPending(c)) {
-        buttons.push({
-          label: "Cancel Friend Request",
-          variant: "danger",
-          onClick: () => cancelFriendRequest(friendId)
-        });
+        buttons.push({ label: "Cancel Friend Request", variant: "danger", onClick: () => cancelFriendRequest(friendId) });
       }
-
       if (c.blockedByMe) {
         buttons.push({
-          label: "Unblock",
-          variant: "ok",
-          onClick: async () => {
-            c.blockedByMe = false;
-            saveState();
-            renderAll();
-            await postSignal({ type: "unblock_user", from: state.me.id, to: friendId });
-          }
+          label: "Unblock", variant: "ok",
+          onClick: async () => { c.blockedByMe = false; saveState(); renderAll(); await postSignal({ type: "unblock_user", from: state.me.id, to: friendId }); }
         });
       } else {
         buttons.push({
-          label: "Block",
-          variant: "danger",
-          onClick: async () => {
-            c.blockedByMe = true;
-            saveState();
-            renderAll();
-            await postSignal({ type: "block_user", from: state.me.id, from_name: getDisplayName(state.me.id), to: friendId });
-          }
+          label: "Block", variant: "danger",
+          onClick: async () => { c.blockedByMe = true; saveState(); renderAll(); await postSignal({ type: "block_user", from: state.me.id, from_name: getDisplayName(state.me.id), to: friendId }); }
         });
       }
-
       if (!c.unfriended && c.state === "accepted") {
         buttons.push({
-          label: "Unfriend",
-          variant: "secondary",
-          onClick: async () => {
-            c.unfriended = true;
-            if (activeChat?.kind === "friend" && activeChat.id === friendId) {
-              activeChat = null;
-            }
-            saveState();
-            renderAll();
-            await postSignal({ type: "unfriend_user", from: state.me.id, to: friendId });
-          }
+          label: "Unfriend", variant: "secondary",
+          onClick: async () => { c.unfriended = true; if (activeChat?.kind === "friend" && activeChat.id === friendId) activeChat = null; saveState(); renderAll(); await postSignal({ type: "unfriend_user", from: state.me.id, to: friendId }); }
         });
       } else if (c.unfriended || c.state === "cancelled" || c.state === "rejected") {
-        buttons.push({
-          label: "Re-add Friend",
-          variant: "ok",
-          onClick: () => sendFriendRequestTo(friendId)
-        });
+        buttons.push({ label: "Re-add Friend", variant: "ok", onClick: () => sendFriendRequestTo(friendId) });
       }
-
       openActionSheet(`${name} (${friendId})`, buttons);
     }
 
     function renderFriends() {
       const box = document.getElementById("friendsContainer");
-      if (!state) {
-        box.innerHTML = "Sign in to view friends.";
-        return;
-      }
+      if (!state) { box.innerHTML = "Sign in to view friends."; return; }
       const list = Object.values(state.contacts);
-      if (!list.length) {
-        box.innerHTML = "No friends yet.";
-        return;
-      }
+      if (!list.length) { box.innerHTML = "No friends yet."; return; }
       box.innerHTML = list.map(c => `
         <div class="list-item" data-peer="${escapeHtml(c.id)}">
           <div style="min-width:0;">
@@ -1638,44 +1760,25 @@
       `).join("");
 
       box.querySelectorAll(".cancel-req-btn").forEach(btn => {
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          cancelFriendRequest(btn.dataset.cancelPeer);
-        });
+        btn.addEventListener("click", (e) => { e.stopPropagation(); cancelFriendRequest(btn.dataset.cancelPeer); });
       });
-
       box.querySelectorAll(".list-item").forEach(el => {
         const peerId = el.dataset.peer;
         const c = state.contacts[peerId];
-        attachLongPress(
-          el,
-          LONG_PRESS_MS,
-          () => openFriendOptions(peerId),
-          () => {
-            if (c && c.state === "accepted" && !c.unfriended) {
-              openChat("friend", peerId);
-            }
-          }
-        );
+        attachLongPress(el, LONG_PRESS_MS, () => openFriendOptions(peerId), () => {
+          if (c && c.state === "accepted" && !c.unfriended) openChat("friend", peerId);
+        });
       });
     }
 
     function renderIncoming() {
       const box = document.getElementById("incomingContainer");
       const badge = document.getElementById("reqBadge");
-      if (!state) {
-        box.innerHTML = "No incoming requests.";
-        badge.style.display = "none";
-        return;
-      }
+      if (!state) { box.innerHTML = "No incoming requests."; badge.style.display = "none"; return; }
       const pending = state.incoming.filter(r => !r.decision);
       badge.style.display = pending.length ? "inline-block" : "none";
       if (pending.length) badge.textContent = String(pending.length);
-
-      if (!state.incoming.length) {
-        box.innerHTML = "No incoming requests. Tap Refresh to check.";
-        return;
-      }
+      if (!state.incoming.length) { box.innerHTML = "No incoming requests. Tap Refresh to check."; return; }
 
       box.innerHTML = state.incoming.map(r => `
         <div class="req-item">
@@ -1699,21 +1802,9 @@
           const decision = btn.dataset.act;
           req.decision = decision;
           if (decision === "accepted") {
-            state.contacts[req.from] = {
-              id: req.from,
-              name: req.fromName || req.from,
-              state: "accepted",
-              unfriended: false
-            };
+            state.contacts[req.from] = { id: req.from, name: req.fromName || req.from, state: "accepted", unfriended: false };
           }
-          await postSignal({
-            type: "friend_ack",
-            from: state.me.id,
-            from_name: getDisplayName(state.me.id),
-            to: req.from,
-            req_id: req.reqId,
-            status: decision
-          });
+          await postSignal({ type: "friend_ack", from: state.me.id, from_name: getDisplayName(state.me.id), to: req.from, req_id: req.reqId, status: decision });
           markActive();
           renderAll();
         });
@@ -1723,28 +1814,19 @@
     function renderGroupPickerAndList() {
       const picker = document.getElementById("groupFriendPicker");
       const gBox = document.getElementById("groupsContainer");
-      if (!state) {
-        picker.innerHTML = "Sign in first.";
-        gBox.innerHTML = "No groups yet.";
-        return;
-      }
+      if (!state) { picker.innerHTML = "Sign in first."; gBox.innerHTML = "No groups yet."; return; }
       const acceptedFriends = Object.values(state.contacts).filter(c => c.state === "accepted" && !c.unfriended);
-      if (!acceptedFriends.length) {
-        picker.innerHTML = "No connected friends available yet.";
-      } else {
-        picker.innerHTML = acceptedFriends.map(c => `
-          <label class="checkbox-row">
-            <input type="checkbox" class="group-member-chk" value="${escapeHtml(c.id)}" />
-            <span>${escapeHtml(getDisplayName(c.id))} (${escapeHtml(c.id)})</span>
-          </label>
-        `).join("");
-      }
+      picker.innerHTML = !acceptedFriends.length
+        ? "No connected friends available yet."
+        : acceptedFriends.map(c => `
+            <label class="checkbox-row">
+              <input type="checkbox" class="group-member-chk" value="${escapeHtml(c.id)}" />
+              <span>${escapeHtml(getDisplayName(c.id))} (${escapeHtml(c.id)})</span>
+            </label>
+          `).join("");
 
       const groups = Object.values(state.groups).filter(g => !(g.banned || []).includes(state.me.id) && (g.members || []).includes(state.me.id));
-      if (!groups.length) {
-        gBox.innerHTML = "No groups yet.";
-        return;
-      }
+      if (!groups.length) { gBox.innerHTML = "No groups yet."; return; }
       gBox.innerHTML = groups.map(g => `
         <div class="list-item" data-group="${escapeHtml(g.id)}">
           <div>
@@ -1761,27 +1843,14 @@
     }
 
     function openMessageOptions(msg) {
-      const within10Min = (Date.now() - Number(msg.ts || 0)) <= EDIT_DELETE_ALL_WINDOW_MS;
+      const within10Min = (Date.now() - normalizeTs(msg.ts)) <= EDIT_DELETE_ALL_WINDOW_MS;
       const canEditOrDeleteAll = Boolean(msg.fromMe && within10Min && !msg.deletedForAll);
       const buttons = [
-        {
-          label: "Reply",
-          variant: "secondary",
-          onClick: () => setReplyTarget(msg)
-        },
-        {
-          label: "Delete for me",
-          variant: "secondary",
-          onClick: () => {
-            msg.deletedForMe = true;
-            saveState();
-            renderChat();
-          }
-        }
+        { label: "Reply", variant: "secondary", onClick: () => setReplyTarget(msg) },
+        { label: "Delete for me", variant: "secondary", onClick: () => { msg.deletedForMe = true; saveState(); renderChat(); } }
       ];
-
       if (msg.fromMe) {
-        if (!msg.image || msg.text) {
+        if (!msg.image && !msg.audio || msg.text) {
           buttons.push({
             label: within10Min ? "Edit" : "Edit (10m limit passed)",
             variant: "secondary",
@@ -1791,43 +1860,23 @@
               if (nextText === null) return;
               const trimmed = nextText.trim();
               if (!trimmed) return;
-              msg.text = trimmed;
-              msg.edited = true;
-              saveState();
-              renderChat();
-              await postSignal({
-                type: "msg_edit",
-                from: state.me.id,
-                to: activeChat.kind === "friend" ? activeChat.id : undefined,
-                group_id: activeChat.kind === "group" ? activeChat.id : undefined,
-                msg_id: msg.id,
-                text: trimmed
-              });
+              msg.text = trimmed; msg.edited = true;
+              saveState(); renderChat();
+              await postSignal({ type: "msg_edit", from: state.me.id, to: activeChat.kind === "friend" ? activeChat.id : undefined, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id, text: trimmed });
             }
           });
         }
-
         buttons.push({
           label: within10Min ? "Delete for everyone" : "Delete for everyone (10m limit passed)",
           variant: "danger",
           disabled: !canEditOrDeleteAll,
           onClick: async () => {
-            msg.deletedForAll = true;
-            msg.text = "This message was deleted";
-            msg.image = null;
-            saveState();
-            renderChat();
-            await postSignal({
-              type: "msg_del_all",
-              from: state.me.id,
-              to: activeChat.kind === "friend" ? activeChat.id : undefined,
-              group_id: activeChat.kind === "group" ? activeChat.id : undefined,
-              msg_id: msg.id
-            });
+            msg.deletedForAll = true; msg.text = "This message was deleted"; msg.image = null; msg.audio = null;
+            saveState(); renderChat();
+            await postSignal({ type: "msg_del_all", from: state.me.id, to: activeChat.kind === "friend" ? activeChat.id : undefined, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id });
           }
         });
       }
-
       openActionSheet("Message Actions", buttons);
     }
 
@@ -1838,8 +1887,14 @@
         view.classList.remove("active");
         listView.style.display = "block";
         clearReplyTarget();
+        cleanupRecorder();
+        lastRenderedChatKey = null;
         return;
       }
+
+      const currentKey = getChatKey(activeChat.kind, activeChat.id);
+      const isSwitchingChat = lastRenderedChatKey !== currentKey;
+      lastRenderedChatKey = currentKey;
 
       listView.style.display = "none";
       view.classList.add("active");
@@ -1859,36 +1914,18 @@
         const c = state.contacts[activeChat.id] || { id: activeChat.id, name: activeChat.id };
         document.getElementById("chatTitle").textContent = getDisplayName(activeChat.id);
         document.getElementById("chatSubtitle").textContent = activeChat.id;
-
         if (c.blockedByMe) {
-          canSend = false;
-          banner.style.display = "flex";
-          banner.innerHTML = `
-            <span>You have blocked this user!</span>
-            <button class="btn ok" id="bannerUnblockBtn" style="padding:6px 10px;">Unblock</button>
-          `;
-          document.getElementById("bannerUnblockBtn").addEventListener("click", async () => {
-            c.blockedByMe = false;
-            saveState();
-            renderAll();
-            await postSignal({ type: "unblock_user", from: state.me.id, to: activeChat.id });
-          });
+          canSend = false; banner.style.display = "flex";
+          banner.innerHTML = `<span>You have blocked this user!</span><button class="btn ok" id="bannerUnblockBtn" style="padding:6px 10px;">Unblock</button>`;
+          document.getElementById("bannerUnblockBtn").addEventListener("click", async () => { c.blockedByMe = false; saveState(); renderAll(); await postSignal({ type: "unblock_user", from: state.me.id, to: activeChat.id }); });
         } else if (c.blockedByThem) {
-          canSend = false;
-          banner.style.display = "flex";
-          banner.innerHTML = `<span>This user has blocked you!</span>`;
+          canSend = false; banner.style.display = "flex"; banner.innerHTML = `<span>This user has blocked you!</span>`;
         } else if (c.unfriended) {
-          canSend = false;
-          banner.style.display = "flex";
-          banner.innerHTML = `<span>You are no longer friends with this user.</span>`;
+          canSend = false; banner.style.display = "flex"; banner.innerHTML = `<span>You are no longer friends with this user.</span>`;
         }
       } else {
         const g = state.groups[activeChat.id];
-        if (!g || (g.banned || []).includes(state.me.id)) {
-          activeChat = null;
-          renderChat();
-          return;
-        }
+        if (!g || (g.banned || []).includes(state.me.id)) { activeChat = null; renderChat(); return; }
         document.getElementById("chatTitle").textContent = g.name;
         document.getElementById("chatSubtitle").textContent = `${(g.members || []).length} members`;
         membersBtn.style.display = "inline-block";
@@ -1897,13 +1934,18 @@
 
       composer.style.display = canSend ? "flex" : "none";
 
-      const msgs = getMessages(activeChat.kind, activeChat.id).filter(m => !m.deletedForMe);
+      const allMsgs = getMessages(activeChat.kind, activeChat.id);
+      const msgs = allMsgs.filter(m => !m.deletedForMe);
       const box = document.getElementById("messagesBox");
+      const prevScrollTop = box.scrollTop;
+      const prevScrollHeight = box.scrollHeight;
+
       box.innerHTML = "";
 
       msgs.forEach(m => {
         const wrap = document.createElement("div");
         wrap.className = `bubble-wrap ${m.fromMe ? "me" : "them"}`;
+        wrap.dataset.msgId = String(m.id);
 
         const bubble = document.createElement("div");
         bubble.className = `bubble ${m.fromMe ? "me" : "them"}`;
@@ -1912,29 +1954,32 @@
         if (activeChat.kind === "group" && !m.fromMe) {
           html += `<div class="sender-label">${escapeHtml(m.fromName || getDisplayName(m.from))}</div>`;
         }
-        if (m.replyTo) {
-          html += `<div class="reply-quote"><strong>${escapeHtml(m.replyTo.senderName)}</strong>: ${escapeHtml(m.replyTo.text)}</div>`;
+        const resolvedReply = resolveReplyDisplay(allMsgs, m.replyTo);
+        if (resolvedReply) {
+          html += `<div class="reply-quote" data-reply-id="${escapeHtml(String(m.replyTo.id))}"><strong>${escapeHtml(resolvedReply.senderName)}</strong>: ${escapeHtml(resolvedReply.text)}</div>`;
         }
         if (m.deletedForAll) {
           html += `<div>This message was deleted</div>`;
         } else {
-          if (m.image) {
-            html += `<img class="chat-image" src="${escapeHtml(m.image)}" alt="Sent photo" />`;
-          }
-          if (m.text) {
-            html += `<div>${escapeHtml(m.text)}</div>`;
-          }
+          if (m.image) html += `<img class="chat-image" src="${escapeHtml(m.image)}" alt="Sent photo" />`;
+          if (m.audio) html += `<audio class="chat-audio" controls preload="metadata" src="${escapeHtml(m.audio)}"></audio>`;
+          if (m.text) html += `<div>${escapeHtml(m.text)}</div>`;
         }
-        html += `<div class="meta">${new Date(m.ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${m.edited && !m.deletedForAll ? " · edited" : ""}</div>`;
+        html += `<div class="meta">${new Date(normalizeTs(m.ts)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${m.edited && !m.deletedForAll ? " · edited" : ""}</div>`;
 
         bubble.innerHTML = html;
 
+        const replyQuoteEl = bubble.querySelector(".reply-quote");
+        if (replyQuoteEl && m.replyTo?.id != null) {
+          replyQuoteEl.addEventListener("click", (e) => {
+            e.stopPropagation();
+            scrollToMessage(m.replyTo.id);
+          });
+        }
+
         const imgEl = bubble.querySelector(".chat-image");
         if (imgEl && m.image) {
-          imgEl.addEventListener("click", (e) => {
-            e.stopPropagation();
-            openImageViewer(m.image);
-          });
+          imgEl.addEventListener("click", (e) => { e.stopPropagation(); openImageViewer(m.image); });
         }
 
         attachSwipeToReply(bubble, m);
@@ -1944,7 +1989,17 @@
         box.appendChild(wrap);
       });
 
-      box.scrollTop = box.scrollHeight;
+      if (isSwitchingChat) {
+        unreadBelowCount = 0;
+        isUserScrolledUp = false;
+        box.scrollTop = box.scrollHeight;
+      } else if (!isUserScrolledUp) {
+        box.scrollTop = box.scrollHeight;
+      } else {
+        const delta = box.scrollHeight - prevScrollHeight;
+        box.scrollTop = Math.max(0, prevScrollTop + Math.max(0, delta));
+      }
+      updateScrollDownButton();
     }
 
     function renderProfile() {
@@ -1998,16 +2053,12 @@
 
     function switchToAccount(accId) {
       if (!store.accounts[accId]) return;
-      activeChat = null;
-      clearReplyTarget();
+      activeChat = null; clearReplyTarget(); cleanupRecorder();
       store.activeId = accId;
       state = normalizeAccountState(store.accounts[accId], accId);
       persistAccountsStore();
       document.getElementById("accountModal").classList.remove("active");
-      renderAll();
-      registerPeerOnRelay();
-      schedulePoll();
-      pollRelay();
+      renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
     }
 
     function createNewAccount(rawName) {
@@ -2015,36 +2066,31 @@
       while (store.accounts[id]) id = randomId();
       const cleaned = (rawName || "").trim();
       const newAcc = createEmptyAccountState(id, cleaned || id, Boolean(cleaned));
-      store.accounts[id] = newAcc;
-      store.activeId = id;
-      state = newAcc;
-      activeChat = null;
-      clearReplyTarget();
+      store.accounts[id] = newAcc; store.activeId = id; state = newAcc;
+      activeChat = null; clearReplyTarget(); cleanupRecorder();
       persistAccountsStore();
       document.getElementById("accountModal").classList.remove("active");
       document.getElementById("newAccountNameInput").value = "";
-      renderAll();
-      registerPeerOnRelay();
+      renderAll(); registerPeerOnRelay();
       if (!cleaned) maybeOpenFirstTimeModal();
-      schedulePoll();
-      pollRelay();
+      schedulePoll(); pollRelay();
     }
 
     function logoutCurrentAccount() {
       if (state) saveState();
       if (pollTimer) clearTimeout(pollTimer);
-      activeChat = null;
-      clearReplyTarget();
-      state = null;
-      store.activeId = null;
+      activeChat = null; clearReplyTarget(); cleanupRecorder();
+      state = null; store.activeId = null;
       persistAccountsStore();
-      renderAll();
-      openAccountModal(false);
+      renderAll(); openAccountModal(false);
     }
 
     function openChat(kind, id) {
       activeChat = { kind, id };
       clearReplyTarget();
+      cleanupRecorder();
+      unreadBelowCount = 0;
+      isUserScrolledUp = false;
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === "chatsTab"));
       document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === "chatsTab"));
       markActive();
@@ -2074,105 +2120,60 @@
       if (!state) return;
       const reqId = "REQ-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
       const existing = state.contacts[target];
-      state.outgoingRequests[target] = {
-        reqId,
-        to: target,
-        toName: existing?.name || target,
-        status: "pending",
-        sentAt: Date.now()
-      };
+      state.outgoingRequests[target] = { reqId, to: target, toName: existing?.name || target, status: "pending", sentAt: Date.now() };
       state.contacts[target] = {
-        id: target,
-        name: existing?.name || target,
+        id: target, name: existing?.name || target,
         state: existing?.state === "accepted" ? "accepted" : "pending",
-        unfriended: false,
-        blockedByMe: existing?.blockedByMe || false,
-        blockedByThem: existing?.blockedByThem || false,
-        reqId,
-        sentAt: Date.now()
+        unfriended: false, blockedByMe: existing?.blockedByMe || false, blockedByThem: existing?.blockedByThem || false,
+        reqId, sentAt: Date.now()
       };
-      markActive();
-      renderAll();
+      markActive(); renderAll();
       await registerPeerOnRelay();
-
-      const res = await postSignal({
-        type: "friend_req",
-        from: state.me.id,
-        from_name: getDisplayName(state.me.id),
-        to: target,
-        req_id: reqId
-      });
-
-      if (res.ok) {
-        setFriendStatusNote(`Sent request to ${target} via relay (also saved on device).`);
-      } else {
-        setFriendStatusNote(`Saved locally, relay send failed (${res.error || res.status}).`, true);
-      }
+      const res = await postSignal({ type: "friend_req", from: state.me.id, from_name: getDisplayName(state.me.id), to: target, req_id: reqId });
+      if (res.ok) setFriendStatusNote(`Sent request to ${target} via relay (also saved on device).`);
+      else setFriendStatusNote(`Saved locally, relay send failed (${res.error || res.status}).`, true);
     }
 
-    async function sendChatPayload({ text = "", image = null }) {
+    async function sendChatPayload({ text = "", image = null, audio = null }) {
       if (!state || !activeChat) return;
-      if (!text && !image) return;
+      if (!text && !image && !audio) return;
 
       const msgId = "MSG-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
       const ts = Date.now();
       const msgs = getMessages(activeChat.kind, activeChat.id);
+      const currentReply = replyDraft;
+
       msgs.push({
-        id: msgId,
-        from: state.me.id,
-        fromName: getDisplayName(state.me.id),
-        fromMe: true,
-        text,
-        image,
-        replyTo: replyDraft,
-        edited: false,
-        deletedForAll: false,
-        deletedForMe: false,
-        ts
+        id: msgId, from: state.me.id, fromName: getDisplayName(state.me.id),
+        fromMe: true, text, image, audio, replyTo: currentReply,
+        edited: false, deletedForAll: false, deletedForMe: false, ts
       });
 
-      const currentReply = replyDraft;
       clearReplyTarget();
+      unreadBelowCount = 0;
+      isUserScrolledUp = false;
       markActive();
       renderChat();
 
       if (activeChat.kind === "friend") {
         const res = await postSignal({
-          type: "chat",
-          msg_id: msgId,
-          from: state.me.id,
-          from_name: getDisplayName(state.me.id),
-          to: activeChat.id,
-          text,
-          image,
-          reply_to: currentReply,
-          ts
+          type: "chat", msg_id: msgId, from: state.me.id, from_name: getDisplayName(state.me.id),
+          to: activeChat.id, text, image, audio, reply_to: currentReply, ts
         });
-        if (!res.ok) {
-          alert(`Message saved locally, but relay rejected it (${res.error || res.status}).`);
-        }
+        if (!res.ok) alert(`Message saved locally, but relay rejected it (${res.error || res.status}).`);
       } else {
         const g = state.groups[activeChat.id];
         const targets = (g?.members || []).filter(m => m !== state.me.id && !(g.banned || []).includes(m));
         let failed = 0;
         for (const memberId of targets) {
           const res = await postSignal({
-            type: "group_chat",
-            msg_id: msgId,
-            group_id: activeChat.id,
-            from: state.me.id,
-            from_name: getDisplayName(state.me.id),
-            to: memberId,
-            text,
-            image,
-            reply_to: currentReply,
-            ts
+            type: "group_chat", msg_id: msgId, group_id: activeChat.id,
+            from: state.me.id, from_name: getDisplayName(state.me.id),
+            to: memberId, text, image, audio, reply_to: currentReply, ts
           });
           if (!res.ok) failed++;
         }
-        if (failed > 0) {
-          alert(`Group message saved locally, but failed to relay to ${failed} member(s).`);
-        }
+        if (failed > 0) alert(`Group message saved locally, but failed to relay to ${failed} member(s).`);
       }
     }
 
@@ -2182,10 +2183,7 @@
         document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
         btn.classList.add("active");
         document.getElementById(btn.dataset.tab).classList.add("active");
-        if (btn.dataset.tab !== "chatsTab") {
-          activeChat = null;
-          renderChat();
-        }
+        if (btn.dataset.tab !== "chatsTab") { activeChat = null; cleanupRecorder(); renderChat(); }
         renderAll();
       });
     });
@@ -2195,22 +2193,34 @@
       const input = document.getElementById("targetIdInput");
       const target = input.value.trim().toUpperCase();
       if (!target) return;
-      if (target === state.me.id) {
-        setFriendStatusNote("You can't add your own Chatly ID.", true);
-        return;
-      }
+      if (target === state.me.id) { setFriendStatusNote("You can't add your own Chatly ID.", true); return; }
       input.value = "";
       await sendFriendRequestTo(target);
     });
 
     document.getElementById("refreshRequestsBtn").addEventListener("click", refreshIncomingRequests);
 
+    const msgInputEl = document.getElementById("msgInput");
+    msgInputEl.addEventListener("input", autoGrowComposer);
+    msgInputEl.addEventListener("keydown", async (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        const text = msgInputEl.value.trim();
+        if (!text || !activeChat) return;
+        msgInputEl.value = "";
+        autoGrowComposer();
+        await sendChatPayload({ text });
+        msgInputEl.focus();
+      }
+    });
+
     document.getElementById("sendMsgBtn").addEventListener("click", async () => {
-      const input = document.getElementById("msgInput");
-      const text = input.value.trim();
+      const text = msgInputEl.value.trim();
       if (!text || !activeChat) return;
-      input.value = "";
+      msgInputEl.value = "";
+      autoGrowComposer();
       await sendChatPayload({ text });
+      msgInputEl.focus();
     });
 
     document.getElementById("pickImageBtn").addEventListener("click", () => {
@@ -2224,27 +2234,31 @@
       if (!file || !activeChat) return;
       try {
         const dataUrl = await compressImageFile(file);
-        const input = document.getElementById("msgInput");
-        const caption = input.value.trim();
-        input.value = "";
+        const caption = msgInputEl.value.trim();
+        msgInputEl.value = "";
+        autoGrowComposer();
         await sendChatPayload({ text: caption, image: dataUrl });
+        msgInputEl.focus();
       } catch (_) {
         alert("Could not load that image.");
       }
     });
 
+    document.getElementById("voiceRecBtn").addEventListener("click", () => {
+      if (mediaRecorder && mediaRecorder.state === "recording") stopVoiceRecording("send");
+      else startVoiceRecording();
+    });
+    document.getElementById("cancelRecBtn").addEventListener("click", () => stopVoiceRecording("cancel"));
+    document.getElementById("sendRecBtn").addEventListener("click", () => stopVoiceRecording("send"));
+
     document.getElementById("backToChatsBtn").addEventListener("click", () => {
-      activeChat = null;
-      renderChat();
-      renderChatsList();
+      activeChat = null; cleanupRecorder(); renderChat(); renderChatsList();
     });
 
     document.getElementById("clearChatBtn").addEventListener("click", () => {
       if (!activeChat) return;
       state.messages[getChatKey(activeChat.kind, activeChat.id)] = [];
-      saveState();
-      renderChat();
-      renderChatsList();
+      saveState(); renderChat(); renderChatsList();
     });
 
     document.getElementById("createGroupBtn").addEventListener("click", async () => {
@@ -2252,34 +2266,16 @@
       const nameInput = document.getElementById("newGroupNameInput");
       const groupName = nameInput.value.trim();
       if (!groupName) return;
-
       const selected = Array.from(document.querySelectorAll(".group-member-chk:checked")).map(c => c.value);
       const members = Array.from(new Set([state.me.id, ...selected]));
       const groupId = "GRP-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
-
-      const groupObj = {
-        id: groupId,
-        name: groupName,
-        ownerId: state.me.id,
-        members,
-        banned: []
-      };
-
+      const groupObj = { id: groupId, name: groupName, ownerId: state.me.id, members, banned: [] };
       state.groups[groupId] = groupObj;
       nameInput.value = "";
       document.querySelectorAll(".group-member-chk").forEach(c => (c.checked = false));
-      saveState();
-      renderAll();
-
+      saveState(); renderAll();
       for (const memberId of members) {
-        if (memberId !== state.me.id) {
-          await postSignal({
-            type: "group_create",
-            from: state.me.id,
-            to: memberId,
-            group: groupObj
-          });
-        }
+        if (memberId !== state.me.id) await postSignal({ type: "group_create", from: state.me.id, to: memberId, group: groupObj });
       }
     });
 
@@ -2292,20 +2288,10 @@
       const clean = updated.trim();
       if (!clean) return;
       g.name = clean;
-      saveState();
-      renderAll();
+      saveState(); renderAll();
       for (const memberId of g.members || []) {
         if (memberId !== state.me.id) {
-          await postSignal({
-            type: "group_update",
-            from: state.me.id,
-            to: memberId,
-            group_id: g.id,
-            name: g.name,
-            members: g.members,
-            banned: g.banned,
-            ownerId: g.ownerId
-          });
+          await postSignal({ type: "group_update", from: state.me.id, to: memberId, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId });
         }
       }
     });
@@ -2316,7 +2302,6 @@
       if (!g) return;
       const box = document.getElementById("membersListBox");
       box.innerHTML = "";
-
       (g.members || []).forEach(memberId => {
         const row = document.createElement("div");
         row.className = "member-item";
@@ -2328,90 +2313,45 @@
           </div>
           <span class="status-tag ${isOwner ? "st-ok" : "st-exists"}">${isOwner ? "Owner" : "Member"}</span>
         `;
-
         if (g.ownerId === state.me.id && memberId !== state.me.id) {
           attachLongPress(row, LONG_PRESS_MS, () => {
             openActionSheet(`${getDisplayName(memberId)} (${memberId})`, [
               {
-                label: "Kick from Group",
-                variant: "secondary",
+                label: "Kick from Group", variant: "secondary",
                 onClick: async () => {
                   g.members = (g.members || []).filter(id => id !== memberId);
-                  saveState();
-                  openMembersModal();
-                  renderAll();
+                  saveState(); openMembersModal(); renderAll();
                   for (const id of [...g.members, memberId]) {
-                    if (id !== state.me.id) {
-                      await postSignal({
-                        type: "group_update",
-                        from: state.me.id,
-                        to: id,
-                        group_id: g.id,
-                        name: g.name,
-                        members: g.members,
-                        banned: g.banned,
-                        ownerId: g.ownerId
-                      });
-                    }
+                    if (id !== state.me.id) await postSignal({ type: "group_update", from: state.me.id, to: id, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId });
                   }
                 }
               },
               {
-                label: "Ban from Group",
-                variant: "danger",
+                label: "Ban from Group", variant: "danger",
                 onClick: async () => {
                   g.members = (g.members || []).filter(id => id !== memberId);
                   g.banned = Array.from(new Set([...(g.banned || []), memberId]));
-                  saveState();
-                  openMembersModal();
-                  renderAll();
+                  saveState(); openMembersModal(); renderAll();
                   for (const id of [...g.members, memberId]) {
-                    if (id !== state.me.id) {
-                      await postSignal({
-                        type: "group_update",
-                        from: state.me.id,
-                        to: id,
-                        group_id: g.id,
-                        name: g.name,
-                        members: g.members,
-                        banned: g.banned,
-                        ownerId: g.ownerId
-                      });
-                    }
+                    if (id !== state.me.id) await postSignal({ type: "group_update", from: state.me.id, to: id, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId });
                   }
                 }
               },
               {
-                label: "Pass Ownership",
-                variant: "ok",
+                label: "Pass Ownership", variant: "ok",
                 onClick: async () => {
                   g.ownerId = memberId;
-                  saveState();
-                  openMembersModal();
-                  renderAll();
+                  saveState(); openMembersModal(); renderAll();
                   for (const id of g.members || []) {
-                    if (id !== state.me.id) {
-                      await postSignal({
-                        type: "group_update",
-                        from: state.me.id,
-                        to: id,
-                        group_id: g.id,
-                        name: g.name,
-                        members: g.members,
-                        banned: g.banned,
-                        ownerId: g.ownerId
-                      });
-                    }
+                    if (id !== state.me.id) await postSignal({ type: "group_update", from: state.me.id, to: id, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId });
                   }
                 }
               }
             ]);
           });
         }
-
         box.appendChild(row);
       });
-
       document.getElementById("membersModal").classList.add("active");
     }
 
@@ -2423,10 +2363,8 @@
     document.getElementById("saveNameBtn").addEventListener("click", () => {
       if (!state) return;
       const val = document.getElementById("nameInput").value.trim();
-      state.me.name = val || state.me.id;
-      state.hasSetName = true;
-      saveState();
-      renderAll();
+      state.me.name = val || state.me.id; state.hasSetName = true;
+      saveState(); renderAll();
     });
 
     document.getElementById("copyIdBtn").addEventListener("click", () => {
@@ -2446,33 +2384,19 @@
     });
 
     document.getElementById("syncNowBtn").addEventListener("click", async () => {
-      markActive();
-      await registerPeerOnRelay();
-      await pollRelay();
+      markActive(); await registerPeerOnRelay(); await pollRelay();
     });
 
-    document.getElementById("confirmNameBtn").addEventListener("click", () => {
-      finalizeFirstTimeName(document.getElementById("firstTimeNameInput").value);
-    });
-
-    document.getElementById("skipNameBtn").addEventListener("click", () => {
-      finalizeFirstTimeName("");
-    });
-
-    document.getElementById("firstTimeNameInput").addEventListener("keydown", e => {
-      if (e.key === "Enter") finalizeFirstTimeName(e.target.value);
-    });
+    document.getElementById("confirmNameBtn").addEventListener("click", () => finalizeFirstTimeName(document.getElementById("firstTimeNameInput").value));
+    document.getElementById("skipNameBtn").addEventListener("click", () => finalizeFirstTimeName(""));
+    document.getElementById("firstTimeNameInput").addEventListener("keydown", e => { if (e.key === "Enter") finalizeFirstTimeName(e.target.value); });
 
     setInterval(renderFriends, 5000);
     renderAll();
     if (!state) {
       openAccountModal(false);
     } else {
-      saveState();
-      registerPeerOnRelay();
-      maybeOpenFirstTimeModal();
-      schedulePoll();
-      pollRelay();
+      saveState(); registerPeerOnRelay(); maybeOpenFirstTimeModal(); schedulePoll(); pollRelay();
     }
   </script>
 </body>
