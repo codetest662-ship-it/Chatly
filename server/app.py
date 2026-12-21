@@ -12,14 +12,19 @@ WWW_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "www"))
 # In-memory transient inbox per target user ID:
 # { target_id: [ { "id": 1, "type": "...", "from": "...", "to": "...", ... } ] }
 inboxes = {}
+known_peers = {}  # { user_id: last_seen_ts }
 counter = 0
 TTL_SECONDS = 3600  # expire unread transient packets after 1 hour
+PEER_TTL_SECONDS = 86400  # keep active peers for probe fan-out for 24 hours
 MAX_IMAGE_CHARS = 1_500_000  # ~1.1MB base64 data URL cap to protect Render memory
 
 ALLOWED_TYPES = {
     "chat",
     "friend_req",
+    "friend_req_probe",
+    "friend_req_reply",
     "friend_ack",
+    "friend_cancel",
     "unfriend_user",
     "block_user",
     "unblock_user",
@@ -37,42 +42,13 @@ def cleanup_old():
         inboxes[uid] = [pkt for pkt in inboxes[uid] if now - pkt.get("ts", now) < TTL_SECONDS]
         if not inboxes[uid]:
             del inboxes[uid]
+    for uid in list(known_peers.keys()):
+        if now - known_peers[uid] > PEER_TTL_SECONDS:
+            del known_peers[uid]
 
 
-@app.get("/")
-@app.get("/index.html")
-def serve_index():
-    if os.path.exists(os.path.join(BASE_DIR, "index.html")):
-        return send_from_directory(BASE_DIR, "index.html")
-    return send_from_directory(WWW_DIR, "index.html")
-
-@app.get("/health")
-def health():
-    return jsonify({"status": "ok", "app": "Chatly Relay"}), 200
-
-
-@app.post("/signal")
-def send_signal():
+def enqueue_packet(target, pkt_type, sender, data, extra=None):
     global counter
-    cleanup_old()
-    data = request.get_json(silent=True) or {}
-
-    pkt_type = str(data.get("type", "")).strip()
-    sender = str(data.get("from", "")).strip()
-    target = str(data.get("to", "")).strip()
-
-    if pkt_type not in ALLOWED_TYPES or not sender or not target:
-        return jsonify({"error": "Invalid signal payload"}), 400
-
-    image = data.get("image")
-    if isinstance(image, str):
-        if not image.startswith("data:image/"):
-            return jsonify({"error": "Invalid image format"}), 400
-        if len(image) > MAX_IMAGE_CHARS:
-            return jsonify({"error": "Image too large"}), 413
-    else:
-        image = None
-
     counter += 1
     packet = {
         "id": counter,
@@ -83,7 +59,7 @@ def send_signal():
         "to": target,
         "group_id": str(data.get("group_id", "")) if data.get("group_id") else None,
         "text": str(data.get("text", ""))[:2000] if pkt_type in {"chat", "group_chat", "msg_edit"} else "",
-        "image": image if pkt_type in {"chat", "group_chat"} else None,
+        "image": (extra or {}).get("image"),
         "reply_to": data.get("reply_to") if isinstance(data.get("reply_to"), dict) else None,
         "status": str(data.get("status", "")) if pkt_type == "friend_ack" else "",
         "req_id": str(data.get("req_id", "")) if data.get("req_id") else "",
@@ -94,15 +70,97 @@ def send_signal():
         "ownerId": str(data.get("ownerId", "")) if data.get("ownerId") else None,
         "ts": time.time(),
     }
-
     inboxes.setdefault(target, []).append(packet)
-    return jsonify({"queued": True, "packet_id": counter}), 201
+    return counter
+
+
+@app.get("/")
+@app.get("/index.html")
+def serve_index():
+    if os.path.exists(os.path.join(BASE_DIR, "index.html")):
+        return send_from_directory(BASE_DIR, "index.html")
+    return send_from_directory(WWW_DIR, "index.html")
+
+
+@app.get("/health")
+def health():
+    return jsonify({"status": "ok", "app": "Chatly Relay"}), 200
+
+
+@app.post("/register_peer")
+def register_peer():
+    cleanup_old()
+    data = request.get_json(silent=True) or {}
+    user_id = str(data.get("user_id", "")).strip().upper()
+    if not user_id:
+        return jsonify({"error": "user_id required"}), 400
+    known_peers[user_id] = time.time()
+    return jsonify({"registered": True, "peers_count": len(known_peers)}), 200
+
+
+@app.post("/requests/refresh")
+def refresh_requests():
+    cleanup_old()
+    data = request.get_json(silent=True) or {}
+    user_id = str(data.get("user_id", "")).strip().upper()
+    if not user_id:
+        return jsonify({"error": "user_id required"}), 400
+
+    now = time.time()
+    known_peers[user_id] = now
+
+    probed = []
+    for peer_id in list(known_peers.keys()):
+        if peer_id == user_id:
+            continue
+        enqueue_packet(
+            target=peer_id,
+            pkt_type="friend_req_probe",
+            sender=user_id,
+            data={"from_name": data.get("from_name", ""), "req_id": f"PRB-{int(now * 1000)}"},
+        )
+        probed.append(peer_id)
+
+    return jsonify({"probed": len(probed), "peers": probed}), 200
+
+
+@app.post("/signal")
+def send_signal():
+    cleanup_old()
+    data = request.get_json(silent=True) or {}
+
+    pkt_type = str(data.get("type", "")).strip()
+    sender = str(data.get("from", "")).strip().upper()
+    target = str(data.get("to", "")).strip().upper()
+
+    if pkt_type not in ALLOWED_TYPES or not sender or not target:
+        return jsonify({"error": "Invalid signal payload"}), 400
+
+    known_peers[sender] = time.time()
+
+    image = data.get("image")
+    if isinstance(image, str):
+        if not image.startswith("data:image/"):
+            return jsonify({"error": "Invalid image format"}), 400
+        if len(image) > MAX_IMAGE_CHARS:
+            return jsonify({"error": "Image too large"}), 413
+    else:
+        image = None
+
+    pkt_id = enqueue_packet(
+        target=target,
+        pkt_type=pkt_type,
+        sender=sender,
+        data=data,
+        extra={"image": image if pkt_type in {"chat", "group_chat"} else None},
+    )
+    return jsonify({"queued": True, "packet_id": pkt_id}), 201
 
 
 @app.get("/poll")
 def poll():
     cleanup_old()
-    user_id = str(request.args.get("user_id", "")).strip()
+    user_id = str(request.args.get("user_id", "")).strip().upper()
     try:
         since_id = int(request.args.get("since_id", "0"))
     except ValueError:
@@ -111,6 +169,7 @@ def poll():
     if not user_id:
         return jsonify({"error": "user_id required"}), 400
 
+    known_peers[user_id] = time.time()
     items = [pkt for pkt in inboxes.get(user_id, []) if pkt["id"] > since_id]
     return jsonify({"items": items}), 200
 

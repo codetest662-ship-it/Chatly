@@ -394,10 +394,20 @@
       line-height: 1.4;
     }
 
+    .status-note {
+      font-size: 12px;
+      margin-top: 8px;
+      color: #9ec0ff;
+    }
+
+    .status-note.err {
+      color: #fca5a5;
+    }
+
     .modal-backdrop {
       position: fixed;
       inset: 0;
-      background: rgba(7, 10, 16, 0.82);
+      background: rgba(7, 10, 16, 0.84);
       display: none;
       align-items: center;
       justify-content: center;
@@ -565,18 +575,22 @@
           <input id="targetIdInput" placeholder="e.g. CHT-8F42A1" autocomplete="off" />
           <button class="btn" id="addFriendBtn">Add</button>
         </div>
+        <div id="friendStatusNote" class="status-note" style="display:none;"></div>
         <p class="small-note" style="margin:8px 0 0;">
-          Hold any friend for 0.6s to Unfriend, Block, or Unblock. If no reply arrives within 10 minutes, it shows "No response yet".
+          Hold any friend for 0.6s to Unfriend, Block, or Unblock. Outgoing requests stay saved on your device; tap Refresh to probe for requests sent to you.
         </p>
       </div>
 
       <div class="card">
-        <h3>Friends List</h3>
+        <h3>Friends & Outgoing Requests</h3>
         <div id="friendsContainer" class="small-note">No friends yet.</div>
       </div>
 
       <div class="card">
-        <h3>Incoming Friend Requests</h3>
+        <div class="between" style="margin-bottom:6px;">
+          <h3 style="margin:0;">Incoming Friend Requests</h3>
+          <button class="btn secondary" id="refreshRequestsBtn" type="button" style="padding:6px 11px;">Refresh</button>
+        </div>
         <div id="incomingContainer" class="small-note">No incoming requests.</div>
       </div>
     </section>
@@ -608,13 +622,36 @@
           <button class="btn" id="saveNameBtn">Save</button>
         </div>
         <label>Your Chatly ID (stored locally on this phone)</label>
-        <div class="id-box">
+        <div class="id-box" style="margin-bottom:12px;">
           <span id="myIdText"></span>
           <button class="btn secondary" id="copyIdBtn" style="padding:6px 10px;">Copy</button>
+        </div>
+        <div class="row">
+          <button class="btn secondary" id="switchAccountBtn" type="button" style="flex:1;">Switch / Create Account</button>
+          <button class="btn danger" id="logoutBtn" type="button">Log Out</button>
         </div>
       </div>
     </section>
   </main>
+
+  <!-- ACCOUNT SWITCHER / CREATE MODAL -->
+  <div class="modal-backdrop" id="accountModal">
+    <div class="modal-card">
+      <h2>Chatly Accounts</h2>
+      <p class="small-note" style="margin:0;">
+        Switch to an existing local account or create a new Chatly ID. Each account keeps its own friends, outgoing requests, and messages.
+      </p>
+      <div id="savedAccountsList"></div>
+      <div style="margin-top:4px;">
+        <label for="newAccountNameInput">New Account Display Name (optional)</label>
+        <input id="newAccountNameInput" placeholder="e.g. Second Account" autocomplete="off" />
+      </div>
+      <div class="row" style="justify-content:flex-end;">
+        <button class="btn secondary" id="closeAccountModalBtn" type="button" style="display:none;">Close</button>
+        <button class="btn ok" id="createAccountBtn" type="button">Create New Account</button>
+      </div>
+    </div>
+  </div>
 
   <!-- FIRST-TIME NAME MODAL -->
   <div class="modal-backdrop" id="firstTimeModal">
@@ -662,7 +699,9 @@
   </div>
 
   <script>
-    const STORAGE_KEY = "chatly_state_v2";
+    const LEGACY_STORAGE_KEY = "chatly_state_v2";
+    const ACCOUNTS_KEY = "chatly_accounts_v1";
+    const ACTIVE_ACCOUNT_KEY = "chatly_active_account_v1";
     const DEFAULT_RELAY_URL = "https://chatly-v555.onrender.com";
     const ACTIVE_POLL_MS = 3000;
     const IDLE_POLL_MS = 60000;
@@ -680,43 +719,104 @@
       return out;
     }
 
-    function loadState() {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-      if (saved && saved.me && saved.me.id) {
-        saved.relayUrl = saved.relayUrl || DEFAULT_RELAY_URL;
-        saved.contacts = saved.contacts || {};
-        saved.incoming = saved.incoming || [];
-        saved.messages = saved.messages || {};
-        saved.groups = saved.groups || {};
-        if (typeof saved.hasSetName !== "boolean") saved.hasSetName = true;
-        if (!saved.me.name || !saved.me.name.trim()) saved.me.name = saved.me.id;
-        return saved;
-      }
-      const id = randomId();
+    function createEmptyAccountState(id, name = "", hasSetName = false) {
+      const cleanName = (name || "").trim() || id;
       return {
-        me: { id, name: id },
-        hasSetName: false,
+        me: { id, name: cleanName },
+        hasSetName,
         relayUrl: DEFAULT_RELAY_URL,
         lastPollId: 0,
         lastActivityAt: Date.now(),
         contacts: {},
+        outgoingRequests: {},
         incoming: [],
         messages: {},
         groups: {}
       };
     }
 
-    let state = loadState();
+    function normalizeAccountState(raw, fallbackId) {
+      const id = (raw?.me?.id || fallbackId || randomId()).toUpperCase();
+      return {
+        me: { id, name: (raw?.me?.name || "").trim() || id },
+        hasSetName: typeof raw?.hasSetName === "boolean" ? raw.hasSetName : true,
+        relayUrl: raw?.relayUrl || DEFAULT_RELAY_URL,
+        lastPollId: Number(raw?.lastPollId || 0),
+        lastActivityAt: Number(raw?.lastActivityAt || Date.now()),
+        contacts: raw?.contacts || {},
+        outgoingRequests: raw?.outgoingRequests || {},
+        incoming: raw?.incoming || [],
+        messages: raw?.messages || {},
+        groups: raw?.groups || {}
+      };
+    }
+
+    function loadAccountsStore() {
+      let accounts = {};
+      try {
+        accounts = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || "{}") || {};
+      } catch (_) {
+        accounts = {};
+      }
+
+      if (!Object.keys(accounts).length) {
+        try {
+          const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) || "null");
+          if (legacy?.me?.id) {
+            accounts[legacy.me.id] = normalizeAccountState(legacy, legacy.me.id);
+            localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+            localStorage.setItem(ACTIVE_ACCOUNT_KEY, legacy.me.id);
+          }
+        } catch (_) {}
+      }
+
+      const activeId = localStorage.getItem(ACTIVE_ACCOUNT_KEY);
+      if (activeId && accounts[activeId]) {
+        return { accounts, activeId };
+      }
+      if (activeId === "__LOGGED_OUT__") {
+        return { accounts, activeId: null };
+      }
+      const firstId = Object.keys(accounts)[0] || null;
+      return { accounts, activeId: firstId };
+    }
+
+    let store = loadAccountsStore();
+    let state = store.activeId ? normalizeAccountState(store.accounts[store.activeId], store.activeId) : null;
     let activeChat = null; // { kind: 'friend'|'group', id: string }
     let replyDraft = null; // { id, senderName, text }
     let pollTimer = null;
 
-    function saveState() {
+    function persistAccountsStore() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(store.accounts));
+        if (store.activeId) {
+          localStorage.setItem(ACTIVE_ACCOUNT_KEY, store.activeId);
+        } else {
+          localStorage.setItem(ACTIVE_ACCOUNT_KEY, "__LOGGED_OUT__");
+        }
       } catch (e) {
         alert("Storage full! Try clearing older chats or photos.");
       }
+    }
+
+    function saveState() {
+      if (!state) return;
+      store.accounts[state.me.id] = state;
+      store.activeId = state.me.id;
+      persistAccountsStore();
+    }
+
+    function setFriendStatusNote(msg, isErr = false) {
+      const el = document.getElementById("friendStatusNote");
+      if (!msg) {
+        el.style.display = "none";
+        el.textContent = "";
+        return;
+      }
+      el.style.display = "block";
+      el.className = `status-note${isErr ? " err" : ""}`;
+      el.textContent = msg;
     }
 
     function escapeHtml(str) {
@@ -726,6 +826,7 @@
     }
 
     function getDisplayName(userId) {
+      if (!state) return userId;
       if (userId === state.me.id) return (state.me.name || "").trim() || state.me.id;
       const c = state.contacts[userId];
       if (c && c.name && c.name.trim()) return c.name.trim();
@@ -733,12 +834,14 @@
     }
 
     function markActive() {
+      if (!state) return;
       state.lastActivityAt = Date.now();
       saveState();
       schedulePoll();
     }
 
     function currentPollInterval() {
+      if (!state) return IDLE_POLL_MS;
       return (Date.now() - state.lastActivityAt) <= ACTIVE_WINDOW_MS ? ACTIVE_POLL_MS : IDLE_POLL_MS;
     }
 
@@ -750,22 +853,38 @@
     function schedulePoll() {
       if (pollTimer) clearTimeout(pollTimer);
       updatePollBadge();
+      if (!state) return;
       pollTimer = setTimeout(async () => {
         await pollRelay();
         schedulePoll();
       }, currentPollInterval());
     }
 
+    async function postJson(path, payload) {
+      const relay = ((state && state.relayUrl) || DEFAULT_RELAY_URL).trim();
+      if (!relay) return { ok: false, status: 0, error: "Relay URL missing", data: {} };
+      const url = relay.replace(/\/+$/, "") + path;
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        let data = {};
+        try { data = await res.json(); } catch (_) {}
+        return { ok: res.ok, status: res.status, error: data.error || "", data };
+      } catch (err) {
+        return { ok: false, status: 0, error: err?.message || "Network error", data: {} };
+      }
+    }
+
     async function postSignal(payload) {
-      const relay = (state.relayUrl || DEFAULT_RELAY_URL).trim();
-      if (!relay) return false;
-      const url = relay.replace(/\/+$/, "") + "/signal";
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      return res.ok;
+      return postJson("/signal", payload);
+    }
+
+    async function registerPeerOnRelay() {
+      if (!state?.me?.id) return;
+      await postJson("/register_peer", { user_id: state.me.id });
     }
 
     function compressImageFile(file) {
@@ -857,7 +976,6 @@
       } else if (e.touches.length === 1) {
         const now = Date.now();
         if (now - lastTapTime < 280) {
-          // Double-tap to zoom in/out
           if (imgScale > 1.1) {
             resetImageTransform();
           } else {
@@ -1044,7 +1162,72 @@
       return state.messages[key];
     }
 
+    function shouldIgnoreIncomingRequest(fromId) {
+      if (!fromId || fromId === state.me.id) return true;
+      const contact = state.contacts[fromId];
+      if (contact?.blockedByMe || contact?.blockedByThem) return true;
+      if (contact?.state === "accepted" && !contact?.unfriended) return true;
+      return state.incoming.some(r =>
+        r.from === fromId &&
+        (r.decision === null || r.decision === "accepted" || r.decision === "rejected")
+      );
+    }
+
+    function maybeRecordIncomingRequest(fromId, fromName, reqId) {
+      if (shouldIgnoreIncomingRequest(fromId)) return false;
+      state.incoming.push({
+        reqId: reqId || `REQ-${fromId}`,
+        from: fromId,
+        fromName: fromName || fromId,
+        ackedExists: false,
+        decision: null
+      });
+      return true;
+    }
+
+    async function cancelFriendRequest(friendId) {
+      const c = state.contacts[friendId];
+      const out = state.outgoingRequests[friendId];
+      const reqId = out?.reqId || c?.reqId || "";
+      delete state.outgoingRequests[friendId];
+      if (c && c.state !== "accepted") {
+        c.state = "cancelled";
+        c.reqId = null;
+      }
+      saveState();
+      renderAll();
+
+      const res = await postSignal({
+        type: "friend_cancel",
+        from: state.me.id,
+        from_name: getDisplayName(state.me.id),
+        to: friendId,
+        req_id: reqId
+      });
+      if (res.ok) {
+        setFriendStatusNote(`Cancelled outgoing request to ${friendId}.`);
+      } else {
+        setFriendStatusNote(`Removed locally, relay error (${res.error || res.status}).`, true);
+      }
+    }
+
+    async function refreshIncomingRequests() {
+      if (!state) return;
+      setFriendStatusNote("Asking Render to check all devices for requests to you...");
+      const res = await postJson("/requests/refresh", {
+        user_id: state.me.id,
+        from_name: getDisplayName(state.me.id)
+      });
+      await pollRelay();
+      if (res.ok) {
+        setFriendStatusNote(`Refreshed (${res.data?.probed ?? 0} device(s) checked).`);
+      } else {
+        setFriendStatusNote(`Refresh failed (${res.error || res.status}).`, true);
+      }
+    }
+
     async function pollRelay() {
+      if (!state) return;
       const relay = (state.relayUrl || DEFAULT_RELAY_URL).trim();
       if (!relay || !state.me.id) return;
       try {
@@ -1059,20 +1242,23 @@
         for (const pkt of items) {
           if (pkt.id > state.lastPollId) state.lastPollId = pkt.id;
 
-          if (pkt.type === "friend_req") {
-            const existsAlready = state.incoming.some(r => r.reqId === pkt.req_id);
-            if (!existsAlready) {
-              state.incoming.push({
-                reqId: pkt.req_id || String(pkt.id),
-                from: pkt.from,
-                fromName: pkt.from_name || pkt.from,
-                ackedExists: false,
-                decision: null
+          if (pkt.type === "friend_req_probe") {
+            const out = state.outgoingRequests[pkt.from];
+            if (out && out.status === "pending") {
+              await postSignal({
+                type: "friend_req_reply",
+                from: state.me.id,
+                from_name: getDisplayName(state.me.id),
+                to: pkt.from,
+                req_id: out.reqId
               });
+            }
+          } else if (pkt.type === "friend_req_reply" || pkt.type === "friend_req") {
+            if (maybeRecordIncomingRequest(pkt.from, pkt.from_name, pkt.req_id)) {
               gotNew = true;
             }
-            const item = state.incoming.find(r => r.reqId === (pkt.req_id || String(pkt.id)));
-            if (item && !item.ackedExists) {
+            const item = state.incoming.find(r => r.from === pkt.from && !r.decision);
+            if (item && !item.ackedExists && pkt.type === "friend_req") {
               item.ackedExists = true;
               await postSignal({
                 type: "friend_ack",
@@ -1083,9 +1269,20 @@
                 status: "exists"
               });
             }
+          } else if (pkt.type === "friend_cancel") {
+            const before = state.incoming.length;
+            state.incoming = state.incoming.filter(r => {
+              if (r.decision) return true;
+              if (pkt.req_id) return r.reqId !== pkt.req_id;
+              return r.from !== pkt.from;
+            });
+            if (state.incoming.length !== before) gotNew = true;
           } else if (pkt.type === "friend_ack") {
             const c = state.contacts[pkt.from];
             if (pkt.from_name && c) c.name = pkt.from_name;
+            if (pkt.status === "accepted" || pkt.status === "rejected") {
+              delete state.outgoingRequests[pkt.from];
+            }
             if (c) {
               if (pkt.status === "exists" && c.state === "pending") {
                 c.state = "exists";
@@ -1093,10 +1290,12 @@
               } else if (pkt.status === "accepted") {
                 c.state = "accepted";
                 c.unfriended = false;
+                c.reqId = null;
                 if (pkt.from_name) c.name = pkt.from_name;
                 gotNew = true;
               } else if (pkt.status === "rejected") {
                 c.state = "rejected";
+                c.reqId = null;
                 gotNew = true;
               }
             }
@@ -1217,6 +1416,10 @@
 
     function renderChatsList() {
       const box = document.getElementById("chatsContainer");
+      if (!state) {
+        box.innerHTML = "Sign in or create an account to view chats.";
+        return;
+      }
       const rows = [];
 
       Object.values(state.contacts).forEach(c => {
@@ -1268,6 +1471,15 @@
       });
     }
 
+    function hasOutgoingPending(contact) {
+      return Boolean(
+        state?.outgoingRequests?.[contact.id] &&
+        !contact.blockedByMe &&
+        !contact.blockedByThem &&
+        !contact.unfriended
+      );
+    }
+
     function statusBadge(contact) {
       if (contact.blockedByMe) return `<span class="status-tag st-no">Blocked by you</span>`;
       if (contact.blockedByThem) return `<span class="status-tag st-no">Blocked you</span>`;
@@ -1275,6 +1487,11 @@
       const elapsed = Date.now() - (contact.sentAt || 0);
       if (contact.state === "accepted") return `<span class="status-tag st-ok">Connected</span>`;
       if (contact.state === "rejected") return `<span class="status-tag st-no">Declined</span>`;
+      if (contact.state === "cancelled") return `<span class="status-tag st-pending">Cancelled</span>`;
+      if (hasOutgoingPending(contact)) {
+        if (elapsed > EXIST_TIMEOUT_MS) return `<span class="status-tag st-no">Saved · No response yet</span>`;
+        return `<span class="status-tag st-pending">Sent (saved on device)</span>`;
+      }
       if (contact.state === "exists") return `<span class="status-tag st-exists">ID active · awaiting reply</span>`;
       if (elapsed > EXIST_TIMEOUT_MS) return `<span class="status-tag st-no">No response yet</span>`;
       return `<span class="status-tag st-pending">Pending</span>`;
@@ -1285,6 +1502,14 @@
       if (!c) return;
       const name = getDisplayName(friendId);
       const buttons = [];
+
+      if (hasOutgoingPending(c)) {
+        buttons.push({
+          label: "Cancel Friend Request",
+          variant: "danger",
+          onClick: () => cancelFriendRequest(friendId)
+        });
+      }
 
       if (c.blockedByMe) {
         buttons.push({
@@ -1324,26 +1549,11 @@
             await postSignal({ type: "unfriend_user", from: state.me.id, to: friendId });
           }
         });
-      } else if (c.unfriended) {
+      } else if (c.unfriended || c.state === "cancelled" || c.state === "rejected") {
         buttons.push({
           label: "Re-add Friend",
           variant: "ok",
-          onClick: async () => {
-            const reqId = "REQ-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
-            c.unfriended = false;
-            c.state = "pending";
-            c.reqId = reqId;
-            c.sentAt = Date.now();
-            saveState();
-            renderAll();
-            await postSignal({
-              type: "friend_req",
-              from: state.me.id,
-              from_name: getDisplayName(state.me.id),
-              to: friendId,
-              req_id: reqId
-            });
-          }
+          onClick: () => sendFriendRequestTo(friendId)
         });
       }
 
@@ -1352,6 +1562,10 @@
 
     function renderFriends() {
       const box = document.getElementById("friendsContainer");
+      if (!state) {
+        box.innerHTML = "Sign in to view friends.";
+        return;
+      }
       const list = Object.values(state.contacts);
       if (!list.length) {
         box.innerHTML = "No friends yet.";
@@ -1359,13 +1573,23 @@
       }
       box.innerHTML = list.map(c => `
         <div class="list-item" data-peer="${escapeHtml(c.id)}">
-          <div>
+          <div style="min-width:0;">
             <div style="font-weight:600;font-size:14px;">${escapeHtml(getDisplayName(c.id))}</div>
             <div class="small-note" style="font-family:monospace;">${escapeHtml(c.id)}</div>
           </div>
-          ${statusBadge(c)}
+          <div class="row">
+            ${statusBadge(c)}
+            ${hasOutgoingPending(c) ? `<button class="btn secondary cancel-req-btn" data-cancel-peer="${escapeHtml(c.id)}" type="button" style="padding:5px 9px;font-size:11px;">Cancel</button>` : ""}
+          </div>
         </div>
       `).join("");
+
+      box.querySelectorAll(".cancel-req-btn").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          cancelFriendRequest(btn.dataset.cancelPeer);
+        });
+      });
 
       box.querySelectorAll(".list-item").forEach(el => {
         const peerId = el.dataset.peer;
@@ -1386,12 +1610,17 @@
     function renderIncoming() {
       const box = document.getElementById("incomingContainer");
       const badge = document.getElementById("reqBadge");
+      if (!state) {
+        box.innerHTML = "No incoming requests.";
+        badge.style.display = "none";
+        return;
+      }
       const pending = state.incoming.filter(r => !r.decision);
       badge.style.display = pending.length ? "inline-block" : "none";
       if (pending.length) badge.textContent = String(pending.length);
 
       if (!state.incoming.length) {
-        box.innerHTML = "No incoming requests.";
+        box.innerHTML = "No incoming requests. Tap Refresh to check.";
         return;
       }
 
@@ -1440,6 +1669,12 @@
 
     function renderGroupPickerAndList() {
       const picker = document.getElementById("groupFriendPicker");
+      const gBox = document.getElementById("groupsContainer");
+      if (!state) {
+        picker.innerHTML = "Sign in first.";
+        gBox.innerHTML = "No groups yet.";
+        return;
+      }
       const acceptedFriends = Object.values(state.contacts).filter(c => c.state === "accepted" && !c.unfriended);
       if (!acceptedFriends.length) {
         picker.innerHTML = "No connected friends available yet.";
@@ -1452,7 +1687,6 @@
         `).join("");
       }
 
-      const gBox = document.getElementById("groupsContainer");
       const groups = Object.values(state.groups).filter(g => !(g.banned || []).includes(state.me.id) && (g.members || []).includes(state.me.id));
       if (!groups.length) {
         gBox.innerHTML = "No groups yet.";
@@ -1547,7 +1781,7 @@
     function renderChat() {
       const listView = document.getElementById("chatsListView");
       const view = document.getElementById("activeChatView");
-      if (!activeChat) {
+      if (!state || !activeChat) {
         view.classList.remove("active");
         listView.style.display = "block";
         clearReplyTarget();
@@ -1661,6 +1895,12 @@
     }
 
     function renderProfile() {
+      if (!state) {
+        document.getElementById("nameInput").value = "";
+        document.getElementById("myIdText").textContent = "Logged out";
+        document.getElementById("headerSub").textContent = "Logged out";
+        return;
+      }
       const displayName = (state.me.name || "").trim() || state.me.id;
       document.getElementById("nameInput").value = displayName;
       document.getElementById("myIdText").textContent = state.me.id;
@@ -1677,6 +1917,78 @@
       updatePollBadge();
     }
 
+    function openAccountModal(allowClose = true) {
+      const listEl = document.getElementById("savedAccountsList");
+      const ids = Object.keys(store.accounts);
+      listEl.innerHTML = ids.length
+        ? ids.map(id => {
+            const acc = store.accounts[id];
+            const isCurrent = state && state.me.id === id;
+            return `
+              <div class="list-item" data-acc-id="${escapeHtml(id)}">
+                <div>
+                  <div style="font-weight:700;font-size:14px;">${escapeHtml(acc.me?.name || id)}</div>
+                  <div class="small-note" style="font-family:monospace;">${escapeHtml(id)}</div>
+                </div>
+                <span class="status-tag ${isCurrent ? "st-ok" : "st-exists"}">${isCurrent ? "Active" : "Switch"}</span>
+              </div>
+            `;
+          }).join("")
+        : `<div class="small-note">No saved accounts yet. Create one below.</div>`;
+
+      listEl.querySelectorAll("[data-acc-id]").forEach(el => {
+        el.addEventListener("click", () => switchToAccount(el.dataset.accId));
+      });
+      document.getElementById("closeAccountModalBtn").style.display = allowClose ? "inline-block" : "none";
+      document.getElementById("accountModal").classList.add("active");
+    }
+
+    function switchToAccount(accId) {
+      if (!store.accounts[accId]) return;
+      activeChat = null;
+      clearReplyTarget();
+      store.activeId = accId;
+      state = normalizeAccountState(store.accounts[accId], accId);
+      persistAccountsStore();
+      document.getElementById("accountModal").classList.remove("active");
+      renderAll();
+      registerPeerOnRelay();
+      schedulePoll();
+      pollRelay();
+    }
+
+    function createNewAccount(rawName) {
+      let id = randomId();
+      while (store.accounts[id]) id = randomId();
+      const cleaned = (rawName || "").trim();
+      const newAcc = createEmptyAccountState(id, cleaned || id, Boolean(cleaned));
+      store.accounts[id] = newAcc;
+      store.activeId = id;
+      state = newAcc;
+      activeChat = null;
+      clearReplyTarget();
+      persistAccountsStore();
+      document.getElementById("accountModal").classList.remove("active");
+      document.getElementById("newAccountNameInput").value = "";
+      renderAll();
+      registerPeerOnRelay();
+      if (!cleaned) maybeOpenFirstTimeModal();
+      schedulePoll();
+      pollRelay();
+    }
+
+    function logoutCurrentAccount() {
+      if (state) saveState();
+      if (pollTimer) clearTimeout(pollTimer);
+      activeChat = null;
+      clearReplyTarget();
+      state = null;
+      store.activeId = null;
+      persistAccountsStore();
+      renderAll();
+      openAccountModal(false);
+    }
+
     function openChat(kind, id) {
       activeChat = { kind, id };
       clearReplyTarget();
@@ -1687,6 +1999,7 @@
     }
 
     function finalizeFirstTimeName(rawName) {
+      if (!state) return;
       const cleaned = (rawName || "").trim();
       state.me.name = cleaned || state.me.id;
       state.hasSetName = true;
@@ -1696,7 +2009,7 @@
     }
 
     function maybeOpenFirstTimeModal() {
-      if (state.hasSetName) return;
+      if (!state || state.hasSetName) return;
       document.getElementById("modalDefaultId").textContent = state.me.id;
       const input = document.getElementById("firstTimeNameInput");
       input.value = "";
@@ -1704,8 +2017,35 @@
       setTimeout(() => input.focus(), 50);
     }
 
+    async function sendFriendRequestTo(target) {
+      if (!state) return;
+      const reqId = "REQ-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+      const existing = state.contacts[target];
+      state.outgoingRequests[target] = {
+        reqId,
+        to: target,
+        toName: existing?.name || target,
+        status: "pending",
+        sentAt: Date.now()
+      };
+      state.contacts[target] = {
+        id: target,
+        name: existing?.name || target,
+        state: existing?.state === "accepted" ? "accepted" : "pending",
+        unfriended: false,
+        blockedByMe: existing?.blockedByMe || false,
+        blockedByThem: existing?.blockedByThem || false,
+        reqId,
+        sentAt: Date.now()
+      };
+      markActive();
+      renderAll();
+      await registerPeerOnRelay();
+      setFriendStatusNote(`Saved request to ${target} on your device. They can tap Refresh to pull it.`);
+    }
+
     async function sendChatPayload({ text = "", image = null }) {
-      if (!activeChat) return;
+      if (!state || !activeChat) return;
       if (!text && !image) return;
 
       const msgId = "MSG-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
@@ -1777,32 +2117,19 @@
     });
 
     document.getElementById("addFriendBtn").addEventListener("click", async () => {
+      if (!state) return;
       const input = document.getElementById("targetIdInput");
       const target = input.value.trim().toUpperCase();
-      if (!target || target === state.me.id) return;
-      const reqId = "REQ-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
-      const existing = state.contacts[target];
-      state.contacts[target] = {
-        id: target,
-        name: existing?.name || target,
-        state: existing?.state === "accepted" ? "accepted" : "pending",
-        unfriended: false,
-        blockedByMe: existing?.blockedByMe || false,
-        blockedByThem: existing?.blockedByThem || false,
-        reqId,
-        sentAt: Date.now()
-      };
+      if (!target) return;
+      if (target === state.me.id) {
+        setFriendStatusNote("You can't add your own Chatly ID.", true);
+        return;
+      }
       input.value = "";
-      markActive();
-      renderAll();
-      await postSignal({
-        type: "friend_req",
-        from: state.me.id,
-        from_name: getDisplayName(state.me.id),
-        to: target,
-        req_id: reqId
-      });
+      await sendFriendRequestTo(target);
     });
+
+    document.getElementById("refreshRequestsBtn").addEventListener("click", refreshIncomingRequests);
 
     document.getElementById("sendMsgBtn").addEventListener("click", async () => {
       const input = document.getElementById("msgInput");
@@ -1847,6 +2174,7 @@
     });
 
     document.getElementById("createGroupBtn").addEventListener("click", async () => {
+      if (!state) return;
       const nameInput = document.getElementById("newGroupNameInput");
       const groupName = nameInput.value.trim();
       if (!groupName) return;
@@ -2019,6 +2347,7 @@
     });
 
     document.getElementById("saveNameBtn").addEventListener("click", () => {
+      if (!state) return;
       const val = document.getElementById("nameInput").value.trim();
       state.me.name = val || state.me.id;
       state.hasSetName = true;
@@ -2027,13 +2356,24 @@
     });
 
     document.getElementById("copyIdBtn").addEventListener("click", () => {
+      if (!state) return;
       navigator.clipboard?.writeText(state.me.id);
       document.getElementById("copyIdBtn").textContent = "Copied";
       setTimeout(() => (document.getElementById("copyIdBtn").textContent = "Copy"), 1200);
     });
 
+    document.getElementById("switchAccountBtn").addEventListener("click", () => openAccountModal(true));
+    document.getElementById("logoutBtn").addEventListener("click", logoutCurrentAccount);
+    document.getElementById("closeAccountModalBtn").addEventListener("click", () => {
+      document.getElementById("accountModal").classList.remove("active");
+    });
+    document.getElementById("createAccountBtn").addEventListener("click", () => {
+      createNewAccount(document.getElementById("newAccountNameInput").value);
+    });
+
     document.getElementById("syncNowBtn").addEventListener("click", async () => {
       markActive();
+      await registerPeerOnRelay();
       await pollRelay();
     });
 
@@ -2051,9 +2391,15 @@
 
     setInterval(renderFriends, 5000);
     renderAll();
-    maybeOpenFirstTimeModal();
-    schedulePoll();
-    pollRelay();
+    if (!state) {
+      openAccountModal(false);
+    } else {
+      saveState();
+      registerPeerOnRelay();
+      maybeOpenFirstTimeModal();
+      schedulePoll();
+      pollRelay();
+    }
   </script>
 </body>
 </html>
