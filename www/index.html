@@ -611,6 +611,26 @@
       display: flex;
     }
 
+    .edit-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      margin: 0 0 8px;
+      border-left: 3px solid var(--accent);
+      border-radius: 9px;
+      background: var(--surface-2);
+      color: #a9c5ff;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .edit-bar.active { display: flex; }
+    .edit-cancel {
+      border: 0; background: transparent; color: var(--text);
+      font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 5px;
+    }
+
     #composerRow {
       display: flex;
       align-items: flex-end;
@@ -869,6 +889,10 @@
             <button class="btn secondary" id="cancelReplyBtn" style="padding:5px 9px;">✕</button>
           </div>
 
+          <div class="edit-bar" id="editBar">
+            <span>Editing Message</span>
+            <button class="edit-cancel" id="cancelEditBtn" type="button" aria-label="Cancel editing" title="Cancel editing">×</button>
+          </div>
           <div id="composerRow">
             <input type="file" id="imageFileInput" accept="image/*" style="display:none;" />
             <button class="plus-btn" id="pickImageBtn" type="button" title="Send picture" aria-label="Send picture">
@@ -1550,6 +1574,7 @@
     let state = null;
     let activeChat = null;
     let replyDraft = null;
+    let editingMessage = null;
     let pollTimer = null;
     let pollInFlight = false;
     let lastRenderedChatKey = null;
@@ -2934,6 +2959,55 @@
       });
     }
 
+    function cancelMessageEdit(clearInput = true) {
+      editingMessage = null;
+      document.getElementById("editBar")?.classList.remove("active");
+      const input = document.getElementById("msgInput");
+      if (clearInput && input) input.value = "";
+      if (input) { input.placeholder = "Message"; autoGrowComposer(); }
+      updateComposerIcon();
+    }
+
+    function beginMessageEdit(msg) {
+      if (!msg || msg.deletedForAll || !msg.fromMe || !activeChat) return;
+      clearReplyTarget();
+      editingMessage = { id: msg.id, chatKey: getChatKey(activeChat.kind, activeChat.id) };
+      const input = document.getElementById("msgInput");
+      input.value = msg.text || "";
+      input.placeholder = "Edit message";
+      document.getElementById("editBar").classList.add("active");
+      autoGrowComposer();
+      input.focus({ preventScroll: true });
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+
+    async function sendMessageControl(type, msg) {
+      if (!state || !activeChat || !msg) return;
+      const common = { type, from: state.me.id, msg_id: msg.id };
+      if (activeChat.kind === "friend") {
+        return postSignal({ ...common, to: normalizeId(activeChat.id) });
+      }
+      const group = state.groups[activeChat.id];
+      const recipients = (group?.members || []).map(normalizeId)
+        .filter(id => id && id !== state.me.id && !(group?.banned || []).map(normalizeId).includes(id));
+      if (!recipients.length) return { ok: true, data: { queued: 0 } };
+      return postSignal({ ...common, group_id: activeChat.id, to_many: recipients });
+    }
+
+    async function applyMessageEdit(text) {
+      if (!editingMessage || !activeChat || !state) return false;
+      const chatKey = getChatKey(activeChat.kind, activeChat.id);
+      if (editingMessage.chatKey !== chatKey) { cancelMessageEdit(); return false; }
+      const msg = getMessages(activeChat.kind, activeChat.id).find(m => String(m.id) === String(editingMessage.id));
+      if (!msg) { cancelMessageEdit(); return false; }
+      msg.text = text; msg.edited = true;
+      saveState(); renderChat();
+      const result = await sendMessageControl("msg_edit", msg);
+      if (result && result.ok === false) alert(`Message updated on this device, but relay rejected the edit (${result.error || result.status}).`);
+      cancelMessageEdit();
+      return true;
+    }
+
     function openMessageOptions(msg) {
       const within10Min = (Date.now() - normalizeTs(msg.ts)) <= EDIT_DELETE_ALL_WINDOW_MS;
       const canEditOrDeleteAll = Boolean(msg.fromMe && within10Min && !msg.deletedForAll);
@@ -2953,13 +3027,7 @@
         if ((!msg.image && !msg.hasImage && !msg.audio && !msg.hasAudio) || msg.text) {
           buttons.push({
             label: within10Min ? "Edit" : "Edit (10m limit passed)", variant: "secondary", disabled: !canEditOrDeleteAll,
-            onClick: async () => {
-              const nextText = prompt("Edit message:", msg.text || "");
-              if (nextText === null || !nextText.trim()) return;
-              msg.text = nextText.trim(); msg.edited = true;
-              saveState(); renderChat();
-              await postSignal({ type: "msg_edit", from: state.me.id, to: activeChat.kind === "friend" ? activeChat.id : undefined, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id, text: msg.text });
-            }
+            onClick: () => beginMessageEdit(msg)
           });
         }
         buttons.push({
@@ -2967,10 +3035,12 @@
           onClick: async () => {
             await chatlyStorage.deleteMedia(state.me.id, msg.id, "image", msg.imageRef);
             await chatlyStorage.deleteMedia(state.me.id, msg.id, "audio", msg.audioRef);
+            if (editingMessage && String(editingMessage.id) === String(msg.id)) cancelMessageEdit();
             msg.deletedForAll = true; msg.text = "This message was deleted";
             msg.image = null; msg.audio = null; msg.hasImage = false; msg.hasAudio = false;
             saveState(); renderChat();
-            await postSignal({ type: "msg_del_all", from: state.me.id, to: activeChat.kind === "friend" ? activeChat.id : undefined, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id });
+            const result = await sendMessageControl("msg_del_all", msg);
+            if (result && result.ok === false) alert(`Deleted on this device, but relay rejected the deletion (${result.error || result.status}).`);
           }
         });
       }
@@ -2986,6 +3056,7 @@
       }
 
       const currentKey = getChatKey(activeChat.kind, activeChat.id);
+      if (editingMessage && editingMessage.chatKey !== currentKey) cancelMessageEdit();
       const isSwitchingChat = lastRenderedChatKey !== currentKey;
       lastRenderedChatKey = currentKey;
       listView.style.display = "none"; view.classList.add("active");
@@ -3448,23 +3519,29 @@
     document.getElementById("refreshRequestsBtn").addEventListener("click", refreshIncomingRequests);
 
     const msgInputEl = document.getElementById("msgInput");
+    document.getElementById("cancelEditBtn").addEventListener("click", () => { cancelMessageEdit(); msgInputEl.focus({ preventScroll: true }); });
     msgInputEl.addEventListener("input", autoGrowComposer);
     msgInputEl.addEventListener("keydown", async e => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         const text = msgInputEl.value.trim();
         if (!text || !activeChat) return;
+        if (editingMessage) { await applyMessageEdit(text); msgInputEl.focus({ preventScroll: true }); return; }
         msgInputEl.value = ""; autoGrowComposer();
         await sendChatPayload({ text });
+        msgInputEl.focus({ preventScroll: true });
       }
     });
 
+    document.getElementById("voiceOrSendBtn").addEventListener("pointerdown", e => e.preventDefault());
     document.getElementById("voiceOrSendBtn").addEventListener("click", async () => {
       const text = msgInputEl.value.trim();
       if (text) {
         if (!activeChat) return;
+        if (editingMessage) { await applyMessageEdit(text); msgInputEl.focus({ preventScroll: true }); return; }
         msgInputEl.value = ""; autoGrowComposer();
         await sendChatPayload({ text });
+        msgInputEl.focus({ preventScroll: true });
       } else if (mediaRecorder && mediaRecorder.state === "recording") {
         stopVoiceRecording("send");
       } else {
@@ -3475,7 +3552,7 @@
     document.getElementById("pickImageBtn").addEventListener("click", () => { if (activeChat) document.getElementById("imageFileInput").click(); });
     document.getElementById("imageFileInput").addEventListener("change", async e => {
       const file = e.target.files?.[0]; e.target.value = "";
-      if (!file || !activeChat) return;
+      if (!file || !activeChat || editingMessage) return;
       try {
         const dataUrl = await compressImageFile(file);
         const caption = msgInputEl.value.trim();

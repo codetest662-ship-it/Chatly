@@ -172,9 +172,20 @@ def send_signal():
     pkt_type = str(data.get("type", "")).strip()
     sender = str(data.get("from", "")).strip().upper()
     target = str(data.get("to", "")).strip().upper()
+    raw_targets = data.get("to_many", [])
+    if not isinstance(raw_targets, list):
+        raw_targets = []
+    targets = list(dict.fromkeys(
+        str(item).strip().upper() for item in raw_targets
+        if isinstance(item, (str, int)) and str(item).strip()
+    ))
+    if target and target not in targets:
+        targets.insert(0, target)
 
-    if pkt_type not in ALLOWED_TYPES or not sender or not target:
+    if pkt_type not in ALLOWED_TYPES or not sender or not targets:
         return jsonify({"error": "Invalid signal payload"}), 400
+    if pkt_type in {"msg_edit", "msg_del_all"} and not data.get("msg_id"):
+        return jsonify({"error": "msg_id required for message controls"}), 400
 
     image = data.get("image")
     if isinstance(image, str):
@@ -197,22 +208,33 @@ def send_signal():
     with state_lock:
         cleanup_old_locked()
         known_peers[sender] = time.time()
-        known_peers.setdefault(target, time.time())
-        pkt_id = enqueue_packet_locked(
-            target=target,
-            pkt_type=pkt_type,
-            sender=sender,
-            data=data,
-            extra={
-                "image": image if pkt_type in {"chat", "group_chat"} else None,
-                "audio": audio if pkt_type in {"chat", "group_chat"} else None,
-            },
-        )
-        inbox_len = len(inboxes.get(target, []))
+        queued = []
+        inbox_lengths = {}
+        for recipient in targets:
+            if recipient == sender:
+                continue
+            known_peers.setdefault(recipient, time.time())
+            pkt_id = enqueue_packet_locked(
+                target=recipient,
+                pkt_type=pkt_type,
+                sender=sender,
+                data=data,
+                extra={
+                    "image": image if pkt_type in {"chat", "group_chat"} else None,
+                    "audio": audio if pkt_type in {"chat", "group_chat"} else None,
+                },
+            )
+            queued.append(pkt_id)
+            inbox_lengths[recipient] = len(inboxes.get(recipient, []))
+    if not queued:
+        return jsonify({"error": "No valid recipients"}), 400
     return jsonify({
         "queued": True,
-        "packet_id": pkt_id,
-        "target_inbox_len": inbox_len,
+        "packet_id": queued[0],
+        "packet_ids": queued,
+        "queued_count": len(queued),
+        "target_inbox_len": inbox_lengths.get(target, next(iter(inbox_lengths.values()), 0)),
+        "target_inbox_lengths": inbox_lengths,
         "relay_boot_id": RELAY_BOOT_ID,
     }), 201
 
