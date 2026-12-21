@@ -282,7 +282,6 @@
       flex: 1;
       gap: 10px;
       min-height: 0;
-      position: relative;
     }
 
     .chat-view.active {
@@ -594,6 +593,7 @@
     <div class="row">
       <span class="poll-pill" id="pollBadge">Poll: 3s</span>
       <button class="btn secondary" id="syncNowBtn" style="padding:7px 10px;">Sync</button>
+      <button class="btn ok" id="reconnectBtn" style="padding:7px 10px;">Reconnect</button>
     </div>
   </header>
 
@@ -887,11 +887,10 @@
 
     let store = loadAccountsStore();
     let state = store.activeId ? normalizeAccountState(store.accounts[store.activeId], store.activeId) : null;
-    let activeChat = null; // { kind: 'friend'|'group', id: string }
-    let replyDraft = null; // { id, senderName, text }
+    let activeChat = null;
+    let replyDraft = null;
     let pollTimer = null;
 
-    // Scroll state tracking so polling never yanks the user out of history
     let lastRenderedChatKey = null;
     let isUserScrolledUp = false;
     let unreadBelowCount = 0;
@@ -992,14 +991,42 @@
     }
 
     async function registerPeerOnRelay() {
-      if (!state?.me?.id) return;
-      await postJson("/register_peer", { user_id: state.me.id });
+      if (!state?.me?.id) return { ok: false };
+      return postJson("/register_peer", { user_id: state.me.id });
     }
 
-    function autoGrowComposer() {
-      const ta = document.getElementById("msgInput");
-      ta.style.height = "auto";
-      ta.style.height = Math.min(130, ta.scrollHeight) + "px";
+    async function reconnectToRelayRam() {
+      if (!state?.me?.id) return;
+      const btn = document.getElementById("reconnectBtn");
+      const oldText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "...";
+      try {
+        markActive();
+        const res = await registerPeerOnRelay();
+        // Re-announce presence to connected friends/groups so they also know you're back in RAM
+        const peerIds = new Set(Object.keys(state.contacts || {}));
+        Object.values(state.groups || {}).forEach(g => (g.members || []).forEach(id => peerIds.add(id)));
+        peerIds.delete(state.me.id);
+        for (const peerId of peerIds) {
+          await postSignal({
+            type: "friend_req_reply",
+            from: state.me.id,
+            from_name: getDisplayName(state.me.id),
+            to: peerId,
+            req_id: `RAM-${state.me.id}`
+          });
+        }
+        await pollRelay();
+        if (res.ok) {
+          setFriendStatusNote(`Reconnected ${state.me.id} into relay RAM (${res.data?.peers_count ?? "?"} peers).`);
+        } else {
+          setFriendStatusNote(`Reconnect failed (${res.error || res.status}).`, true);
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldText;
+      }
     }
 
     function readFileAsDataUrl(file) {
@@ -1082,7 +1109,7 @@
     let recStream = null;
     let recTimer = null;
     let recSeconds = 0;
-    let recAction = "cancel"; // 'cancel' | 'send'
+    let recAction = "cancel";
 
     function pickAudioMimeType() {
       const candidates = [
@@ -1376,12 +1403,12 @@
       const orig = msgs.find(m => String(m.id) === String(replyTo.id));
       if (orig) {
         if (orig.deletedForAll) {
-          return { senderName: replyTo.senderName, text: "Message deleted", missing: false };
+          return { senderName: replyTo.senderName, text: "Message deleted" };
         }
         const liveText = orig.text || (orig.image ? "📷 Photo" : (orig.audio ? "🎤 Voice message" : ""));
-        return { senderName: replyTo.senderName, text: liveText, missing: false };
+        return { senderName: replyTo.senderName, text: liveText };
       }
-      return { senderName: replyTo.senderName, text: replyTo.text || "Message deleted", missing: true };
+      return { senderName: replyTo.senderName, text: replyTo.text || "Message deleted" };
     }
 
     function scrollToMessage(msgId) {
@@ -1405,9 +1432,7 @@
       const distanceFromBottom = box.scrollHeight - box.scrollTop - box.clientHeight;
       isUserScrolledUp = distanceFromBottom > 90;
 
-      if (!isUserScrolledUp) {
-        unreadBelowCount = 0;
-      }
+      if (!isUserScrolledUp) unreadBelowCount = 0;
       btn.classList.toggle("visible", isUserScrolledUp);
       if (unreadBelowCount > 0) {
         badge.style.display = "inline";
@@ -1426,6 +1451,12 @@
       box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
       updateScrollDownButton();
     });
+
+    function autoGrowComposer() {
+      const ta = document.getElementById("msgInput");
+      ta.style.height = "auto";
+      ta.style.height = Math.min(130, ta.scrollHeight) + "px";
+    }
 
     function shouldIgnoreIncomingRequest(fromId) {
       if (!fromId || fromId === state.me.id) return true;
@@ -1626,9 +1657,7 @@
           }
         }
 
-        if (isUserScrolledUp && newForActiveChat > 0) {
-          unreadBelowCount += newForActiveChat;
-        }
+        if (isUserScrolledUp && newForActiveChat > 0) unreadBelowCount += newForActiveChat;
         if (gotNew) state.lastActivityAt = Date.now();
         saveState();
         renderAll();
@@ -1805,8 +1834,7 @@
             state.contacts[req.from] = { id: req.from, name: req.fromName || req.from, state: "accepted", unfriended: false };
           }
           await postSignal({ type: "friend_ack", from: state.me.id, from_name: getDisplayName(state.me.id), to: req.from, req_id: req.reqId, status: decision });
-          markActive();
-          renderAll();
+          markActive(); renderAll();
         });
       });
     }
@@ -1850,7 +1878,7 @@
         { label: "Delete for me", variant: "secondary", onClick: () => { msg.deletedForMe = true; saveState(); renderChat(); } }
       ];
       if (msg.fromMe) {
-        if (!msg.image && !msg.audio || msg.text) {
+        if ((!msg.image && !msg.audio) || msg.text) {
           buttons.push({
             label: within10Min ? "Edit" : "Edit (10m limit passed)",
             variant: "secondary",
@@ -2210,7 +2238,6 @@
         msgInputEl.value = "";
         autoGrowComposer();
         await sendChatPayload({ text });
-        msgInputEl.focus();
       }
     });
 
@@ -2220,7 +2247,6 @@
       msgInputEl.value = "";
       autoGrowComposer();
       await sendChatPayload({ text });
-      msgInputEl.focus();
     });
 
     document.getElementById("pickImageBtn").addEventListener("click", () => {
@@ -2238,7 +2264,6 @@
         msgInputEl.value = "";
         autoGrowComposer();
         await sendChatPayload({ text: caption, image: dataUrl });
-        msgInputEl.focus();
       } catch (_) {
         alert("Could not load that image.");
       }
@@ -2386,6 +2411,8 @@
     document.getElementById("syncNowBtn").addEventListener("click", async () => {
       markActive(); await registerPeerOnRelay(); await pollRelay();
     });
+
+    document.getElementById("reconnectBtn").addEventListener("click", reconnectToRelayRam);
 
     document.getElementById("confirmNameBtn").addEventListener("click", () => finalizeFirstTimeName(document.getElementById("firstTimeNameInput").value));
     document.getElementById("skipNameBtn").addEventListener("click", () => finalizeFirstTimeName(""));
