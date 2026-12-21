@@ -42,8 +42,9 @@ def cleanup_old():
 @app.get("/")
 @app.get("/index.html")
 def serve_index():
+    if os.path.exists(os.path.join(BASE_DIR, "index.html")):
+        return send_from_directory(BASE_DIR, "index.html")
     return send_from_directory(WWW_DIR, "index.html")
-
 
 @app.get("/health")
 def health():
