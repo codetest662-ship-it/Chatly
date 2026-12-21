@@ -448,7 +448,6 @@
       border-bottom-left-radius: 4px;
     }
 
-    /* Voice message waveform player */
     .voice-player {
       display: flex;
       flex-direction: column;
@@ -1057,9 +1056,13 @@
 
   <script>
     const LEGACY_STORAGE_KEY = "chatly_state_v2";
-    const ACCOUNTS_KEY = "chatly_accounts_v1";
+    const LEGACY_ACCOUNTS_KEY = "chatly_accounts_v1";
+    const LEGACY_RECYCLE_BIN_KEY = "chatly_accounts_recycle_bin_v1";
     const ACTIVE_ACCOUNT_KEY = "chatly_active_account_v1";
-    const RECYCLE_BIN_KEY = "chatly_accounts_recycle_bin_v1";
+    const STORAGE_BACKEND_KEY = "chatly_storage_backend_v1";
+    const PRIVATE_DB_DIR = "chatly_db";
+    const PRIVATE_IDB_NAME = "chatly_private_db";
+    const PRIVATE_IDB_VERSION = 1;
     const RECYCLE_BIN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
     const DEFAULT_RELAY_URL = "https://chatly-v555.onrender.com";
     const ACTIVE_POLL_MS = 3000;
@@ -1152,44 +1155,402 @@
       return { bin: next, changed };
     }
 
-    function loadAccountsStore() {
-      let accounts = {};
-      let recycleBin = {};
-      try {
-        accounts = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || "{}") || {};
-      } catch (_) {
-        accounts = {};
-      }
-      try {
-        recycleBin = JSON.parse(localStorage.getItem(RECYCLE_BIN_KEY) || "{}") || {};
-      } catch (_) {
-        recycleBin = {};
-      }
-      const pruned = pruneRecycleBin(recycleBin);
-      recycleBin = pruned.bin;
-      if (pruned.changed) {
-        try { localStorage.setItem(RECYCLE_BIN_KEY, JSON.stringify(recycleBin)); } catch (_) {}
-      }
+    // Hidden app-private database adapter:
+    // - Native Android Capacitor: Filesystem Directory.Data (/data/data/<pkg>/files/chatly_db)
+    // - Browser / WebView fallback: IndexedDB (chatly_private_db)
+    const mediaCache = new Map();
+    const pendingMediaLoads = new Map();
 
-      if (!Object.keys(accounts).length) {
+    function mediaKey(accountId, msgId, kind) {
+      return `${normalizeId(accountId)}:${kind}:${String(msgId)}`;
+    }
+
+    function safeFilePart(val) {
+      return String(val || "").replace(/[^A-Za-z0-9._-]/g, "_");
+    }
+
+    function getCapacitorFilesystem() {
+      const cap = window.Capacitor;
+      if (!cap || (typeof cap.isNativePlatform === "function" && !cap.isNativePlatform())) {
+        return null;
+      }
+      const fs = cap.Plugins?.Filesystem;
+      if (!fs || typeof fs.writeFile !== "function" || typeof fs.readFile !== "function") {
+        return null;
+      }
+      return fs;
+    }
+
+    function openPrivateIdb() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) {
+          reject(new Error("IndexedDB unavailable"));
+          return;
+        }
+        const req = indexedDB.open(PRIVATE_IDB_NAME, PRIVATE_IDB_VERSION);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains("accounts")) db.createObjectStore("accounts");
+          if (!db.objectStoreNames.contains("meta")) db.createObjectStore("meta");
+          if (!db.objectStoreNames.contains("media")) db.createObjectStore("media");
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error("IDB open failed"));
+      });
+    }
+
+    function idbGet(storeName, key) {
+      return openPrivateIdb().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, "readonly");
+        const req = tx.objectStore(storeName).get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      }));
+    }
+
+    function idbPut(storeName, key, value) {
+      return openPrivateIdb().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, "readwrite");
+        const req = tx.objectStore(storeName).put(value, key);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      }));
+    }
+
+    function idbDelete(storeName, key) {
+      return openPrivateIdb().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, "readwrite");
+        const req = tx.objectStore(storeName).delete(key);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      }));
+    }
+
+    function idbGetAllEntries(storeName) {
+      return openPrivateIdb().then(db => new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, "readonly");
+        const storeObj = tx.objectStore(storeName);
+        const out = {};
+        const req = storeObj.openCursor();
+        req.onsuccess = () => {
+          const cur = req.result;
+          if (cur) {
+            out[cur.key] = cur.value;
+            cur.continue();
+          } else {
+            resolve(out);
+          }
+        };
+        req.onerror = () => reject(req.error);
+      }));
+    }
+
+    const chatlyStorage = {
+      mode: "idb",
+      fs: null,
+      async init() {
+        const fs = getCapacitorFilesystem();
+        if (fs) {
+          this.fs = fs;
+          this.mode = "native-fs";
+          try {
+            await fs.mkdir({ path: PRIVATE_DB_DIR, directory: "DATA", recursive: true });
+            await fs.mkdir({ path: `${PRIVATE_DB_DIR}/accounts`, directory: "DATA", recursive: true });
+            await fs.mkdir({ path: `${PRIVATE_DB_DIR}/media`, directory: "DATA", recursive: true });
+          } catch (_) {}
+          try { localStorage.setItem(STORAGE_BACKEND_KEY, "capacitor_private_fs"); } catch (_) {}
+          return;
+        }
+        this.mode = "idb";
+        try { await openPrivateIdb(); } catch (_) { this.mode = "memory"; }
+        try { localStorage.setItem(STORAGE_BACKEND_KEY, this.mode === "idb" ? "private_idb" : "memory"); } catch (_) {}
+      },
+      async writeJson(relPath, obj) {
+        const raw = JSON.stringify(obj);
+        if (this.mode === "native-fs" && this.fs) {
+          await this.fs.writeFile({
+            path: `${PRIVATE_DB_DIR}/${relPath}`,
+            data: raw,
+            directory: "DATA",
+            encoding: "utf8",
+            recursive: true
+          });
+          return;
+        }
+        if (this.mode === "idb") {
+          await idbPut("meta", relPath, raw);
+        }
+      },
+      async readJson(relPath, fallback = null) {
         try {
-          const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) || "null");
-          if (legacy?.me?.id) {
-            const id = normalizeId(legacy.me.id);
-            accounts[id] = normalizeAccountState(legacy, id);
-            localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
-            localStorage.setItem(ACTIVE_ACCOUNT_KEY, id);
+          if (this.mode === "native-fs" && this.fs) {
+            const res = await this.fs.readFile({
+              path: `${PRIVATE_DB_DIR}/${relPath}`,
+              directory: "DATA",
+              encoding: "utf8"
+            });
+            return JSON.parse(res.data);
+          }
+          if (this.mode === "idb") {
+            const raw = await idbGet("meta", relPath);
+            return raw ? JSON.parse(raw) : fallback;
+          }
+        } catch (_) {}
+        return fallback;
+      },
+      async deleteFile(relPath) {
+        try {
+          if (this.mode === "native-fs" && this.fs) {
+            await this.fs.deleteFile({ path: `${PRIVATE_DB_DIR}/${relPath}`, directory: "DATA" });
+          } else if (this.mode === "idb") {
+            await idbDelete("meta", relPath);
+          }
+        } catch (_) {}
+      },
+      async saveAccount(accId, slimAcc) {
+        const id = normalizeId(accId);
+        await this.writeJson(`accounts/${safeFilePart(id)}.json`, slimAcc);
+      },
+      async deleteAccount(accId) {
+        const id = normalizeId(accId);
+        await this.deleteFile(`accounts/${safeFilePart(id)}.json`);
+      },
+      async loadAllAccounts() {
+        const accounts = {};
+        if (this.mode === "native-fs" && this.fs) {
+          try {
+            const dir = await this.fs.readdir({ path: `${PRIVATE_DB_DIR}/accounts`, directory: "DATA" });
+            for (const entry of (dir.files || [])) {
+              const name = typeof entry === "string" ? entry : entry?.name;
+              if (!name || !name.endsWith(".json")) continue;
+              const acc = await this.readJson(`accounts/${name}`, null);
+              if (acc?.me?.id) {
+                const id = normalizeId(acc.me.id);
+                accounts[id] = normalizeAccountState(acc, id);
+              }
+            }
+          } catch (_) {}
+          return accounts;
+        }
+        if (this.mode === "idb") {
+          const entries = await idbGetAllEntries("meta");
+          for (const [k, raw] of Object.entries(entries)) {
+            if (!k.startsWith("accounts/") || !k.endsWith(".json")) continue;
+            try {
+              const acc = JSON.parse(raw);
+              if (acc?.me?.id) {
+                const id = normalizeId(acc.me.id);
+                accounts[id] = normalizeAccountState(acc, id);
+              }
+            } catch (_) {}
+          }
+        }
+        return accounts;
+      },
+      async writeMedia(accountId, msgId, kind, dataUrl) {
+        const id = normalizeId(accountId);
+        const key = mediaKey(id, msgId, kind);
+        mediaCache.set(key, dataUrl);
+        if (this.mode === "native-fs" && this.fs) {
+          const rel = `media/${safeFilePart(id)}/${safeFilePart(msgId)}_${kind}.b64`;
+          await this.fs.writeFile({
+            path: `${PRIVATE_DB_DIR}/${rel}`,
+            data: dataUrl,
+            directory: "DATA",
+            encoding: "utf8",
+            recursive: true
+          });
+          return rel;
+        }
+        if (this.mode === "idb") {
+          await idbPut("media", key, dataUrl);
+        }
+        return key;
+      },
+      async readMedia(accountId, msgId, kind, ref = null) {
+        const id = normalizeId(accountId);
+        const key = mediaKey(id, msgId, kind);
+        if (mediaCache.has(key)) return mediaCache.get(key);
+        if (pendingMediaLoads.has(key)) return pendingMediaLoads.get(key);
+
+        const loader = (async () => {
+          try {
+            if (this.mode === "native-fs" && this.fs) {
+              const rel = ref || `media/${safeFilePart(id)}/${safeFilePart(msgId)}_${kind}.b64`;
+              const res = await this.fs.readFile({
+                path: `${PRIVATE_DB_DIR}/${rel}`,
+                directory: "DATA",
+                encoding: "utf8"
+              });
+              if (typeof res.data === "string" && res.data) {
+                mediaCache.set(key, res.data);
+                return res.data;
+              }
+            } else if (this.mode === "idb") {
+              const val = await idbGet("media", ref || key);
+              if (typeof val === "string" && val) {
+                mediaCache.set(key, val);
+                return val;
+              }
+            }
+          } catch (_) {}
+          return null;
+        })();
+
+        pendingMediaLoads.set(key, loader);
+        try { return await loader; }
+        finally { pendingMediaLoads.delete(key); }
+      },
+      async deleteMedia(accountId, msgId, kind, ref = null) {
+        const id = normalizeId(accountId);
+        const key = mediaKey(id, msgId, kind);
+        mediaCache.delete(key);
+        try {
+          if (this.mode === "native-fs" && this.fs) {
+            const rel = ref || `media/${safeFilePart(id)}/${safeFilePart(msgId)}_${kind}.b64`;
+            await this.fs.deleteFile({ path: `${PRIVATE_DB_DIR}/${rel}`, directory: "DATA" });
+          } else if (this.mode === "idb") {
+            await idbDelete("media", ref || key);
           }
         } catch (_) {}
       }
+    };
+
+    function buildSlimAccountForStorage(acc) {
+      const normalized = normalizeAccountState(acc, acc?.me?.id);
+      const slimMessages = {};
+      for (const [chatKey, list] of Object.entries(normalized.messages || {})) {
+        slimMessages[chatKey] = (list || []).map(m => {
+          const copy = { ...m };
+          if (typeof copy.image === "string" && copy.image.startsWith("data:")) {
+            mediaCache.set(mediaKey(normalized.me.id, copy.id, "image"), copy.image);
+            copy.hasImage = true;
+            copy.imageRef = copy.imageRef || `media/${safeFilePart(normalized.me.id)}/${safeFilePart(copy.id)}_image.b64`;
+            delete copy.image;
+          } else if (copy.imageRef || copy.hasImage) {
+            copy.hasImage = true;
+            delete copy.image;
+          }
+          if (typeof copy.audio === "string" && copy.audio.startsWith("data:")) {
+            mediaCache.set(mediaKey(normalized.me.id, copy.id, "audio"), copy.audio);
+            copy.hasAudio = true;
+            copy.audioRef = copy.audioRef || `media/${safeFilePart(normalized.me.id)}/${safeFilePart(copy.id)}_audio.b64`;
+            delete copy.audio;
+          } else if (copy.audioRef || copy.hasAudio) {
+            copy.hasAudio = true;
+            delete copy.audio;
+          }
+          return copy;
+        });
+      }
+      return { ...normalized, messages: slimMessages };
+    }
+
+    async function persistMessageMedia(accountId, msg) {
+      if (!msg) return;
+      if (typeof msg.image === "string" && msg.image.startsWith("data:")) {
+        msg.hasImage = true;
+        msg.imageRef = await chatlyStorage.writeMedia(accountId, msg.id, "image", msg.image);
+      }
+      if (typeof msg.audio === "string" && msg.audio.startsWith("data:")) {
+        msg.hasAudio = true;
+        msg.audioRef = await chatlyStorage.writeMedia(accountId, msg.id, "audio", msg.audio);
+      }
+    }
+
+    async function hydrateChatMedia(accountId, msgs) {
+      const tasks = [];
+      for (const m of (msgs || [])) {
+        if (m.deletedForAll) continue;
+        if (m.hasImage && !m.image) {
+          tasks.push(
+            chatlyStorage.readMedia(accountId, m.id, "image", m.imageRef).then(dataUrl => {
+              if (dataUrl) m.image = dataUrl;
+            })
+          );
+        }
+        if (m.hasAudio && !m.audio) {
+          tasks.push(
+            chatlyStorage.readMedia(accountId, m.id, "audio", m.audioRef).then(dataUrl => {
+              if (dataUrl) m.audio = dataUrl;
+            })
+          );
+        }
+      }
+      if (tasks.length) await Promise.all(tasks);
+    }
+
+    async function loadAccountsStoreFromPrivateDb() {
+      await chatlyStorage.init();
+
+      let accounts = await chatlyStorage.loadAllAccounts();
+      let recycleBin = await chatlyStorage.readJson("recycle_bin.json", {});
+
+      // One-time migration from legacy localStorage keys into hidden app-private storage
+      let migratedFromLegacy = false;
+      try {
+        const legacyAccountsRaw = localStorage.getItem(LEGACY_ACCOUNTS_KEY);
+        const legacyBinRaw = localStorage.getItem(LEGACY_RECYCLE_BIN_KEY);
+        const legacyStateRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+
+        if (legacyAccountsRaw) {
+          const parsed = JSON.parse(legacyAccountsRaw) || {};
+          for (const [id, rawAcc] of Object.entries(parsed)) {
+            const normId = normalizeId(id);
+            if (!accounts[normId]) {
+              const normAcc = normalizeAccountState(rawAcc, normId);
+              for (const list of Object.values(normAcc.messages || {})) {
+                for (const m of (list || [])) {
+                  await persistMessageMedia(normId, m);
+                }
+              }
+              accounts[normId] = buildSlimAccountForStorage(normAcc);
+              await chatlyStorage.saveAccount(normId, accounts[normId]);
+              migratedFromLegacy = true;
+            }
+          }
+        } else if (legacyStateRaw) {
+          const legacy = JSON.parse(legacyStateRaw);
+          if (legacy?.me?.id) {
+            const normId = normalizeId(legacy.me.id);
+            if (!accounts[normId]) {
+              const normAcc = normalizeAccountState(legacy, normId);
+              accounts[normId] = buildSlimAccountForStorage(normAcc);
+              await chatlyStorage.saveAccount(normId, accounts[normId]);
+              migratedFromLegacy = true;
+            }
+          }
+        }
+
+        if (legacyBinRaw) {
+          const parsedBin = JSON.parse(legacyBinRaw) || {};
+          recycleBin = { ...parsedBin, ...(recycleBin || {}) };
+          migratedFromLegacy = true;
+        }
+      } catch (_) {}
+
+      const pruned = pruneRecycleBin(recycleBin);
+      recycleBin = pruned.bin;
+      if (pruned.changed || migratedFromLegacy) {
+        await chatlyStorage.writeJson("recycle_bin.json", recycleBin);
+      }
+
+      if (migratedFromLegacy) {
+        try {
+          localStorage.removeItem(LEGACY_ACCOUNTS_KEY);
+          localStorage.removeItem(LEGACY_RECYCLE_BIN_KEY);
+          localStorage.removeItem(LEGACY_STORAGE_KEY);
+        } catch (_) {}
+      }
+
       const activeId = localStorage.getItem(ACTIVE_ACCOUNT_KEY);
       if (activeId && accounts[activeId]) return { accounts, recycleBin, activeId };
       if (activeId === "__LOGGED_OUT__") return { accounts, recycleBin, activeId: null };
       return { accounts, recycleBin, activeId: Object.keys(accounts)[0] || null };
     }
 
-    let store = loadAccountsStore();
-    let state = store.activeId ? normalizeAccountState(store.accounts[store.activeId], store.activeId) : null;
+    let store = { accounts: {}, recycleBin: {}, activeId: null };
+    let state = null;
     let activeChat = null;
     let replyDraft = null;
     let pollTimer = null;
@@ -1200,6 +1561,7 @@
     let lastGroupPickerSignature = "";
     let toastTimeout = null;
     let toastAction = null;
+    let lastStorageWarnAt = 0;
 
     function syncVisualViewport() {
       const vv = window.visualViewport;
@@ -1235,22 +1597,34 @@
       return until > Date.now();
     }
 
-    function persistAccountsStore() {
+    async function persistAccountsStore(changedAccountId = null) {
       try {
-        localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(store.accounts));
-        localStorage.setItem(RECYCLE_BIN_KEY, JSON.stringify(store.recycleBin));
         if (store.activeId) localStorage.setItem(ACTIVE_ACCOUNT_KEY, store.activeId);
         else localStorage.setItem(ACTIVE_ACCOUNT_KEY, "__LOGGED_OUT__");
+      } catch (_) {}
+
+      try {
+        if (changedAccountId && store.accounts[changedAccountId]) {
+          const slim = buildSlimAccountForStorage(store.accounts[changedAccountId]);
+          store.accounts[changedAccountId] = slim;
+          await chatlyStorage.saveAccount(changedAccountId, slim);
+        }
+        await chatlyStorage.writeJson("recycle_bin.json", store.recycleBin);
       } catch (_) {
-        alert("Storage full! Try clearing older chats or photos/voice notes.");
+        const now = Date.now();
+        if (now - lastStorageWarnAt > 30000) {
+          lastStorageWarnAt = now;
+          alert("Could not write to private app storage.");
+        }
       }
     }
 
     function saveState() {
       if (!state) return;
-      store.accounts[state.me.id] = state;
-      store.activeId = state.me.id;
-      persistAccountsStore();
+      const id = normalizeId(state.me.id);
+      store.accounts[id] = state;
+      store.activeId = id;
+      void persistAccountsStore(id);
     }
 
     function setFriendStatusNote(msg, isErr = false) {
@@ -1558,8 +1932,6 @@
 
     function buildVoicePlayerElement(msg) {
       const msgId = String(msg.id);
-      const entry = getOrCreateAudioEntry(msgId, msg.audio);
-
       const wrap = document.createElement("div");
       wrap.className = "voice-player";
       wrap.dataset.voiceMsgId = msgId;
@@ -1570,14 +1942,6 @@
       const playBtn = document.createElement("button");
       playBtn.type = "button";
       playBtn.className = "voice-play-btn";
-      playBtn.addEventListener("click", e => {
-        e.stopPropagation();
-        if (entry.audio.paused || entry.audio.ended) {
-          entry.audio.play().catch(() => {});
-        } else {
-          entry.audio.pause();
-        }
-      });
 
       const barsEl = document.createElement("div");
       barsEl.className = "voice-bars";
@@ -1588,7 +1952,38 @@
         barsEl.appendChild(bar);
       });
 
-      const seekToClientX = clientX => {
+      const timeEl = document.createElement("div");
+      timeEl.className = "voice-time";
+      timeEl.textContent = "00:00/00:00";
+
+      top.appendChild(playBtn);
+      top.appendChild(barsEl);
+      wrap.appendChild(top);
+      wrap.appendChild(timeEl);
+
+      const ensureSrc = async () => {
+        if (msg.audio) return msg.audio;
+        const loaded = await chatlyStorage.readMedia(state.me.id, msg.id, "audio", msg.audioRef);
+        if (loaded) msg.audio = loaded;
+        return loaded;
+      };
+
+      playBtn.addEventListener("click", async e => {
+        e.stopPropagation();
+        const src = await ensureSrc();
+        if (!src) return;
+        const entry = getOrCreateAudioEntry(msgId, src);
+        if (entry.audio.paused || entry.audio.ended) {
+          entry.audio.play().catch(() => {});
+        } else {
+          entry.audio.pause();
+        }
+      });
+
+      const seekToClientX = async clientX => {
+        const src = await ensureSrc();
+        if (!src) return;
+        const entry = getOrCreateAudioEntry(msgId, src);
         const rect = barsEl.getBoundingClientRect();
         if (!rect.width) return;
         const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
@@ -1604,32 +1999,33 @@
         e.stopPropagation();
         scrubbing = true;
         barsEl.setPointerCapture?.(e.pointerId);
-        seekToClientX(e.clientX);
+        void seekToClientX(e.clientX);
       });
       barsEl.addEventListener("pointermove", e => {
         if (!scrubbing) return;
         e.stopPropagation();
-        seekToClientX(e.clientX);
+        void seekToClientX(e.clientX);
       });
       const finishScrub = e => {
         if (!scrubbing) return;
         e.stopPropagation();
         scrubbing = false;
-        seekToClientX(e.clientX);
+        void seekToClientX(e.clientX);
       };
       barsEl.addEventListener("pointerup", finishScrub);
       barsEl.addEventListener("pointercancel", () => { scrubbing = false; });
 
-      const timeEl = document.createElement("div");
-      timeEl.className = "voice-time";
-      timeEl.textContent = "00:00/00:00";
-
-      top.appendChild(playBtn);
-      top.appendChild(barsEl);
-      wrap.appendChild(top);
-      wrap.appendChild(timeEl);
-
-      queueMicrotask(() => syncVoicePlayerUi(msgId));
+      if (msg.audio) {
+        getOrCreateAudioEntry(msgId, msg.audio);
+        queueMicrotask(() => syncVoicePlayerUi(msgId));
+      } else {
+        void ensureSrc().then(src => {
+          if (src) {
+            getOrCreateAudioEntry(msgId, src);
+            syncVoicePlayerUi(msgId);
+          }
+        });
+      }
       return wrap;
     }
 
@@ -1862,7 +2258,7 @@
 
     function setReplyTarget(msg) {
       const senderName = msg.fromMe ? getDisplayName(state.me.id) : getDisplayName(msg.from);
-      const previewText = msg.deletedForAll ? "Message deleted" : (msg.text || (msg.image ? "📷 Photo" : (msg.audio ? "🎤 Voice message" : "")));
+      const previewText = msg.deletedForAll ? "Message deleted" : (msg.text || ((msg.image || msg.hasImage) ? "📷 Photo" : ((msg.audio || msg.hasAudio) ? "🎤 Voice message" : "")));
       replyDraft = { id: msg.id, senderName, text: previewText };
       document.getElementById("replyTargetAuthor").textContent = `Replying to ${senderName}`;
       document.getElementById("replyTargetText").textContent = replyDraft.text;
@@ -1902,7 +2298,7 @@
       const orig = msgs.find(m => String(m.id) === String(replyTo.id));
       if (orig) {
         if (orig.deletedForAll) return { senderName: replyTo.senderName, text: "Message deleted" };
-        return { senderName: replyTo.senderName, text: orig.text || (orig.image ? "📷 Photo" : (orig.audio ? "🎤 Voice message" : "")) };
+        return { senderName: replyTo.senderName, text: orig.text || ((orig.image || orig.hasImage) ? "📷 Photo" : ((orig.audio || orig.hasAudio) ? "🎤 Voice message" : "")) };
       }
       return { senderName: replyTo.senderName, text: replyTo.text || "Message deleted" };
     }
@@ -2062,10 +2458,12 @@
             delete state.hiddenChats[chatKey];
             const msgs = getMessages("friend", fromId);
             const msgId = pkt.msg_id || pkt.id;
-            const added = appendMessageUnique(msgs, {
+            const newMsg = {
               id: msgId, from: fromId, fromMe: false, text: pkt.text || "", image: pkt.image || null, audio: pkt.audio || null,
               replyTo: pkt.reply_to || null, edited: false, deletedForAll: false, deletedForMe: false, ts: normalizeTs(pkt.ts)
-            });
+            };
+            await persistMessageMedia(state.me.id, newMsg);
+            const added = appendMessageUnique(msgs, newMsg);
             if (added) {
               gotNew = true;
               const isOpen = activeChat?.kind === "friend" && normalizeId(activeChat.id) === fromId;
@@ -2088,7 +2486,13 @@
             const chatId = pkt.group_id || fromId;
             const kind = pkt.group_id ? "group" : "friend";
             const target = getMessages(kind, chatId).find(m => String(m.id) === String(pkt.msg_id));
-            if (target) { target.deletedForAll = true; target.text = "This message was deleted"; target.image = null; target.audio = null; gotNew = true; }
+            if (target) {
+              await chatlyStorage.deleteMedia(state.me.id, target.id, "image", target.imageRef);
+              await chatlyStorage.deleteMedia(state.me.id, target.id, "audio", target.audioRef);
+              target.deletedForAll = true; target.text = "This message was deleted";
+              target.image = null; target.audio = null; target.hasImage = false; target.hasAudio = false;
+              gotNew = true;
+            }
           } else if (pkt.type === "group_create") {
             const g = pkt.group;
             if (g && g.id && !(g.banned || []).map(normalizeId).includes(state.me.id)) {
@@ -2126,11 +2530,13 @@
               delete state.hiddenChats[chatKey];
               const msgs = getMessages("group", pkt.group_id);
               const msgId = pkt.msg_id || pkt.id;
-              const added = appendMessageUnique(msgs, {
+              const newMsg = {
                 id: msgId, from: fromId, fromName: pkt.from_name || getDisplayName(fromId), fromMe: fromId === state.me.id,
                 text: pkt.text || "", image: pkt.image || null, audio: pkt.audio || null, replyTo: pkt.reply_to || null,
                 edited: false, deletedForAll: false, deletedForMe: false, ts: normalizeTs(pkt.ts)
-              });
+              };
+              await persistMessageMedia(state.me.id, newMsg);
+              const added = appendMessageUnique(msgs, newMsg);
               if (added) {
                 gotNew = true;
                 const isOpen = activeChat?.kind === "group" && activeChat.id === pkt.group_id;
@@ -2162,8 +2568,8 @@
       if (!msg) return "";
       if (msg.deletedForAll) return "This message was deleted";
       if (msg.text) return msg.text;
-      if (msg.image) return "📷 Photo";
-      if (msg.audio) return "🎤 Voice message";
+      if (msg.image || msg.hasImage) return "📷 Photo";
+      if (msg.audio || msg.hasAudio) return "🎤 Voice message";
       return "";
     }
 
@@ -2422,10 +2828,18 @@
       const canEditOrDeleteAll = Boolean(msg.fromMe && within10Min && !msg.deletedForAll);
       const buttons = [
         { label: "Reply", variant: "secondary", onClick: () => setReplyTarget(msg) },
-        { label: "Delete for me", variant: "secondary", onClick: () => { msg.deletedForMe = true; saveState(); renderChat(); } }
+        {
+          label: "Delete for me", variant: "secondary",
+          onClick: async () => {
+            msg.deletedForMe = true;
+            await chatlyStorage.deleteMedia(state.me.id, msg.id, "image", msg.imageRef);
+            await chatlyStorage.deleteMedia(state.me.id, msg.id, "audio", msg.audioRef);
+            saveState(); renderChat();
+          }
+        }
       ];
       if (msg.fromMe) {
-        if ((!msg.image && !msg.audio) || msg.text) {
+        if ((!msg.image && !msg.hasImage && !msg.audio && !msg.hasAudio) || msg.text) {
           buttons.push({
             label: within10Min ? "Edit" : "Edit (10m limit passed)", variant: "secondary", disabled: !canEditOrDeleteAll,
             onClick: async () => {
@@ -2440,7 +2854,10 @@
         buttons.push({
           label: within10Min ? "Delete for everyone" : "Delete for everyone (10m limit passed)", variant: "danger", disabled: !canEditOrDeleteAll,
           onClick: async () => {
-            msg.deletedForAll = true; msg.text = "This message was deleted"; msg.image = null; msg.audio = null;
+            await chatlyStorage.deleteMedia(state.me.id, msg.id, "image", msg.imageRef);
+            await chatlyStorage.deleteMedia(state.me.id, msg.id, "audio", msg.audioRef);
+            msg.deletedForAll = true; msg.text = "This message was deleted";
+            msg.image = null; msg.audio = null; msg.hasImage = false; msg.hasAudio = false;
             saveState(); renderChat();
             await postSignal({ type: "msg_del_all", from: state.me.id, to: activeChat.kind === "friend" ? activeChat.id : undefined, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id });
           }
@@ -2555,13 +2972,30 @@
           delEl.textContent = "This message was deleted";
           bubble.appendChild(delEl);
         } else {
-          if (m.image) {
+          if (m.image || m.hasImage) {
             const imgEl = document.createElement("img");
-            imgEl.className = "chat-image"; imgEl.src = m.image; imgEl.alt = "Sent photo";
-            imgEl.addEventListener("click", e => { e.stopPropagation(); openImageViewer(m.image); });
+            imgEl.className = "chat-image";
+            imgEl.alt = "Sent photo";
+            const loadImgSrc = async () => {
+              if (m.image) return m.image;
+              const loaded = await chatlyStorage.readMedia(state.me.id, m.id, "image", m.imageRef);
+              if (loaded) m.image = loaded;
+              return loaded;
+            };
+            if (m.image) imgEl.src = m.image;
+            else {
+              void loadImgSrc().then(src => {
+                if (src && imgEl.isConnected) imgEl.src = src;
+              });
+            }
+            imgEl.addEventListener("click", async e => {
+              e.stopPropagation();
+              const src = await loadImgSrc();
+              if (src) openImageViewer(src);
+            });
             bubble.appendChild(imgEl);
           }
-          if (m.audio) {
+          if (m.audio || m.hasAudio) {
             bubble.appendChild(buildVoicePlayerElement(m));
           }
           if (m.text) {
@@ -2595,6 +3029,7 @@
       else { box.scrollTop = Math.max(0, prevScrollTop + Math.max(0, box.scrollHeight - prevScrollHeight)); }
       updateScrollDownButton();
       updateComposerIcon();
+      void hydrateChatMedia(state.me.id, msgs);
     }
 
     function renderProfile() {
@@ -2607,7 +3042,8 @@
       const displayName = (state.me.name || "").trim();
       document.getElementById("nameInput").value = displayName;
       document.getElementById("myIdText").textContent = state.me.id;
-      document.getElementById("headerSub").textContent = `${displayName || state.me.id} · ${state.me.id}`;
+      const modeLabel = chatlyStorage.mode === "native-fs" ? "Private FS" : "Private DB";
+      document.getElementById("headerSub").textContent = `${displayName || state.me.id} · ${state.me.id} · ${modeLabel}`;
     }
 
     function renderAll() {
@@ -2635,7 +3071,7 @@
 
     function openAccountModal(allowClose = true) {
       const pruned = pruneRecycleBin(store.recycleBin);
-      if (pruned.changed) { store.recycleBin = pruned.bin; persistAccountsStore(); }
+      if (pruned.changed) { store.recycleBin = pruned.bin; void persistAccountsStore(); }
 
       setAccountModalError("");
       const listEl = document.getElementById("savedAccountsList");
@@ -2680,10 +3116,11 @@
       if (!confirm(`Move ${acc.me?.name || id} (${id}) to the Recycle Bin? It will be permanently deleted after 30 days.`)) return;
 
       store.recycleBin[id] = {
-        account: normalizeAccountState(acc, id),
+        account: buildSlimAccountForStorage(acc),
         deletedAt: Date.now()
       };
       delete store.accounts[id];
+      void chatlyStorage.deleteAccount(id);
 
       if (state && state.me.id === id) {
         activeChat = null; clearReplyTarget(); cleanupRecorder();
@@ -2696,14 +3133,14 @@
           state = null;
         }
       }
-      persistAccountsStore();
+      void persistAccountsStore();
       renderAll();
       openAccountModal(Boolean(state));
     }
 
     function openRecycleBinModal() {
       const pruned = pruneRecycleBin(store.recycleBin);
-      if (pruned.changed) { store.recycleBin = pruned.bin; persistAccountsStore(); }
+      if (pruned.changed) { store.recycleBin = pruned.bin; void persistAccountsStore(); }
 
       const listEl = document.getElementById("recycleBinList");
       const entries = Object.entries(store.recycleBin || {});
@@ -2738,7 +3175,7 @@
       store.activeId = id;
       state = store.accounts[id];
       activeChat = null; clearReplyTarget(); cleanupRecorder();
-      persistAccountsStore();
+      void persistAccountsStore(id);
       document.getElementById("recycleBinModal").classList.remove("active");
       document.getElementById("accountModal").classList.remove("active");
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
@@ -2748,7 +3185,7 @@
       if (!store.accounts[accId]) return;
       activeChat = null; clearReplyTarget(); cleanupRecorder();
       store.activeId = accId; state = normalizeAccountState(store.accounts[accId], accId);
-      persistAccountsStore();
+      void persistAccountsStore(accId);
       document.getElementById("accountModal").classList.remove("active");
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
     }
@@ -2765,7 +3202,7 @@
       const newAcc = createEmptyAccountState(id, cleaned, true);
       store.accounts[id] = newAcc; store.activeId = id; state = newAcc;
       activeChat = null; clearReplyTarget(); cleanupRecorder();
-      persistAccountsStore();
+      void persistAccountsStore(id);
       document.getElementById("accountModal").classList.remove("active");
       document.getElementById("newAccountNameInput").value = "";
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
@@ -2775,7 +3212,7 @@
       if (state) saveState();
       if (pollTimer) clearTimeout(pollTimer);
       activeChat = null; clearReplyTarget(); cleanupRecorder();
-      state = null; store.activeId = null; persistAccountsStore();
+      state = null; store.activeId = null; void persistAccountsStore();
       renderAll(); openAccountModal(false);
     }
 
@@ -2854,10 +3291,12 @@
       const msgs = getMessages(activeChat.kind, activeChat.id);
       const currentReply = replyDraft;
 
-      appendMessageUnique(msgs, {
+      const msgObj = {
         id: msgId, from: state.me.id, fromName: getDisplayName(state.me.id), fromMe: true,
         text, image, audio, replyTo: currentReply, edited: false, deletedForAll: false, deletedForMe: false, ts
-      });
+      };
+      await persistMessageMedia(state.me.id, msgObj);
+      appendMessageUnique(msgs, msgObj);
       clearReplyTarget(); unreadBelowCount = 0; isUserScrolledUp = false;
       markActive(); renderChat();
 
@@ -3004,9 +3443,15 @@
     });
 
     document.getElementById("backToChatsBtn").addEventListener("click", () => { activeChat = null; cleanupRecorder(); renderChat(); renderChatsList(); });
-    document.getElementById("clearChatBtn").addEventListener("click", () => {
+    document.getElementById("clearChatBtn").addEventListener("click", async () => {
       if (!activeChat) return;
-      state.messages[getChatKey(activeChat.kind, activeChat.id)] = [];
+      const key = getChatKey(activeChat.kind, activeChat.id);
+      const msgs = state.messages[key] || [];
+      for (const m of msgs) {
+        await chatlyStorage.deleteMedia(state.me.id, m.id, "image", m.imageRef);
+        await chatlyStorage.deleteMedia(state.me.id, m.id, "audio", m.audioRef);
+      }
+      state.messages[key] = [];
       saveState(); renderChat(); renderChatsList();
     });
 
@@ -3145,12 +3590,23 @@
     setInterval(renderFriends, 5000);
     setInterval(() => {
       const pruned = pruneRecycleBin(store.recycleBin);
-      if (pruned.changed) { store.recycleBin = pruned.bin; persistAccountsStore(); }
+      if (pruned.changed) { store.recycleBin = pruned.bin; void persistAccountsStore(); }
     }, 60000);
 
-    renderAll();
-    if (!state) openAccountModal(false);
-    else { saveState(); registerPeerOnRelay(); maybeOpenFirstTimeModal(); schedulePoll(); pollRelay(); }
+    (async function bootChatly() {
+      store = await loadAccountsStoreFromPrivateDb();
+      state = store.activeId ? normalizeAccountState(store.accounts[store.activeId], store.activeId) : null;
+      renderAll();
+      if (!state) {
+        openAccountModal(false);
+      } else {
+        saveState();
+        await registerPeerOnRelay();
+        maybeOpenFirstTimeModal();
+        schedulePoll();
+        await pollRelay();
+      }
+    })();
   </script>
 </body>
 </html>
