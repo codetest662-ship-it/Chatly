@@ -1072,6 +1072,7 @@
     const LONG_PRESS_MS = 600;
     const MAX_IMAGE_CHARS_CLIENT = 3_600_000;
     const MAX_AUDIO_CHARS_CLIENT = 4_500_000;
+    const HISTORY_SYNC_CHUNK_SIZE = 25;
     const IMAGE_DIMENSIONS = [2560, 2048, 1600, 1280];
     const IMAGE_QUALITIES = [0.95, 0.90, 0.85, 0.80];
 
@@ -1155,9 +1156,6 @@
       return { bin: next, changed };
     }
 
-    // Hidden app-private database adapter:
-    // - Native Android Capacitor: Filesystem Directory.Data (/data/data/<pkg>/files/chatly_db)
-    // - Browser / WebView fallback: IndexedDB (chatly_private_db)
     const mediaCache = new Map();
     const pendingMediaLoads = new Map();
 
@@ -1486,7 +1484,6 @@
       let accounts = await chatlyStorage.loadAllAccounts();
       let recycleBin = await chatlyStorage.readJson("recycle_bin.json", {});
 
-      // One-time migration from legacy localStorage keys into hidden app-private storage
       let migratedFromLegacy = false;
       try {
         const legacyAccountsRaw = localStorage.getItem(LEGACY_ACCOUNTS_KEY);
@@ -1714,6 +1711,51 @@
       return postJson("/signal", payload);
     }
 
+    async function sendGroupHistorySync(group, targetIds, prevOwnerId = null) {
+      if (!state || !group?.id) return;
+      const chatKey = getChatKey("group", group.id);
+      const msgs = (state.messages[chatKey] || []).filter(m => !m.deletedForMe);
+      const snapshot = msgs.map(m => ({
+        id: m.id,
+        from: normalizeId(m.from),
+        fromName: m.fromName || getDisplayName(m.from),
+        text: m.deletedForAll ? "This message was deleted" : (m.text || ""),
+        hasImage: Boolean(m.hasImage || m.image),
+        hasAudio: Boolean(m.hasAudio || m.audio),
+        replyTo: m.replyTo || null,
+        edited: Boolean(m.edited),
+        deletedForAll: Boolean(m.deletedForAll),
+        ts: normalizeTs(m.ts)
+      }));
+
+      const chunks = [];
+      for (let i = 0; i < snapshot.length; i += HISTORY_SYNC_CHUNK_SIZE) {
+        chunks.push(snapshot.slice(i, i + HISTORY_SYNC_CHUNK_SIZE));
+      }
+      if (!chunks.length) chunks.push([]);
+
+      const targets = Array.from(new Set((targetIds || []).map(normalizeId))).filter(id => id && id !== state.me.id);
+      for (const targetId of targets) {
+        for (let idx = 0; idx < chunks.length; idx++) {
+          await postSignal({
+            type: "group_history_sync",
+            from: state.me.id,
+            from_name: getDisplayName(state.me.id),
+            to: targetId,
+            group_id: group.id,
+            name: group.name,
+            members: group.members,
+            banned: group.banned || [],
+            ownerId: group.ownerId,
+            prevOwnerId: prevOwnerId || group.ownerId,
+            history_chunk: chunks[idx],
+            chunk_index: idx,
+            chunk_total: chunks.length
+          });
+        }
+      }
+    }
+
     async function registerPeerOnRelay() {
       if (!state?.me?.id) return { ok: false };
       const res = await postJson("/register_peer", { user_id: state.me.id });
@@ -1820,7 +1862,6 @@
       throw new Error("Image too large to encode");
     }
 
-    // Persistent voice audio controller (survives polling & re-renders)
     const WAVEFORM_HEIGHTS = [
       30, 52, 74, 46, 92, 68, 38, 84, 100, 62, 44, 78, 95, 56, 36, 72,
       88, 50, 66, 90, 48, 76, 58, 40, 82, 64, 46, 70, 52, 34
@@ -1971,7 +2012,10 @@
       playBtn.addEventListener("click", async e => {
         e.stopPropagation();
         const src = await ensureSrc();
-        if (!src) return;
+        if (!src) {
+          if (msg.hasAudio) showToast("Voice Note", "Audio was sent before you joined or isn't stored locally.");
+          return;
+        }
         const entry = getOrCreateAudioEntry(msgId, src);
         if (entry.audio.paused || entry.audio.ended) {
           entry.audio.play().catch(() => {});
@@ -2029,7 +2073,6 @@
       return wrap;
     }
 
-    // Voice recorder with Capacitor/WebView diagnostics
     let mediaRecorder = null, recChunks = [], recStream = null, recTimer = null, recSeconds = 0, recAction = "cancel";
 
     function pickAudioMimeType() {
@@ -2109,7 +2152,6 @@
       mediaRecorder.stop();
     }
 
-    // Image viewer with pinch-to-zoom, double-tap zoom, and pan
     const imageViewer = document.getElementById("imageViewer");
     const imageViewerImg = document.getElementById("imageViewerImg");
     const closeImageViewerBtn = document.getElementById("closeImageViewerBtn");
@@ -2190,7 +2232,6 @@
       }
     });
 
-    // Action sheet & gestures
     function openActionSheet(title, buttons) {
       document.getElementById("actionSheetTitle").textContent = title;
       const box = document.getElementById("actionSheetButtons");
@@ -2496,20 +2537,90 @@
           } else if (pkt.type === "group_create") {
             const g = pkt.group;
             if (g && g.id && !(g.banned || []).map(normalizeId).includes(state.me.id)) {
-              state.groups[g.id] = { id: g.id, name: g.name, ownerId: normalizeId(g.ownerId), members: (g.members || []).map(normalizeId), banned: (g.banned || []).map(normalizeId) };
+              state.groups[g.id] = {
+                id: g.id,
+                name: g.name,
+                ownerId: normalizeId(g.ownerId),
+                members: (g.members || []).map(normalizeId),
+                banned: (g.banned || []).map(normalizeId)
+              };
+              delete state.hiddenChats[getChatKey("group", g.id)];
               gotNew = true;
             }
           } else if (pkt.type === "group_update") {
-            const g = state.groups[pkt.group_id];
-            if (g) {
+            const gid = pkt.group_id;
+            const nextMembers = Array.isArray(pkt.members) ? pkt.members.map(normalizeId) : null;
+            const nextBanned = Array.isArray(pkt.banned) ? pkt.banned.map(normalizeId) : null;
+            let g = state.groups[gid];
+            if (!g && gid && pkt.name && nextMembers && !(nextBanned || []).includes(state.me.id) && nextMembers.includes(state.me.id)) {
+              g = { id: gid, name: pkt.name, ownerId: normalizeId(pkt.ownerId || fromId), members: nextMembers, banned: nextBanned || [] };
+              state.groups[gid] = g;
+              delete state.hiddenChats[getChatKey("group", gid)];
+              gotNew = true;
+            } else if (g) {
               if (pkt.name) g.name = pkt.name;
-              if (Array.isArray(pkt.members)) g.members = pkt.members.map(normalizeId);
-              if (Array.isArray(pkt.banned)) g.banned = pkt.banned.map(normalizeId);
+              if (nextMembers) g.members = nextMembers;
+              if (nextBanned) g.banned = nextBanned;
               if (pkt.ownerId) g.ownerId = normalizeId(pkt.ownerId);
               if ((g.banned || []).includes(state.me.id) || !(g.members || []).includes(state.me.id)) {
-                delete state.groups[pkt.group_id];
-                if (activeChat?.kind === "group" && activeChat.id === pkt.group_id) activeChat = null;
+                delete state.groups[gid];
+                if (activeChat?.kind === "group" && activeChat.id === gid) activeChat = null;
+              } else {
+                delete state.hiddenChats[getChatKey("group", gid)];
               }
+              gotNew = true;
+            }
+          } else if (pkt.type === "group_history_sync") {
+            const gid = pkt.group_id;
+            const g = state.groups[gid];
+            const ownerId = normalizeId(g?.ownerId || pkt.ownerId || "");
+            const prevOwnerId = normalizeId(pkt.prevOwnerId || "");
+            const isAuthorized = fromId === ownerId || (prevOwnerId && fromId === prevOwnerId);
+            if (gid && isAuthorized) {
+              if (!g && pkt.name && Array.isArray(pkt.members)) {
+                state.groups[gid] = {
+                  id: gid,
+                  name: pkt.name,
+                  ownerId: ownerId || fromId,
+                  members: pkt.members.map(normalizeId),
+                  banned: (pkt.banned || []).map(normalizeId)
+                };
+              }
+              delete state.hiddenChats[getChatKey("group", gid)];
+              const msgs = getMessages("group", gid);
+              for (const item of (pkt.history_chunk || [])) {
+                if (!item || !item.id) continue;
+                const existing = msgs.find(m => String(m.id) === String(item.id));
+                if (existing) {
+                  if (item.deletedForAll) {
+                    existing.deletedForAll = true;
+                    existing.text = "This message was deleted";
+                    existing.image = null; existing.audio = null;
+                  } else if (item.edited && item.text) {
+                    existing.text = item.text;
+                    existing.edited = true;
+                  }
+                } else {
+                  const sender = normalizeId(item.from);
+                  msgs.push({
+                    id: item.id,
+                    from: sender,
+                    fromName: item.fromName || getDisplayName(sender),
+                    fromMe: sender === state.me.id,
+                    text: item.deletedForAll ? "This message was deleted" : (item.text || ""),
+                    image: null,
+                    audio: null,
+                    hasImage: Boolean(item.hasImage && !item.deletedForAll),
+                    hasAudio: Boolean(item.hasAudio && !item.deletedForAll),
+                    replyTo: item.replyTo || null,
+                    edited: Boolean(item.edited),
+                    deletedForAll: Boolean(item.deletedForAll),
+                    deletedForMe: false,
+                    ts: normalizeTs(item.ts)
+                  });
+                }
+              }
+              msgs.sort((a, b) => normalizeTs(a.ts) - normalizeTs(b.ts));
               gotNew = true;
             }
           } else if (pkt.type === "group_delete") {
@@ -3413,14 +3524,25 @@
       if (!g || g.ownerId !== state.me.id) return;
       const selected = Array.from(document.querySelectorAll(".add-member-chk:checked")).map(c => normalizeId(c.value));
       if (!selected.length) { document.getElementById("addMembersModal").classList.remove("active"); return; }
-      g.members = Array.from(new Set([...(g.members || []), ...selected]));
+      const existingMembers = (g.members || []).map(normalizeId);
+      const newlyAdded = selected.filter(id => !existingMembers.includes(id));
+      g.members = Array.from(new Set([...existingMembers, ...selected]));
       saveState();
       document.getElementById("addMembersModal").classList.remove("active");
       renderAll();
-      for (const memberId of g.members) {
+
+      for (const memberId of existingMembers) {
         if (memberId !== state.me.id) {
           await postSignal({ type: "group_update", from: state.me.id, to: memberId, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId });
         }
+      }
+      for (const memberId of newlyAdded) {
+        if (memberId !== state.me.id) {
+          await postSignal({ type: "group_create", from: state.me.id, to: memberId, group: g });
+        }
+      }
+      if (newlyAdded.length) {
+        await sendGroupHistorySync(g, newlyAdded, state.me.id);
       }
     });
 
@@ -3519,8 +3641,10 @@
               {
                 label: "Pass Ownership", variant: "ok",
                 onClick: async () => {
+                  const prevOwnerId = state.me.id;
                   g.ownerId = memberId; saveState(); openMembersModal(); renderAll();
                   for (const id of g.members || []) if (id !== state.me.id) await postSignal({ type: "group_update", from: state.me.id, to: id, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId });
+                  await sendGroupHistorySync(g, [memberId], prevOwnerId);
                 }
               }
             ]);

@@ -40,6 +40,7 @@ ALLOWED_TYPES = {
     "group_delete",
     "group_leave",
     "group_chat",
+    "group_history_sync",
 }
 
 
@@ -70,6 +71,10 @@ def enqueue_packet_locked(target, pkt_type, sender, data, extra=None):
     if pkt_type == "friend_req_reply" and not raw_status:
         raw_status = "presence"
 
+    history_chunk = data.get("history_chunk") if pkt_type == "group_history_sync" and isinstance(data.get("history_chunk"), list) else None
+    if history_chunk is not None:
+        history_chunk = history_chunk[:25]
+
     packet = {
         "id": counter,
         "type": pkt_type,
@@ -89,6 +94,10 @@ def enqueue_packet_locked(target, pkt_type, sender, data, extra=None):
         "members": data.get("members") if isinstance(data.get("members"), list) else None,
         "banned": data.get("banned") if isinstance(data.get("banned"), list) else None,
         "ownerId": str(data.get("ownerId", "")) if data.get("ownerId") else None,
+        "prevOwnerId": str(data.get("prevOwnerId", "")) if data.get("prevOwnerId") else None,
+        "history_chunk": history_chunk,
+        "chunk_index": int(data.get("chunk_index", 0)) if pkt_type == "group_history_sync" else 0,
+        "chunk_total": int(data.get("chunk_total", 1)) if pkt_type == "group_history_sync" else 1,
         "ts": ts_val,
     }
     inboxes.setdefault(target, []).append(packet)
