@@ -577,7 +577,7 @@
         </div>
         <div id="friendStatusNote" class="status-note" style="display:none;"></div>
         <p class="small-note" style="margin:8px 0 0;">
-          Hold any friend for 0.6s to Unfriend, Block, or Unblock. Outgoing requests stay saved on your device; tap Refresh to probe for requests sent to you.
+          Hold any friend for 0.6s to Unfriend, Block, or Unblock. Outgoing requests are sent via relay and saved on your device; tap Refresh to probe for requests sent to you.
         </p>
       </div>
 
@@ -2041,7 +2041,20 @@
       markActive();
       renderAll();
       await registerPeerOnRelay();
-      setFriendStatusNote(`Saved request to ${target} on your device. They can tap Refresh to pull it.`);
+
+      const res = await postSignal({
+        type: "friend_req",
+        from: state.me.id,
+        from_name: getDisplayName(state.me.id),
+        to: target,
+        req_id: reqId
+      });
+
+      if (res.ok) {
+        setFriendStatusNote(`Sent request to ${target} via relay (also saved on device).`);
+      } else {
+        setFriendStatusNote(`Saved locally, relay send failed (${res.error || res.status}).`, true);
+      }
     }
 
     async function sendChatPayload({ text = "", image = null }) {
