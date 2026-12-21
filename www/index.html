@@ -328,11 +328,11 @@
     .chat-image {
       display: block;
       max-width: 100%;
-      max-height: 280px;
+      max-height: 360px;
       width: auto;
       border-radius: 10px;
       margin-bottom: 4px;
-      object-fit: cover;
+      object-fit: contain;
       cursor: pointer;
     }
 
@@ -709,8 +709,9 @@
     const EXIST_TIMEOUT_MS = 10 * 60 * 1000;
     const EDIT_DELETE_ALL_WINDOW_MS = 10 * 60 * 1000;
     const LONG_PRESS_MS = 600;
-    const MAX_IMAGE_DIM = 1080;
-    const IMAGE_QUALITY = 0.75;
+    const MAX_IMAGE_CHARS_CLIENT = 3_600_000; // matches backend ~3.6M base64 data URL cap (~2.7MB)
+    const IMAGE_DIMENSIONS = [2560, 2048, 1600, 1280];
+    const IMAGE_QUALITIES = [0.95, 0.90, 0.85, 0.80];
 
     function randomId() {
       const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -887,35 +888,87 @@
       await postJson("/register_peer", { user_id: state.me.id });
     }
 
-    function compressImageFile(file) {
+    function readFileAsDataUrl(file) {
       return new Promise((resolve, reject) => {
         const reader = new FileReader();
-        reader.onload = (e) => {
-          const img = new Image();
-          img.onload = () => {
-            let { width, height } = img;
-            if (width > MAX_IMAGE_DIM || height > MAX_IMAGE_DIM) {
-              if (width > height) {
-                height = Math.round((height * MAX_IMAGE_DIM) / width);
-                width = MAX_IMAGE_DIM;
-              } else {
-                width = Math.round((width * MAX_IMAGE_DIM) / height);
-                height = MAX_IMAGE_DIM;
-              }
-            }
-            const canvas = document.createElement("canvas");
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext("2d");
-            ctx.drawImage(img, 0, 0, width, height);
-            resolve(canvas.toDataURL("image/jpeg", IMAGE_QUALITY));
-          };
-          img.onerror = reject;
-          img.src = e.target.result;
-        };
+        reader.onload = (e) => resolve(e.target.result);
         reader.onerror = reject;
         reader.readAsDataURL(file);
       });
+    }
+
+    function loadImageFromDataUrl(dataUrl) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = dataUrl;
+      });
+    }
+
+    async function compressImageFile(file) {
+      const originalDataUrl = await readFileAsDataUrl(file);
+      const isSupportedRaster = /^data:image\/(jpeg|jpg|png|webp);/i.test(originalDataUrl);
+
+      // 1. Keep original untouched if it already fits within the relay payload limit.
+      if (isSupportedRaster && originalDataUrl.length <= MAX_IMAGE_CHARS_CLIENT) {
+        return originalDataUrl;
+      }
+
+      const img = await loadImageFromDataUrl(originalDataUrl);
+      const origW = img.naturalWidth || img.width;
+      const origH = img.naturalHeight || img.height;
+
+      // 2. If PNG or WebP at original resolution fits, preserve original format.
+      if (file.type === "image/png" || file.type === "image/webp") {
+        const canvas = document.createElement("canvas");
+        canvas.width = origW;
+        canvas.height = origH;
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, origW, origH);
+        const mime = file.type === "image/png" ? "image/png" : "image/webp";
+        const candidate = canvas.toDataURL(mime, 0.95);
+        if (candidate.length <= MAX_IMAGE_CHARS_CLIENT) {
+          return candidate;
+        }
+      }
+
+      // 3. Otherwise step down dimensions & JPEG quality as gently as possible.
+      let fallback = "";
+      for (const maxDim of IMAGE_DIMENSIONS) {
+        let width = origW;
+        let height = origH;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.max(1, Math.round((height * maxDim) / width));
+            width = maxDim;
+          } else {
+            width = Math.max(1, Math.round((width * maxDim) / height));
+            height = maxDim;
+          }
+        }
+
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, width, height);
+
+        for (const q of IMAGE_QUALITIES) {
+          const dataUrl = canvas.toDataURL("image/jpeg", q);
+          fallback = dataUrl;
+          if (dataUrl.length <= MAX_IMAGE_CHARS_CLIENT) {
+            return dataUrl;
+          }
+        }
+      }
+
+      if (fallback) return fallback;
+      throw new Error("Image too large to encode");
     }
 
     /* FULL-SCREEN IMAGE VIEWER WITH PINCH-TO-ZOOM & PAN */
@@ -2084,7 +2137,7 @@
       renderChat();
 
       if (activeChat.kind === "friend") {
-        await postSignal({
+        const res = await postSignal({
           type: "chat",
           msg_id: msgId,
           from: state.me.id,
@@ -2095,11 +2148,15 @@
           reply_to: currentReply,
           ts
         });
+        if (!res.ok) {
+          alert(`Message saved locally, but relay rejected it (${res.error || res.status}).`);
+        }
       } else {
         const g = state.groups[activeChat.id];
         const targets = (g?.members || []).filter(m => m !== state.me.id && !(g.banned || []).includes(m));
+        let failed = 0;
         for (const memberId of targets) {
-          await postSignal({
+          const res = await postSignal({
             type: "group_chat",
             msg_id: msgId,
             group_id: activeChat.id,
@@ -2111,6 +2168,10 @@
             reply_to: currentReply,
             ts
           });
+          if (!res.ok) failed++;
+        }
+        if (failed > 0) {
+          alert(`Group message saved locally, but failed to relay to ${failed} member(s).`);
         }
       }
     }

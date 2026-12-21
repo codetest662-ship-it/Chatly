@@ -16,7 +16,7 @@ known_peers = {}  # { user_id: last_seen_ts }
 counter = 0
 TTL_SECONDS = 3600  # expire unread transient packets after 1 hour
 PEER_TTL_SECONDS = 86400  # keep active peers for probe fan-out for 24 hours
-MAX_IMAGE_CHARS = 1_500_000  # ~1.1MB base64 data URL cap to protect Render memory
+MAX_IMAGE_CHARS = 3_600_000  # ~2.7MB base64 data URL cap for near-original image quality
 
 ALLOWED_TYPES = {
     "chat",
