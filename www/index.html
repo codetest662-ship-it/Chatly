@@ -972,21 +972,32 @@
       }, currentPollInterval());
     }
 
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        return await fetch(url, { ...options, signal: controller.signal });
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     async function postJson(path, payload) {
       const relay = ((state && state.relayUrl) || DEFAULT_RELAY_URL).trim();
       if (!relay) return { ok: false, status: 0, error: "Relay URL missing", data: {} };
       const url = relay.replace(/\/+$/, "") + path;
       try {
-        const res = await fetch(url, {
+        const res = await fetchWithTimeout(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload)
-        });
+        }, 20000);
         let data = {};
         try { data = await res.json(); } catch (_) {}
         return { ok: res.ok, status: res.status, error: data.error || "", data };
       } catch (err) {
-        return { ok: false, status: 0, error: err?.message || "Network error", data: {} };
+        const msg = err?.name === "AbortError" ? "Relay timed out (cold start?)" : (err?.message || "Network error");
+        return { ok: false, status: 0, error: msg, data: {} };
       }
     }
 
@@ -1481,16 +1492,15 @@
       if (contact?.blockedByMe || contact?.blockedByThem) return true;
       if (contact?.state === "accepted" && !contact?.unfriended) return true;
       return state.incoming.some(r =>
-        (reqId && r.reqId === reqId) ||
-        (normalizeId(r.from) === senderId &&
-          (r.decision === null || r.decision === "accepted" || r.decision === "rejected"))
+        (reqId && r.reqId === reqId && !r.decision) ||
+        (normalizeId(r.from) === senderId && r.decision === null)
       );
     }
 
     function maybeRecordIncomingRequest(fromId, fromName, reqId) {
       const senderId = normalizeId(fromId);
       if (shouldIgnoreIncomingRequest(senderId, reqId)) return false;
-      state.incoming.push({
+      state.incoming.unshift({
         reqId: reqId || `REQ-${senderId}`,
         from: senderId,
         fromName: fromName || senderId,
@@ -1544,7 +1554,7 @@
       try {
         const base = relay.replace(/\/+$/, "");
         const url = `${base}/poll?user_id=${encodeURIComponent(state.me.id)}&since_id=${state.lastPollId}`;
-        const res = await fetch(url);
+        const res = await fetchWithTimeout(url, {}, 15000);
         if (!res.ok) return;
         const data = await res.json();
 
@@ -1553,6 +1563,9 @@
         }
         if (data.relay_boot_id) {
           state.relayBootId = data.relay_boot_id;
+        }
+        if (data.cursor_reset) {
+          state.lastPollId = 0;
         }
 
         const items = data.items || [];
@@ -1890,7 +1903,17 @@
           if (decision === "accepted") {
             state.contacts[senderId] = { id: senderId, name: req.fromName || senderId, state: "accepted", unfriended: false };
           }
-          await postSignal({ type: "friend_ack", from: state.me.id, from_name: getDisplayName(state.me.id), to: senderId, req_id: req.reqId, status: decision });
+          const ackRes = await postSignal({
+            type: "friend_ack",
+            from: state.me.id,
+            from_name: getDisplayName(state.me.id),
+            to: senderId,
+            req_id: req.reqId,
+            status: decision
+          });
+          if (!ackRes.ok) {
+            setFriendStatusNote(`Decision saved locally, but relay ack failed (${ackRes.error || ackRes.status}).`, true);
+          }
           markActive(); renderAll();
         });
       });
@@ -2241,10 +2264,18 @@
         reqId, sentAt: Date.now()
       };
       markActive(); renderAll();
+      setFriendStatusNote(`Registering & sending request to ${target}...`);
       await registerPeerOnRelay();
-      const res = await postSignal({ type: "friend_req", from: state.me.id, from_name: getDisplayName(state.me.id), to: target, req_id: reqId });
-      if (res.ok) setFriendStatusNote(`Sent request to ${target} via relay (also saved on device).`);
-      else setFriendStatusNote(`Saved locally, relay send failed (${res.error || res.status}).`, true);
+      let res = await postSignal({ type: "friend_req", from: state.me.id, from_name: getDisplayName(state.me.id), to: target, req_id: reqId });
+      if (!res.ok) {
+        await new Promise(r => setTimeout(r, 1200));
+        res = await postSignal({ type: "friend_req", from: state.me.id, from_name: getDisplayName(state.me.id), to: target, req_id: reqId });
+      }
+      if (res.ok) {
+        setFriendStatusNote(`Queued request #${res.data?.packet_id ?? "?"} to ${target} (inbox: ${res.data?.target_inbox_len ?? "?"}).`);
+      } else {
+        setFriendStatusNote(`Saved locally, relay send failed (${res.error || res.status}).`, true);
+      }
     }
 
     async function sendChatPayload({ text = "", image = null, audio = null }) {

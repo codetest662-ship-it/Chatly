@@ -102,7 +102,16 @@ def serve_index():
 
 @app.get("/health")
 def health():
-    return jsonify({"status": "ok", "app": "Chatly Relay", "relay_boot_id": RELAY_BOOT_ID}), 200
+    with state_lock:
+        peers_count = len(known_peers)
+        queued_count = sum(len(v) for v in inboxes.values())
+    return jsonify({
+        "status": "ok",
+        "app": "Chatly Relay",
+        "relay_boot_id": RELAY_BOOT_ID,
+        "peers_count": peers_count,
+        "queued_count": queued_count,
+    }), 200
 
 
 @app.post("/register_peer")
@@ -176,6 +185,7 @@ def send_signal():
     with state_lock:
         cleanup_old_locked()
         known_peers[sender] = time.time()
+        known_peers.setdefault(target, time.time())
         pkt_id = enqueue_packet_locked(
             target=target,
             pkt_type=pkt_type,
@@ -186,7 +196,13 @@ def send_signal():
                 "audio": audio if pkt_type in {"chat", "group_chat"} else None,
             },
         )
-    return jsonify({"queued": True, "packet_id": pkt_id, "relay_boot_id": RELAY_BOOT_ID}), 201
+        inbox_len = len(inboxes.get(target, []))
+    return jsonify({
+        "queued": True,
+        "packet_id": pkt_id,
+        "target_inbox_len": inbox_len,
+        "relay_boot_id": RELAY_BOOT_ID,
+    }), 201
 
 
 @app.get("/poll")
@@ -203,8 +219,16 @@ def poll():
     with state_lock:
         cleanup_old_locked()
         known_peers[user_id] = time.time()
-        items = [dict(pkt) for pkt in inboxes.get(user_id, []) if pkt["id"] > since_id]
-    return jsonify({"items": items, "relay_boot_id": RELAY_BOOT_ID}), 200
+        raw_inbox = inboxes.get(user_id, [])
+        max_id_in_inbox = raw_inbox[-1]["id"] if raw_inbox else 0
+        # If relay restarted or client cursor is ahead of relay counter, rewind safely
+        effective_since = 0 if (since_id > 0 and max_id_in_inbox == 0 and counter == 0) else since_id
+        items = [dict(pkt) for pkt in raw_inbox if pkt["id"] > effective_since]
+    return jsonify({
+        "items": items,
+        "relay_boot_id": RELAY_BOOT_ID,
+        "cursor_reset": effective_since != since_id,
+    }), 200
 
 
 if __name__ == "__main__":
