@@ -1,259 +1,308 @@
-from flask import Flask, request, jsonify, send_from_directory
-from flask_cors import CORS
+import hashlib
 import os
 import threading
 import time
 import uuid
+from flask import Flask, jsonify, request, send_from_directory
 
 app = Flask(__name__)
-CORS(app)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-WWW_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "www"))
+RELAY_BOOT_ID = str(uuid.uuid4())
+REFEED_COOLDOWN_SEC = 180          # 3 minutes
+CHAT_SYNC_COOLDOWN_SEC = 300     # 5 minutes per chat
+MAX_QUEUE_PER_USER = 500
+PEER_TTL_SEC = 7 * 86400           # 7 days
 
-# In-memory transient inbox per target user ID:
-inboxes = {}
-known_peers = {}  # { user_id: last_seen_ts }
-counter = 0
-RELAY_BOOT_ID = uuid.uuid4().hex[:12]
-TTL_SECONDS = 3600
-PEER_TTL_SECONDS = 86400
-MAX_IMAGE_CHARS = 3_600_000
-MAX_AUDIO_CHARS = 4_500_000
-MAX_ENCRYPTED_TEXT_CHARS = 12_000_000
-app.config["MAX_CONTENT_LENGTH"] = 24 * 1024 * 1024
-state_lock = threading.Lock()
-
-ALLOWED_TYPES = {
-    "chat",
-    "friend_req",
-    "friend_req_probe",
-    "friend_req_reply",
-    "friend_ack",
-    "friend_cancel",
-    "unfriend_user",
-    "block_user",
-    "unblock_user",
-    "msg_edit",
-    "msg_del_all",
-    "msg_seen",
-    "group_create",
-    "group_update",
-    "group_delete",
-    "group_leave",
-    "group_chat",
-    "group_history_sync",
-    "peer_key",
-}
+LOCK = threading.Lock()
+PEERS = {}               # user_id -> last_seen_ts
+INBOX = {}               # user_id -> list of packets
+NEXT_PACKET_ID = 1
+REFEED_LAST_AT = {}      # client_key -> last_ts
+CHAT_SYNC_LAST_AT = {}   # (user_id, chat_key) -> last_ts
 
 
-def cleanup_old_locked():
-    now = time.time()
-    for uid in list(inboxes.keys()):
-        inboxes[uid] = [pkt for pkt in inboxes[uid] if now - pkt.get("ts", now) < TTL_SECONDS]
-        if not inboxes[uid]:
-            del inboxes[uid]
-    for uid in list(known_peers.keys()):
-        if now - known_peers[uid] > PEER_TTL_SECONDS:
-            del known_peers[uid]
+def norm_id(val: str) -> str:
+    return str(val or "").strip().upper()
 
 
-def enqueue_packet_locked(target, pkt_type, sender, data, extra=None):
-    global counter
-    counter += 1
-    extra = extra or {}
-    client_ts = data.get("ts")
+def _safe_int(val, default: int = 0) -> int:
     try:
-        ts_val = float(client_ts)
-        if ts_val > 1e12:
-            ts_val = ts_val / 1000.0
+        return int(val)
     except (TypeError, ValueError):
-        ts_val = time.time()
-
-    raw_status = str(data.get("status", "")).strip().lower()
-    if pkt_type == "friend_req_reply" and not raw_status:
-        raw_status = "presence"
-
-    history_chunk = (
-        data.get("history_chunk")
-        if pkt_type == "group_history_sync" and isinstance(data.get("history_chunk"), (list, str))
-        else None
-    )
-    if isinstance(history_chunk, list):
-        history_chunk = history_chunk[:25]
-    elif isinstance(history_chunk, str):
-        history_chunk = history_chunk[:MAX_ENCRYPTED_TEXT_CHARS]
-
-    packet = {
-        "id": counter,
-        "type": pkt_type,
-        "msg_id": data.get("msg_id"),
-        "from": sender,
-        "from_name": str(data.get("from_name", ""))[:120] if data.get("from_name") else "",
-        "to": target,
-        "group_id": str(data.get("group_id", "")) if data.get("group_id") else None,
-        "text": (
-            str(data.get("text", ""))[:MAX_ENCRYPTED_TEXT_CHARS]
-            if pkt_type in {"chat", "group_chat", "msg_edit"}
-            else ""
-        ),
-        "image": extra.get("image"),
-        "audio": extra.get("audio"),
-        "reply_to": data.get("reply_to") if isinstance(data.get("reply_to"), dict) else None,
-        "status": raw_status if pkt_type in {"friend_ack", "friend_req_reply"} else "",
-        "req_id": str(data.get("req_id", "")) if data.get("req_id") else "",
-        "group": data.get("group") if pkt_type == "group_create" and isinstance(data.get("group"), dict) else None,
-        "name": str(data.get("name", ""))[:120] if data.get("name") else None,
-        "members": data.get("members") if isinstance(data.get("members"), list) else None,
-        "banned": data.get("banned") if isinstance(data.get("banned"), list) else None,
-        "ownerId": str(data.get("ownerId", "")) if data.get("ownerId") else None,
-        "prevOwnerId": str(data.get("prevOwnerId", "")) if data.get("prevOwnerId") else None,
-        "history_chunk": history_chunk,
-        "public_key": data.get("public_key") if pkt_type == "peer_key" and isinstance(data.get("public_key"), dict) else None,
-        "chunk_index": int(data.get("chunk_index", 0)) if pkt_type == "group_history_sync" else 0,
-        "chunk_total": int(data.get("chunk_total", 1)) if pkt_type == "group_history_sync" else 1,
-        "ts": ts_val,
-    }
-    inboxes.setdefault(target, []).append(packet)
-    return counter
+        return default
 
 
-@app.get("/")
-@app.get("/index.html")
-def serve_index():
-    if os.path.exists(os.path.join(BASE_DIR, "index.html")):
+def _client_key() -> str:
+    fwd = request.headers.get("X-Forwarded-For", "")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.remote_addr or "unknown"
+
+
+def _prune_cooldowns_and_peers(now: float) -> None:
+    expired_refeed = [k for k, ts in REFEED_LAST_AT.items() if (now - ts) > REFEED_COOLDOWN_SEC * 4]
+    for k in expired_refeed:
+        del REFEED_LAST_AT[k]
+
+    expired_sync = [k for k, ts in CHAT_SYNC_LAST_AT.items() if (now - ts) > CHAT_SYNC_COOLDOWN_SEC * 2]
+    for k in expired_sync:
+        del CHAT_SYNC_LAST_AT[k]
+
+    stale_peers = [pid for pid, ts in PEERS.items() if (now - ts) > PEER_TTL_SEC]
+    for pid in stale_peers:
+        del PEERS[pid]
+        INBOX.pop(pid, None)
+
+
+def _load_ui_bundle():
+    candidates = [
+        os.path.join(BASE_DIR, "index.html"),
+        os.path.join(BASE_DIR, "server", "index.html"),
+        os.path.join(BASE_DIR, "templates", "index.html"),
+        os.path.join(BASE_DIR, "static", "index.html"),
+    ]
+    for path in candidates:
+        if os.path.isfile(path):
+            with open(path, "r", encoding="utf-8") as f:
+                html = f.read()
+            sha = hashlib.sha256(html.encode("utf-8")).hexdigest()
+            version = str(int(os.path.getmtime(path)))
+            return html, sha, version
+    return None, None, None
+
+
+@app.after_request
+def add_cors_headers(resp):
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    return resp
+
+
+@app.route("/", methods=["GET"])
+def root():
+    html_path = os.path.join(BASE_DIR, "index.html")
+    if os.path.isfile(html_path):
         return send_from_directory(BASE_DIR, "index.html")
-    return send_from_directory(WWW_DIR, "index.html")
+    return jsonify({"ok": True, "service": "chatly-relay", "relay_boot_id": RELAY_BOOT_ID})
 
 
-@app.get("/health")
+@app.route("/health", methods=["GET"])
 def health():
-    with state_lock:
-        peers_count = len(known_peers)
-        queued_count = sum(len(v) for v in inboxes.values())
-    return jsonify({
-        "status": "ok",
-        "app": "Chatly Relay",
-        "relay_boot_id": RELAY_BOOT_ID,
-        "peers_count": peers_count,
-        "queued_count": queued_count,
-    }), 200
+    with LOCK:
+        return jsonify({
+            "ok": True,
+            "relay_boot_id": RELAY_BOOT_ID,
+            "peers_count": len(PEERS),
+        })
 
 
-@app.post("/register_peer")
+@app.route("/register_peer", methods=["POST", "OPTIONS"])
 def register_peer():
-    data = request.get_json(silent=True) or {}
-    user_id = str(data.get("user_id", "")).strip().upper()
+    if request.method == "OPTIONS":
+        return ("", 204)
+    body = request.get_json(silent=True) or {}
+    user_id = norm_id(body.get("user_id"))
     if not user_id:
         return jsonify({"error": "user_id required"}), 400
-    with state_lock:
-        cleanup_old_locked()
-        known_peers[user_id] = time.time()
-        peers_count = len(known_peers)
-    return jsonify({"registered": True, "peers_count": peers_count, "relay_boot_id": RELAY_BOOT_ID}), 200
+    now = time.time()
+    with LOCK:
+        _prune_cooldowns_and_peers(now)
+        PEERS[user_id] = now
+        INBOX.setdefault(user_id, [])
+        peers_count = len(PEERS)
+    return jsonify({"ok": True, "relay_boot_id": RELAY_BOOT_ID, "peers_count": peers_count})
 
 
-@app.post("/requests/refresh")
-def refresh_requests():
-    data = request.get_json(silent=True) or {}
-    user_id = str(data.get("user_id", "")).strip().upper()
+@app.route("/signal", methods=["POST", "OPTIONS"])
+def signal():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    global NEXT_PACKET_ID
+    body = request.get_json(silent=True) or {}
+    to_id = norm_id(body.get("to"))
+    from_id = norm_id(body.get("from"))
+    pkt_type = str(body.get("type") or "").strip()
+    if not to_id or not pkt_type:
+        return jsonify({"error": "to and type required"}), 400
+    if from_id and to_id == from_id:
+        return jsonify({"ok": True, "skipped_self": True, "relay_boot_id": RELAY_BOOT_ID})
+
+    with LOCK:
+        now = time.time()
+        _prune_cooldowns_and_peers(now)
+        if from_id:
+            PEERS[from_id] = now
+        queue = INBOX.setdefault(to_id, [])
+        pkt = dict(body)
+        pkt["id"] = NEXT_PACKET_ID
+        pkt["from"] = from_id
+        pkt["to"] = to_id
+        pkt["server_ts"] = now
+        NEXT_PACKET_ID += 1
+        queue.append(pkt)
+        if len(queue) > MAX_QUEUE_PER_USER:
+            del queue[:-MAX_QUEUE_PER_USER]
+        packet_id = pkt["id"]
+
+    return jsonify({"ok": True, "packet_id": packet_id, "relay_boot_id": RELAY_BOOT_ID})
+
+
+@app.route("/poll", methods=["GET"])
+def poll():
+    user_id = norm_id(request.args.get("user_id"))
+    since_id = _safe_int(request.args.get("since_id"), 0)
     if not user_id:
         return jsonify({"error": "user_id required"}), 400
 
     now = time.time()
-    with state_lock:
-        cleanup_old_locked()
-        known_peers[user_id] = now
-        probed = []
-        for peer_id in list(known_peers.keys()):
-            if peer_id == user_id:
-                continue
-            enqueue_packet_locked(
-                target=peer_id,
-                pkt_type="friend_req_probe",
-                sender=user_id,
-                data={"from_name": data.get("from_name", ""), "req_id": f"PRB-{int(now * 1000)}"},
-            )
-            probed.append(peer_id)
+    with LOCK:
+        _prune_cooldowns_and_peers(now)
+        PEERS[user_id] = now
+        queue = INBOX.get(user_id, [])
+        cursor_reset = False
+        if since_id > 0 and (not queue or since_id > queue[-1]["id"]):
+            since_id = 0
+            cursor_reset = True
+        items = [p for p in queue if p["id"] > since_id]
 
-    return jsonify({"probed": len(probed), "peers": probed, "relay_boot_id": RELAY_BOOT_ID}), 200
-
-
-@app.post("/signal")
-def send_signal():
-    data = request.get_json(silent=True) or {}
-
-    pkt_type = str(data.get("type", "")).strip()
-    sender = str(data.get("from", "")).strip().upper()
-    target = str(data.get("to", "")).strip().upper()
-
-    if pkt_type not in ALLOWED_TYPES or not sender or not target:
-        return jsonify({"error": "Invalid signal payload"}), 400
-
-    image = data.get("image")
-    if isinstance(image, str):
-        if not image.startswith("data:image/"):
-            return jsonify({"error": "Invalid image format"}), 400
-        if len(image) > MAX_IMAGE_CHARS:
-            return jsonify({"error": "Image too large"}), 413
-    else:
-        image = None
-
-    audio = data.get("audio")
-    if isinstance(audio, str):
-        if not audio.startswith("data:audio/"):
-            return jsonify({"error": "Invalid audio format"}), 400
-        if len(audio) > MAX_AUDIO_CHARS:
-            return jsonify({"error": "Audio too large"}), 413
-    else:
-        audio = None
-
-    with state_lock:
-        cleanup_old_locked()
-        known_peers[sender] = time.time()
-        pkt_id = enqueue_packet_locked(
-            target=target,
-            pkt_type=pkt_type,
-            sender=sender,
-            data=data,
-            extra={
-                "image": image if pkt_type in {"chat", "group_chat"} else None,
-                "audio": audio if pkt_type in {"chat", "group_chat"} else None,
-            },
-        )
-        inbox_len = len(inboxes.get(target, []))
     return jsonify({
-        "queued": True,
-        "packet_id": pkt_id,
-        "target_inbox_len": inbox_len,
+        "ok": True,
         "relay_boot_id": RELAY_BOOT_ID,
-    }), 201
+        "cursor_reset": cursor_reset,
+        "items": items,
+    })
 
 
-@app.get("/poll")
-def poll():
-    user_id = str(request.args.get("user_id", "")).strip().upper()
-    try:
-        since_id = int(request.args.get("since_id", "0"))
-    except ValueError:
-        since_id = 0
-
+@app.route("/requests/refresh", methods=["POST", "OPTIONS"])
+def refresh_requests():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    global NEXT_PACKET_ID
+    body = request.get_json(silent=True) or {}
+    user_id = norm_id(body.get("user_id"))
+    from_name = str(body.get("from_name") or user_id)
     if not user_id:
         return jsonify({"error": "user_id required"}), 400
 
-    with state_lock:
-        cleanup_old_locked()
-        known_peers[user_id] = time.time()
-        raw_inbox = inboxes.get(user_id, [])
-        max_id_in_inbox = raw_inbox[-1]["id"] if raw_inbox else 0
-        effective_since = 0 if (since_id > 0 and max_id_in_inbox == 0 and counter == 0) else since_id
-        items = [dict(pkt) for pkt in raw_inbox if pkt["id"] > effective_since]
-    return jsonify({
-        "items": items,
-        "relay_boot_id": RELAY_BOOT_ID,
-        "cursor_reset": effective_since != since_id,
-    }), 200
+    with LOCK:
+        now = time.time()
+        _prune_cooldowns_and_peers(now)
+        PEERS[user_id] = now
+        targets = [pid for pid in PEERS.keys() if pid != user_id]
+        for pid in targets:
+            queue = INBOX.setdefault(pid, [])
+            queue.append({
+                "id": NEXT_PACKET_ID,
+                "type": "friend_req_probe",
+                "from": user_id,
+                "from_name": from_name,
+                "to": pid,
+                "server_ts": now,
+            })
+            NEXT_PACKET_ID += 1
+            if len(queue) > MAX_QUEUE_PER_USER:
+                del queue[:-MAX_QUEUE_PER_USER]
+
+    return jsonify({"ok": True, "probed": len(targets)})
+
+
+@app.route("/chat_sync/request", methods=["POST", "OPTIONS"])
+def chat_sync_request():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    global NEXT_PACKET_ID
+    body = request.get_json(silent=True) or {}
+    user_id = norm_id(body.get("user_id"))
+    req_id = str(body.get("req_id") or "").strip()
+    chat_key = str(body.get("chat_key") or "").strip()
+    chat_kind = "group" if body.get("chat_kind") == "group" else "friend"
+    chat_id = str(body.get("chat_id") or "").strip()
+    have_ids = body.get("have_message_ids") if isinstance(body.get("have_message_ids"), list) else []
+    raw_targets = body.get("targets") if isinstance(body.get("targets"), list) else []
+    targets = [norm_id(t) for t in raw_targets if norm_id(t) and norm_id(t) != user_id]
+
+    if not user_id or not chat_key:
+        return jsonify({"error": "user_id and chat_key required"}), 400
+
+    key = (user_id, chat_key)
+    now = time.time()
+    with LOCK:
+        _prune_cooldowns_and_peers(now)
+        last_ts = CHAT_SYNC_LAST_AT.get(key, 0.0)
+        elapsed = now - last_ts
+        if last_ts and elapsed < CHAT_SYNC_COOLDOWN_SEC:
+            rem = CHAT_SYNC_COOLDOWN_SEC - elapsed
+            return jsonify({
+                "error": "chat_sync_cooldown",
+                "retry_after": int(rem),
+                "retry_after_ms": int(rem * 1000),
+            }), 429
+        CHAT_SYNC_LAST_AT[key] = now
+        PEERS[user_id] = now
+
+        queued = 0
+        for target_id in dict.fromkeys(targets):
+            queue = INBOX.setdefault(target_id, [])
+            pkt = {
+                "id": NEXT_PACKET_ID,
+                "type": "chat_data_request",
+                "from": user_id,
+                "to": target_id,
+                "chat_key": chat_key,
+                "chat_kind": chat_kind,
+                "chat_id": user_id if chat_kind == "friend" else chat_id,
+                "have_message_ids": [str(x) for x in have_ids],
+                "requested_at": int(now * 1000),
+                "server_ts": now,
+            }
+            if req_id:
+                pkt["req_id"] = req_id
+            queue.append(pkt)
+            NEXT_PACKET_ID += 1
+            if len(queue) > MAX_QUEUE_PER_USER:
+                del queue[:-MAX_QUEUE_PER_USER]
+            queued += 1
+
+    return jsonify({"ok": True, "cooldown_sec": CHAT_SYNC_COOLDOWN_SEC, "queued": queued})
+
+
+@app.route("/ui/bundle", methods=["GET", "OPTIONS"])
+def ui_bundle():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    client_key = _client_key()
+    now = time.time()
+    with LOCK:
+        _prune_cooldowns_and_peers(now)
+        last_ts = REFEED_LAST_AT.get(client_key, 0.0)
+        elapsed = now - last_ts
+        if last_ts and elapsed < REFEED_COOLDOWN_SEC:
+            rem = REFEED_COOLDOWN_SEC - elapsed
+            return jsonify({
+                "error": "refeed_cooldown",
+                "retry_after": int(rem),
+                "retry_after_ms": int(rem * 1000),
+            }), 429
+
+    html, sha, version = _load_ui_bundle()
+    if not html:
+        return jsonify({"error": "index.html not found on relay"}), 404
+
+    with LOCK:
+        REFEED_LAST_AT[client_key] = time.time()
+
+    resp = jsonify({
+        "ok": True,
+        "version": version,
+        "sha256": sha,
+        "html": html,
+    })
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+    port = int(os.environ.get("PORT", "5000"))
+    app.run(host="0.0.0.0", port=port)

@@ -1,5 +1,13 @@
 {
   "appId": "com.chatly.app",
   "appName": "Chatly",
-  "webDir": "www"
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "Filesystem": {
+      "iosDatabaseLocation": "default"
+    }
+  }
 }
