@@ -42,7 +42,7 @@ def _client_key() -> str:
 
 
 def _prune_cooldowns_and_peers(now: float) -> None:
-    expired_refeed = [k for k, ts in REFEED_LAST_AT.items() if (now - ts) > max(REFEED_COOLDOWN_SEC * 4, 3600)]
+    expired_refeed = [k for k, ts in REFEED_LAST_AT.items() if (now - ts) > max(30 * 4, 3600)]
     for k in expired_refeed:
         del REFEED_LAST_AT[k]
 
