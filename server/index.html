@@ -775,7 +775,7 @@
     const IMAGE_QUALITIES = [0.95, 0.90, 0.85, 0.80];
 
     const UI_BUNDLE_CACHE_KEY = "chatly_ui_bundle_v1";
-    const REFEED_COOLDOWN_MS = 3 * 60 * 1000;
+    const REFEED_COOLDOWN_MS = 30 * 1000;
     const REFEED_LAST_AT_KEY = "chatly_refeed_last_at_v1";
     const CHAT_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
 
@@ -799,6 +799,7 @@
       activeAudioMsgId = null;
       pollInFlight = false;
     }
+    window.__chatlyTeardownBeforeWrite = teardownBeforeDocumentWrite;
 
     function randomId() {
       const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -1250,7 +1251,7 @@
       btn.disabled = true;
       setRefeedStatus("Checking relay UI bundle...");
       try {
-        const res = await fetchWithTimeout(`${relay}/ui/bundle?manual=1`, {}, 15000);
+        const res = await fetchWithTimeout(`${relay}/ui/bundle?manual=1`, {}, 20000);
         if (res.status === 429) {
           const data = await res.json().catch(() => ({}));
           const retryMs = Number(data?.retry_after_ms || REFEED_COOLDOWN_MS);
@@ -1276,9 +1277,11 @@
         const isWebOrigin = location.protocol === "http:" || location.protocol === "https:";
         if (isWebOrigin) {
           location.reload();
+        } else if (typeof window.__chatlyMountBundle === "function") {
+          window.__chatlyMountBundle(html, actualHash);
         } else {
           teardownBeforeDocumentWrite();
-          document.open();
+          document.open("text/html", "replace");
           document.write(html);
           document.close();
         }

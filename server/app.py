@@ -9,17 +9,17 @@ app = Flask(__name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 RELAY_BOOT_ID = str(uuid.uuid4())
-REFEED_COOLDOWN_SEC = 180          # 3 minutes (manual re-feed button)
-CHAT_SYNC_COOLDOWN_SEC = 300     # 5 minutes per chat
+REFEED_COOLDOWN_SEC = 30           # 30s for testing; raise to 180 for production
+CHAT_SYNC_COOLDOWN_SEC = 300       # 5 minutes per chat[cite: 12]
 MAX_QUEUE_PER_USER = 500
-PEER_TTL_SEC = 7 * 86400           # 7 days
+PEER_TTL_SEC = 7 * 86400           # 7 days[cite: 12]
 
 LOCK = threading.Lock()
-PEERS = {}               # user_id -> last_seen_ts
-INBOX = {}               # user_id -> list of packets
+PEERS = {}               # user_id -> last_seen_ts[cite: 12]
+INBOX = {}               # user_id -> list of packets[cite: 12]
 NEXT_PACKET_ID = 1
-REFEED_LAST_AT = {}      # client_key -> last_ts
-CHAT_SYNC_LAST_AT = {}   # (user_id, chat_key) -> last_ts
+REFEED_LAST_AT = {}      # client_key -> last_ts[cite: 12]
+CHAT_SYNC_LAST_AT = {}   # (user_id, chat_key) -> last_ts[cite: 12]
 
 
 def norm_id(val: str) -> str:
@@ -284,17 +284,18 @@ def ui_bundle():
     if not html:
         return jsonify({"error": "index.html not found on relay"}), 404
 
+    is_manual = request.args.get("manual") == "1"
+
     if_none_match = (request.headers.get("If-None-Match") or "").strip().strip('"').lower()
-    if if_none_match and if_none_match == sha.lower():
+    if not is_manual and if_none_match and if_none_match == sha.lower():
         resp = make_response("", 304)
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["ETag"] = f'"{sha}"'
         return resp
 
-    is_manual = request.args.get("manual") == "1"
-    client_key = _client_key()
-    now = time.time()
     if is_manual:
+        client_key = _client_key()
+        now = time.time()
         with LOCK:
             _prune_cooldowns_and_peers(now)
             last_ts = REFEED_LAST_AT.get(client_key, 0.0)
