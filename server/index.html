@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport"
-    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content" />
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>Chatly</title>
   <style>
     :root {
@@ -292,8 +292,15 @@
     }
 
     @keyframes pulseRec {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.06); }
+
+      0%,
+      100% {
+        transform: scale(1);
+      }
+
+      50% {
+        transform: scale(1.06);
+      }
     }
 
     .id-box {
@@ -333,10 +340,25 @@
       white-space: nowrap;
     }
 
-    .st-pending { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
-    .st-exists { background: rgba(79, 140, 255, 0.16); color: #9ec0ff; }
-    .st-ok { background: rgba(34, 197, 94, 0.16); color: #86efac; }
-    .st-no { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
+    .st-pending {
+      background: rgba(245, 158, 11, 0.16);
+      color: #fcd34d;
+    }
+
+    .st-exists {
+      background: rgba(79, 140, 255, 0.16);
+      color: #9ec0ff;
+    }
+
+    .st-ok {
+      background: rgba(34, 197, 94, 0.16);
+      color: #86efac;
+    }
+
+    .st-no {
+      background: rgba(239, 68, 68, 0.16);
+      color: #fca5a5;
+    }
 
     .chat-view {
       display: none;
@@ -349,7 +371,9 @@
       background: var(--bg);
     }
 
-    .chat-view.active { display: flex; }
+    .chat-view.active {
+      display: flex;
+    }
 
     .chat-topbar {
       background: var(--surface);
@@ -363,106 +387,463 @@
       flex-shrink: 0;
     }
 
-    .chat-topbar-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
-    .chat-topbar-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-    .chat-topbar-actions .btn, .chat-topbar-left .btn { padding: 6px 8px; font-size: 12px; line-height: 1.1; }
+    .chat-topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
 
-    .messages-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-    .messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 14px; scroll-behavior: auto; }
+    .chat-topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .chat-topbar-actions .btn,
+    .chat-topbar-left .btn {
+      padding: 6px 8px;
+      font-size: 12px;
+      line-height: 1.1;
+    }
+
+    .messages-wrap {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 10px 12px 14px;
+      scroll-behavior: auto;
+    }
 
     .scroll-down-btn {
-      position: absolute; right: 12px; bottom: 12px; display: none; align-items: center; gap: 6px;
-      padding: 8px 12px; border-radius: 999px; background: var(--surface-2); color: var(--text);
-      border: 1px solid rgba(79, 140, 255, 0.45); box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
-      font-size: 12px; font-weight: 700; cursor: pointer; z-index: 15;
+      position: absolute;
+      right: 12px;
+      bottom: 12px;
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid rgba(79, 140, 255, 0.45);
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      z-index: 15;
     }
-    .scroll-down-btn.visible { display: flex; }
 
-    .bubble-wrap { display: flex; flex-direction: column; transition: transform 0.12s ease; }
-    .bubble-wrap.me { align-items: flex-end; }
-    .bubble-wrap.them { align-items: flex-start; }
+    .scroll-down-btn.visible {
+      display: flex;
+    }
+
+    .bubble-wrap {
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.12s ease;
+    }
+
+    .bubble-wrap.me {
+      align-items: flex-end;
+    }
+
+    .bubble-wrap.them {
+      align-items: flex-start;
+    }
 
     .bubble {
-      max-width: 82%; padding: 10px 13px; border-radius: 15px; font-size: 14px; line-height: 1.35;
-      word-wrap: break-word; white-space: pre-wrap; transition: box-shadow 0.25s ease, outline 0.25s ease;
+      max-width: 82%;
+      padding: 10px 13px;
+      border-radius: 15px;
+      font-size: 14px;
+      line-height: 1.35;
+      word-wrap: break-word;
+      white-space: pre-wrap;
+      transition: box-shadow 0.25s ease, outline 0.25s ease;
     }
-    .bubble.highlight { outline: 2px solid #9ec0ff; box-shadow: 0 0 0 5px rgba(79, 140, 255, 0.28); }
-    .bubble.me { background: var(--accent); color: white; border-bottom-right-radius: 4px; }
-    .bubble.them { background: var(--surface-2); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
 
-    .voice-player { display: flex; flex-direction: column; gap: 6px; min-width: 215px; max-width: 270px; margin-bottom: 2px; }
-    .voice-top { display: flex; align-items: center; gap: 10px; }
-    .voice-play-btn { width: 34px; height: 34px; border-radius: 999px; border: none; background: rgba(255, 255, 255, 0.94); color: #0b0f17; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
-    .bubble.them .voice-play-btn { background: var(--accent); color: #ffffff; }
-    .voice-bars { flex: 1; height: 28px; display: flex; align-items: center; gap: 2.5px; cursor: pointer; touch-action: none; padding: 2px 0; }
-    .voice-bar { flex: 1; min-width: 2px; border-radius: 999px; background: rgba(255, 255, 255, 0.34); transition: background-color 0.08s linear; }
-    .bubble.them .voice-bar { background: rgba(255, 255, 255, 0.22); }
-    .voice-bar.played { background: #ffffff; }
-    .bubble.them .voice-bar.played { background: var(--accent); }
-    .voice-time { align-self: flex-end; font-size: 11px; font-variant-numeric: tabular-nums; opacity: 0.92; line-height: 1; }
+    .bubble.highlight {
+      outline: 2px solid #9ec0ff;
+      box-shadow: 0 0 0 5px rgba(79, 140, 255, 0.28);
+    }
 
-    .seen-label { font-size: 11px; color: #9ec0ff; margin-top: 2px; padding-right: 4px; }
-    .chat-image { display: block; max-width: 100%; max-height: 360px; width: auto; border-radius: 10px; margin-bottom: 4px; object-fit: contain; cursor: pointer; }
-    .sender-label { font-size: 11px; font-weight: 700; color: #9ec0ff; margin-bottom: 3px; }
-    .reply-quote { background: rgba(0, 0, 0, 0.22); border-left: 3px solid rgba(255, 255, 255, 0.65); padding: 5px 8px; border-radius: 8px; font-size: 12px; margin-bottom: 6px; opacity: 0.95; cursor: pointer; }
-    .meta { font-size: 10px; opacity: 0.72; margin-top: 4px; }
+    .bubble.me {
+      background: var(--accent);
+      color: white;
+      border-bottom-right-radius: 4px;
+    }
+
+    .bubble.them {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+    }
+
+    .voice-player {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 215px;
+      max-width: 270px;
+      margin-bottom: 2px;
+    }
+
+    .voice-top {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .voice-play-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(255, 255, 255, 0.94);
+      color: #0b0f17;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .bubble.them .voice-play-btn {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .voice-bars {
+      flex: 1;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      gap: 2.5px;
+      cursor: pointer;
+      touch-action: none;
+      padding: 2px 0;
+    }
+
+    .voice-bar {
+      flex: 1;
+      min-width: 2px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.34);
+      transition: background-color 0.08s linear;
+    }
+
+    .bubble.them .voice-bar {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    .voice-bar.played {
+      background: #ffffff;
+    }
+
+    .bubble.them .voice-bar.played {
+      background: var(--accent);
+    }
+
+    .voice-time {
+      align-self: flex-end;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      opacity: 0.92;
+      line-height: 1;
+    }
+
+    .seen-label {
+      font-size: 11px;
+      color: #9ec0ff;
+      margin-top: 2px;
+      padding-right: 4px;
+    }
+
+    .chat-image {
+      display: block;
+      max-width: 100%;
+      max-height: 360px;
+      width: auto;
+      border-radius: 10px;
+      margin-bottom: 4px;
+      object-fit: contain;
+      cursor: pointer;
+    }
+
+    .sender-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: #9ec0ff;
+      margin-bottom: 3px;
+    }
+
+    .reply-quote {
+      background: rgba(0, 0, 0, 0.22);
+      border-left: 3px solid rgba(255, 255, 255, 0.65);
+      padding: 5px 8px;
+      border-radius: 8px;
+      font-size: 12px;
+      margin-bottom: 6px;
+      opacity: 0.95;
+      cursor: pointer;
+    }
+
+    .meta {
+      font-size: 10px;
+      opacity: 0.72;
+      margin-top: 4px;
+    }
 
     .banner-box {
-      background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.35); color: #fecaca;
-      border-radius: 10px; padding: 8px 12px; margin: 6px 10px 0; font-size: 13px;
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0;
+      background: rgba(239, 68, 68, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fecaca;
+      border-radius: 10px;
+      padding: 8px 12px;
+      margin: 6px 10px 0;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
     }
 
-    .reply-bar, .edit-bar {
-      background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: 10px;
-      padding: 8px 10px; margin: 0 10px 6px; font-size: 12px; display: none;
-      align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0;
+    .reply-bar,
+    .edit-bar {
+      background: var(--surface-2);
+      border-left: 3px solid var(--accent);
+      border-radius: 10px;
+      padding: 8px 10px;
+      margin: 0 10px 6px;
+      font-size: 12px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
     }
-    .edit-bar { border-left-color: var(--warn); }
-    .reply-bar.active, .edit-bar.active { display: flex; }
+
+    .edit-bar {
+      border-left-color: var(--warn);
+    }
+
+    .reply-bar.active,
+    .edit-bar.active {
+      display: flex;
+    }
 
     .rec-bar {
-      background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); color: #fecaca;
-      border-radius: 10px; padding: 7px 10px; margin: 0 10px 6px; font-size: 12px; display: none;
-      align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+      border-radius: 10px;
+      padding: 7px 10px;
+      margin: 0 10px 6px;
+      font-size: 12px;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
     }
-    .rec-bar.active { display: flex; }
+
+    .rec-bar.active {
+      display: flex;
+    }
 
     #composerRow {
-      display: flex; align-items: flex-end; gap: 8px; width: 100%; padding: 8px 10px;
-      background: var(--surface); border-top: 1px solid var(--border); flex-shrink: 0;
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      width: 100%;
+      padding: 8px 10px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
     }
 
-    .plus-btn { width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: #ffffff; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
-    .wa-action-btn { width: 42px; height: 42px; border-radius: 999px; border: none; background: var(--accent); color: #ffffff; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
-    .wa-action-btn.recording { background: var(--danger); animation: pulseRec 1s infinite; }
+    .plus-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
 
-    .small-note { font-size: 12px; color: var(--muted); line-height: 1.4; }
-    .status-note { font-size: 12px; margin-top: 8px; color: #9ec0ff; }
-    .status-note.err { color: #fca5a5; }
+    .wa-action-btn {
+      width: 42px;
+      height: 42px;
+      border-radius: 999px;
+      border: none;
+      background: var(--accent);
+      color: #ffffff;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .wa-action-btn.recording {
+      background: var(--danger);
+      animation: pulseRec 1s infinite;
+    }
+
+    .small-note {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .status-note {
+      font-size: 12px;
+      margin-top: 8px;
+      color: #9ec0ff;
+    }
+
+    .status-note.err {
+      color: #fca5a5;
+    }
 
     .toast-banner {
-      position: fixed; top: 12px; left: 50%; transform: translateX(-50%); width: calc(100% - 24px); max-width: 440px;
-      background: #1d293d; border: 1px solid rgba(79, 140, 255, 0.55); color: #fff; border-radius: 14px;
-      padding: 11px 14px; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55); z-index: 200; display: none;
-      align-items: center; justify-content: space-between; gap: 10px; cursor: pointer;
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 24px);
+      max-width: 440px;
+      background: #1d293d;
+      border: 1px solid rgba(79, 140, 255, 0.55);
+      color: #fff;
+      border-radius: 14px;
+      padding: 11px 14px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+      z-index: 200;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
     }
-    .toast-banner.visible { display: flex; }
 
-    .modal-backdrop { position: fixed; inset: 0; background: rgba(7, 10, 16, 0.84); display: none; align-items: center; justify-content: center; padding: 18px; z-index: 60; }
-    .modal-backdrop.active { display: flex; }
-    #confirmModal { z-index: 120; }
+    .toast-banner.visible {
+      display: flex;
+    }
 
-    .modal-card { width: 100%; max-width: 390px; max-height: 85dvh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 10px; }
-    .modal-card h2, .modal-card h3 { margin: 0; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(7, 10, 16, 0.84);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 60;
+    }
 
-    .checkbox-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); margin-top: 6px; font-size: 13px; cursor: pointer; }
-    .checkbox-row input[type="checkbox"] { width: auto; }
+    .modal-backdrop.active {
+      display: flex;
+    }
 
-    .image-viewer { position: fixed; inset: 0; background: #000; display: none; align-items: center; justify-content: center; z-index: 100; overflow: hidden; touch-action: none; }
-    .image-viewer.active { display: flex; }
-    .image-viewer img { max-width: 100vw; max-height: 100dvh; object-fit: contain; transform-origin: center center; will-change: transform; user-select: none; -webkit-user-drag: none; }
-    .image-viewer-close { position: fixed; top: 16px; right: 16px; width: 40px; height: 40px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 20px; line-height: 1; display: grid; place-items: center; cursor: pointer; z-index: 101; }
+    #confirmModal {
+      z-index: 120;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 390px;
+      max-height: 85dvh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .modal-card h2,
+    .modal-card h3 {
+      margin: 0;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      margin-top: 6px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .checkbox-row input[type="checkbox"] {
+      width: auto;
+    }
+
+    .image-viewer {
+      position: fixed;
+      inset: 0;
+      background: #000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      overflow: hidden;
+      touch-action: none;
+    }
+
+    .image-viewer.active {
+      display: flex;
+    }
+
+    .image-viewer img {
+      max-width: 100vw;
+      max-height: 100dvh;
+      object-fit: contain;
+      transform-origin: center center;
+      will-change: transform;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    .image-viewer-close {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(0, 0, 0, 0.65);
+      color: #fff;
+      font-size: 20px;
+      line-height: 1;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      z-index: 101;
+    }
   </style>
 </head>
 
@@ -470,7 +851,8 @@
   <div class="toast-banner" id="inAppToast" role="button" tabindex="0">
     <div style="min-width:0;">
       <div id="toastTitle" style="font-weight:700;font-size:13px;"></div>
-      <div id="toastBody" class="small-note" style="color:#dbeafe;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+      <div id="toastBody" class="small-note"
+        style="color:#dbeafe;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
     </div>
     <span class="status-tag st-exists">Open</span>
   </div>
@@ -492,9 +874,11 @@
     </header>
 
     <nav class="tabs">
-      <button class="tab-btn active" data-tab="chatsTab">Chats <span class="red-badge" id="chatsUnreadBadge" style="display:none;">0</span></button>
+      <button class="tab-btn active" data-tab="chatsTab">Chats <span class="red-badge" id="chatsUnreadBadge"
+          style="display:none;">0</span></button>
       <button class="tab-btn" data-tab="friendsTab">Friends</button>
-      <button class="tab-btn" data-tab="requestsTab">Requests <span class="red-badge" id="reqBadge" style="display:none;">0</span></button>
+      <button class="tab-btn" data-tab="requestsTab">Requests <span class="red-badge" id="reqBadge"
+          style="display:none;">0</span></button>
       <button class="tab-btn" data-tab="groupsTab">Groups</button>
       <button class="tab-btn" data-tab="profileTab">Profile</button>
     </nav>
@@ -512,25 +896,33 @@
           <div class="chat-topbar">
             <div class="chat-topbar-left">
               <button class="btn secondary" id="backToChatsBtn" style="padding:6px 10px;">←</button>
-              <button class="btn secondary" id="groupMenuBtn" style="display:none;" title="Group options" aria-label="Group options">⋮</button>
+              <button class="btn secondary" id="groupMenuBtn" style="display:none;" title="Group options"
+                aria-label="Group options">⋮</button>
               <div style="min-width:0;">
-                <div id="chatTitle" style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
-                <div class="small-note" id="chatSubtitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+                <div id="chatTitle"
+                  style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                </div>
+                <div class="small-note" id="chatSubtitle"
+                  style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
               </div>
             </div>
             <div class="chat-topbar-actions">
-              <button class="btn secondary" id="requestHistoryBtn" title="Request missing chat data" style="padding:6px 8px;">Sync Chat</button>
+              <button class="btn secondary" id="requestHistoryBtn" title="Request missing chat data"
+                style="padding:6px 8px;">Sync Chat</button>
               <button class="btn secondary" id="muteChatBtn" title="Mute">🔕</button>
               <button class="btn danger" id="clearChatBtn">Clear</button>
             </div>
           </div>
 
           <div id="blockBanner" class="banner-box" style="display:none;"></div>
-          <div id="historySyncBanner" class="banner-box" style="display:none;background:rgba(79,140,255,0.14);border-color:rgba(79,140,255,0.35);color:#dbeafe;"></div>
+          <div id="historySyncBanner" class="banner-box"
+            style="display:none;background:rgba(79,140,255,0.14);border-color:rgba(79,140,255,0.35);color:#dbeafe;">
+          </div>
 
           <div class="messages-wrap">
             <div class="messages" id="messagesBox"></div>
-            <button class="scroll-down-btn" id="scrollDownBtn" type="button">↓ Bottom <span id="unreadBelowCount" style="display:none;"></span></button>
+            <button class="scroll-down-btn" id="scrollDownBtn" type="button">↓ Bottom <span id="unreadBelowCount"
+                style="display:none;"></span></button>
           </div>
 
           <div class="rec-bar" id="recBar">
@@ -549,7 +941,8 @@
           <div class="reply-bar" id="replyBar">
             <div style="min-width:0;">
               <div style="font-weight:700;color:#9ec0ff;" id="replyTargetAuthor"></div>
-              <div class="small-note" id="replyTargetText" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+              <div class="small-note" id="replyTargetText"
+                style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
             </div>
             <button class="btn secondary" id="cancelReplyBtn" style="padding:5px 9px;">✕</button>
           </div>
@@ -557,15 +950,19 @@
           <div id="composerRow">
             <input type="file" id="imageFileInput" accept="image/*" style="display:none;" />
             <button class="plus-btn" id="pickImageBtn" type="button" title="Send picture" aria-label="Send picture">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"
+                stroke-linecap="round">
                 <line x1="12" y1="5" x2="12" y2="19"></line>
                 <line x1="5" y1="12" x2="19" y2="12"></line>
               </svg>
             </button>
-            <textarea id="msgInput" rows="1" placeholder="Message" autocapitalize="sentences" autocorrect="on"></textarea>
-            <button class="wa-action-btn" id="voiceOrSendBtn" type="button" title="Record voice or send" aria-label="Record voice or send">
+            <textarea id="msgInput" rows="1" placeholder="Message" autocapitalize="sentences"
+              autocorrect="on"></textarea>
+            <button class="wa-action-btn" id="voiceOrSendBtn" type="button" title="Record voice or send"
+              aria-label="Record voice or send">
               <svg id="micIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" />
+                <path
+                  d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" />
               </svg>
               <svg id="sendIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" style="display:none;">
                 <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
@@ -600,7 +997,8 @@
         <div class="card">
           <div class="between" style="margin-bottom:6px;">
             <h3 style="margin:0;">Pending Requests</h3>
-            <button class="btn secondary" id="refreshRequestsBtn" type="button" style="padding:6px 11px;">Refresh</button>
+            <button class="btn secondary" id="refreshRequestsBtn" type="button"
+              style="padding:6px 11px;">Refresh</button>
           </div>
           <div id="pendingRequestsContainer" class="small-note">No pending requests.</div>
         </div>
@@ -612,7 +1010,8 @@
           <label for="newGroupNameInput">Group Name</label>
           <input id="newGroupNameInput" placeholder="e.g. Basketball Squad" style="margin-bottom:10px;" />
           <label>Select Friends</label>
-          <div id="groupFriendPicker" class="small-note" style="margin-bottom:10px;">Add friends first to include them in a group.</div>
+          <div id="groupFriendPicker" class="small-note" style="margin-bottom:10px;">Add friends first to include them
+            in a group.</div>
           <button class="btn" id="createGroupBtn">Create Group</button>
         </div>
 
@@ -679,11 +1078,14 @@
       <div class="between">
         <h2>Accounts</h2>
         <div class="row">
-          <button class="btn secondary" id="openRecycleBinBtn" type="button" title="Recycle Bin" aria-label="Recycle Bin" style="padding:6px 10px;">🗑</button>
-          <button class="btn secondary" id="closeAccountModalBtn" type="button" style="display:none;padding:6px 10px;">✕</button>
+          <button class="btn secondary" id="openRecycleBinBtn" type="button" title="Recycle Bin"
+            aria-label="Recycle Bin" style="padding:6px 10px;">🗑</button>
+          <button class="btn secondary" id="closeAccountModalBtn" type="button"
+            style="display:none;padding:6px 10px;">✕</button>
         </div>
       </div>
-      <p class="small-note" style="margin:0;">Switch accounts, move accounts to the 30-day Recycle Bin, or create a new account.</p>
+      <p class="small-note" style="margin:0;">Switch accounts, move accounts to the 30-day Recycle Bin, or create a new
+        account.</p>
       <div id="savedAccountsList"></div>
       <div style="margin-top:4px;">
         <label for="newAccountNameInput">New Account Display Name (Required)</label>
@@ -738,7 +1140,8 @@
       </div>
       <div id="membersListBox"></div>
       <div id="bannedSection" style="display:none;margin-top:8px;">
-        <h3 style="margin:0 0 6px;font-size:12px;color:var(--muted);text-transform:uppercase;">Banned People (Owner Only)</h3>
+        <h3 style="margin:0 0 6px;font-size:12px;color:var(--muted);text-transform:uppercase;">Banned People (Owner
+          Only)</h3>
         <div id="bannedListBox"></div>
       </div>
     </div>
@@ -792,7 +1195,7 @@
       if (toastTimeout) { clearTimeout(toastTimeout); toastTimeout = null; }
       cleanupRecorder();
       for (const entry of audioPlayers.values()) {
-        try { entry.audio.pause(); } catch (_) {}
+        try { entry.audio.pause(); } catch (_) { }
         stopAudioRaf(entry);
       }
       audioPlayers.clear();
@@ -3011,15 +3414,18 @@
 
 <Steps>
   <Step subtitle="Relay repo root" title="Save the bundle as server/index.html">
-    Write the HTML above to `server/index.html` next to `app_4.py` so `_load_ui_bundle()` picks it up first[cite: 15, 18].
+    Write the HTML above to `server/index.html` next to `app_4.py` so `_load_ui_bundle()` picks it up first[cite: 15,
+    18].
     *Verification:* `server\index.html` exists and is non-empty.
   </Step>
   <Step subtitle="Render" title="Redeploy the relay and check /health">
     Push and redeploy your relay service, then confirm it serves the new bundle without errors.
-    *Verification:* `GET /health` returns `"ok": true`, and `GET /ui/bundle` returns `200` with a `sha256` matching `server/index.html`[cite: 15, 18].
+    *Verification:* `GET /health` returns `"ok": true`, and `GET /ui/bundle` returns `200` with a `sha256` matching
+    `server/index.html`[cite: 15, 18].
   </Step>
   <Step subtitle="Web or Android APK" title="Sync and test in the app">
-    Open Chatly, go to **Profile → Re-feed UI** (or rebuild/install the `.apk` if `www/index.html` was also updated), and verify the UI reloads cleanly[cite: 18].
+    Open Chatly, go to **Profile → Re-feed UI** (or rebuild/install the `.apk` if `www/index.html` was also updated),
+    and verify the UI reloads cleanly[cite: 18].
     *Verification:* The header shows your account/ID without a console error or blank screen.
   </Step>
 </Steps>
