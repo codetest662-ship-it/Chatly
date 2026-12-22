@@ -294,15 +294,8 @@
     }
 
     @keyframes pulseRec {
-
-      0%,
-      100% {
-        transform: scale(1);
-      }
-
-      50% {
-        transform: scale(1.06);
-      }
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.06); }
     }
 
     .id-box {
@@ -342,25 +335,10 @@
       white-space: nowrap;
     }
 
-    .st-pending {
-      background: rgba(245, 158, 11, 0.16);
-      color: #fcd34d;
-    }
-
-    .st-exists {
-      background: rgba(79, 140, 255, 0.16);
-      color: #9ec0ff;
-    }
-
-    .st-ok {
-      background: rgba(34, 197, 94, 0.16);
-      color: #86efac;
-    }
-
-    .st-no {
-      background: rgba(239, 68, 68, 0.16);
-      color: #fca5a5;
-    }
+    .st-pending { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+    .st-exists { background: rgba(79, 140, 255, 0.16); color: #9ec0ff; }
+    .st-ok { background: rgba(34, 197, 94, 0.16); color: #86efac; }
+    .st-no { background: rgba(239, 68, 68, 0.16); color: #fca5a5; }
 
     .chat-view {
       display: none;
@@ -373,9 +351,7 @@
       background: var(--bg);
     }
 
-    .chat-view.active {
-      display: flex;
-    }
+    .chat-view.active { display: flex; }
 
     .chat-topbar {
       background: var(--surface);
@@ -389,35 +365,11 @@
       flex-shrink: 0;
     }
 
-    .chat-topbar-left {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-width: 0;
-      flex: 1;
-    }
+    .chat-topbar-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+    .chat-topbar-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .chat-topbar-actions .btn, .chat-topbar-left .btn { padding: 6px 8px; font-size: 12px; line-height: 1.1; }
 
-    .chat-topbar-actions {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      flex-shrink: 0;
-    }
-
-    .chat-topbar-actions .btn,
-    .chat-topbar-left .btn {
-      padding: 6px 8px;
-      font-size: 12px;
-      line-height: 1.1;
-    }
-
-    .messages-wrap {
-      position: relative;
-      flex: 1;
-      min-height: 0;
-      display: flex;
-      flex-direction: column;
-    }
+    .messages-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
     .messages {
       flex: 1;
@@ -448,25 +400,14 @@
       z-index: 15;
     }
 
-    .scroll-down-btn.visible {
-      display: flex;
-    }
+    .scroll-down-btn.visible { display: flex; }
 
-    .bubble-wrap {
-      display: flex;
-      flex-direction: column;
-      transition: transform 0.12s ease;
-    }
-
-    .bubble-wrap.me {
-      align-items: flex-end;
-    }
-
-    .bubble-wrap.them {
-      align-items: flex-start;
-    }
+    .bubble-wrap { display: flex; flex-direction: column; transition: transform 0.12s ease; }
+    .bubble-wrap.me { align-items: flex-end; }
+    .bubble-wrap.them { align-items: flex-start; }
 
     .bubble {
+      position: relative;
       max-width: 82%;
       padding: 10px 13px;
       border-radius: 15px;
@@ -477,136 +418,45 @@
       transition: box-shadow 0.25s ease, outline 0.25s ease;
     }
 
-    .bubble.highlight {
-      outline: 2px solid #9ec0ff;
-      box-shadow: 0 0 0 5px rgba(79, 140, 255, 0.28);
-    }
+    .bubble.highlight { outline: 2px solid #9ec0ff; box-shadow: 0 0 0 5px rgba(79, 140, 255, 0.28); }
+    .bubble.me { background: var(--accent); color: white; border-bottom-right-radius: 4px; }
+    .bubble.them { background: var(--surface-2); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
 
-    .bubble.me {
-      background: var(--accent);
-      color: white;
-      border-bottom-right-radius: 4px;
-    }
+    .voice-player { display: flex; flex-direction: column; gap: 6px; min-width: 215px; max-width: 270px; margin-bottom: 2px; }
+    .voice-top { display: flex; align-items: center; gap: 10px; }
+    .voice-play-btn { width: 34px; height: 34px; border-radius: 999px; border: none; background: rgba(255, 255, 255, 0.94); color: #0b0f17; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
+    .bubble.them .voice-play-btn { background: var(--accent); color: #ffffff; }
+    .voice-bars { flex: 1; height: 28px; display: flex; align-items: center; gap: 2.5px; cursor: pointer; touch-action: none; padding: 2px 0; }
+    .voice-bar { flex: 1; min-width: 2px; border-radius: 999px; background: rgba(255, 255, 255, 0.34); transition: background-color 0.08s linear; }
+    .bubble.them .voice-bar { background: rgba(255, 255, 255, 0.22); }
+    .voice-bar.played { background: #ffffff; }
+    .bubble.them .voice-bar.played { background: var(--accent); }
+    .voice-time { align-self: flex-end; font-size: 11px; font-variant-numeric: tabular-nums; opacity: 0.92; line-height: 1; }
 
-    .bubble.them {
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      border-bottom-left-radius: 4px;
-    }
+    .seen-label { font-size: 11px; color: #9ec0ff; margin-top: 2px; padding-right: 4px; }
 
-    .voice-player {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      min-width: 215px;
-      max-width: 270px;
-      margin-bottom: 2px;
-    }
-
-    .voice-top {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .voice-play-btn {
-      width: 34px;
-      height: 34px;
+    .chat-img-wrap { position: relative; display: inline-block; margin-bottom: 4px; }
+    .chat-image { display: block; max-width: 100%; max-height: 360px; width: auto; border-radius: 10px; object-fit: contain; cursor: pointer; }
+    .save-gallery-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 30px;
+      height: 30px;
       border-radius: 999px;
-      border: none;
-      background: rgba(255, 255, 255, 0.94);
-      color: #0b0f17;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: rgba(11, 15, 23, 0.76);
+      color: #fff;
+      font-size: 14px;
       display: grid;
       place-items: center;
       cursor: pointer;
-      flex-shrink: 0;
     }
+    .chat-images-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 4px; }
 
-    .bubble.them .voice-play-btn {
-      background: var(--accent);
-      color: #ffffff;
-    }
-
-    .voice-bars {
-      flex: 1;
-      height: 28px;
-      display: flex;
-      align-items: center;
-      gap: 2.5px;
-      cursor: pointer;
-      touch-action: none;
-      padding: 2px 0;
-    }
-
-    .voice-bar {
-      flex: 1;
-      min-width: 2px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.34);
-      transition: background-color 0.08s linear;
-    }
-
-    .bubble.them .voice-bar {
-      background: rgba(255, 255, 255, 0.22);
-    }
-
-    .voice-bar.played {
-      background: #ffffff;
-    }
-
-    .bubble.them .voice-bar.played {
-      background: var(--accent);
-    }
-
-    .voice-time {
-      align-self: flex-end;
-      font-size: 11px;
-      font-variant-numeric: tabular-nums;
-      opacity: 0.92;
-      line-height: 1;
-    }
-
-    .seen-label {
-      font-size: 11px;
-      color: #9ec0ff;
-      margin-top: 2px;
-      padding-right: 4px;
-    }
-
-    .chat-image {
-      display: block;
-      max-width: 100%;
-      max-height: 360px;
-      width: auto;
-      border-radius: 10px;
-      margin-bottom: 4px;
-      object-fit: contain;
-      cursor: pointer;
-    }
-
-    .sender-label {
-      font-size: 11px;
-      font-weight: 700;
-      color: #9ec0ff;
-      margin-bottom: 3px;
-    }
-
-    .reply-quote {
-      background: rgba(0, 0, 0, 0.22);
-      border-left: 3px solid rgba(255, 255, 255, 0.65);
-      padding: 5px 8px;
-      border-radius: 8px;
-      font-size: 12px;
-      margin-bottom: 6px;
-      opacity: 0.95;
-      cursor: pointer;
-    }
-
-    .meta {
-      font-size: 10px;
-      opacity: 0.72;
-      margin-top: 4px;
-    }
+    .sender-label { font-size: 11px; font-weight: 700; color: #9ec0ff; margin-bottom: 3px; }
+    .reply-quote { background: rgba(0, 0, 0, 0.22); border-left: 3px solid rgba(255, 255, 255, 0.65); padding: 5px 8px; border-radius: 8px; font-size: 12px; margin-bottom: 6px; opacity: 0.95; cursor: pointer; }
+    .meta { font-size: 10px; opacity: 0.72; margin-top: 4px; }
 
     .banner-box {
       background: rgba(239, 68, 68, 0.14);
@@ -623,8 +473,7 @@
       flex-shrink: 0;
     }
 
-    .reply-bar,
-    .edit-bar {
+    .reply-bar, .edit-bar {
       background: var(--surface-2);
       border-left: 3px solid var(--accent);
       border-radius: 10px;
@@ -638,13 +487,39 @@
       flex-shrink: 0;
     }
 
-    .edit-bar {
-      border-left-color: var(--warn);
-    }
+    .edit-bar { border-left-color: var(--warn); }
+    .reply-bar.active, .edit-bar.active { display: flex; }
 
-    .reply-bar.active,
-    .edit-bar.active {
-      display: flex;
+    .staged-media-bar {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      background: var(--surface-2);
+      border: 1px solid rgba(79, 140, 255, 0.35);
+      border-radius: 12px;
+      padding: 8px 10px;
+      margin: 0 10px 6px;
+      flex-shrink: 0;
+    }
+    .staged-media-bar.active { display: flex; }
+    .staged-thumbs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+    .staged-thumb { position: relative; width: 64px; height: 64px; flex-shrink: 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
+    .staged-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .staged-remove-btn {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      border: none;
+      background: rgba(0, 0, 0, 0.78);
+      color: #fff;
+      font-size: 11px;
+      line-height: 1;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
     }
 
     .rec-bar {
@@ -662,9 +537,7 @@
       flex-shrink: 0;
     }
 
-    .rec-bar.active {
-      display: flex;
-    }
+    .rec-bar.active { display: flex; }
 
     #composerRow {
       display: flex;
@@ -677,52 +550,13 @@
       flex-shrink: 0;
     }
 
-    .plus-btn {
-      width: 40px;
-      height: 40px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      color: #ffffff;
-      display: grid;
-      place-items: center;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
+    .plus-btn { width: 40px; height: 40px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: #ffffff; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
+    .wa-action-btn { width: 42px; height: 42px; border-radius: 999px; border: none; background: var(--accent); color: #ffffff; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
+    .wa-action-btn.recording { background: var(--danger); animation: pulseRec 1s infinite; }
 
-    .wa-action-btn {
-      width: 42px;
-      height: 42px;
-      border-radius: 999px;
-      border: none;
-      background: var(--accent);
-      color: #ffffff;
-      display: grid;
-      place-items: center;
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-
-    .wa-action-btn.recording {
-      background: var(--danger);
-      animation: pulseRec 1s infinite;
-    }
-
-    .small-note {
-      font-size: 12px;
-      color: var(--muted);
-      line-height: 1.4;
-    }
-
-    .status-note {
-      font-size: 12px;
-      margin-top: 8px;
-      color: #9ec0ff;
-    }
-
-    .status-note.err {
-      color: #fca5a5;
-    }
+    .small-note { font-size: 12px; color: var(--muted); line-height: 1.4; }
+    .status-note { font-size: 12px; margin-top: 8px; color: #9ec0ff; }
+    .status-note.err { color: #fca5a5; }
 
     .toast-banner {
       position: fixed;
@@ -744,10 +578,7 @@
       gap: 10px;
       cursor: pointer;
     }
-
-    .toast-banner.visible {
-      display: flex;
-    }
+    .toast-banner.visible { display: flex; }
 
     .modal-backdrop {
       position: fixed;
@@ -759,19 +590,14 @@
       padding: 18px;
       z-index: 60;
     }
-
-    .modal-backdrop.active {
-      display: flex;
-    }
-
-    #confirmModal {
-      z-index: 120;
-    }
+    .modal-backdrop.active { display: flex; }
+    #confirmModal { z-index: 120; }
+    #pinModal { z-index: 140; }
 
     .modal-card {
       width: 100%;
-      max-width: 390px;
-      max-height: 85dvh;
+      max-width: 420px;
+      max-height: 88dvh;
       overflow-y: auto;
       background: var(--surface);
       border: 1px solid var(--border);
@@ -782,10 +608,7 @@
       gap: 10px;
     }
 
-    .modal-card h2,
-    .modal-card h3 {
-      margin: 0;
-    }
+    .modal-card h2, .modal-card h3 { margin: 0; }
 
     .checkbox-row {
       display: flex;
@@ -798,54 +621,41 @@
       font-size: 13px;
       cursor: pointer;
     }
+    .checkbox-row input[type="checkbox"] { width: auto; }
 
-    .checkbox-row input[type="checkbox"] {
-      width: auto;
-    }
-
-    .image-viewer {
-      position: fixed;
-      inset: 0;
-      background: #000;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      z-index: 100;
-      overflow: hidden;
-      touch-action: none;
-    }
-
-    .image-viewer.active {
-      display: flex;
-    }
-
-    .image-viewer img {
-      max-width: 100vw;
-      max-height: 100dvh;
-      object-fit: contain;
-      transform-origin: center center;
-      will-change: transform;
-      user-select: none;
-      -webkit-user-drag: none;
-    }
-
-    .image-viewer-close {
-      position: fixed;
-      top: calc(16px + var(--sat));
-      right: calc(16px + var(--safe-right, env(safe-area-inset-right, 0px)));
-      width: 40px;
-      height: 40px;
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.25);
-      background: rgba(0, 0, 0, 0.65);
-      color: #fff;
-      font-size: 20px;
-      line-height: 1;
+    .gallery-grid {
       display: grid;
-      place-items: center;
-      cursor: pointer;
-      z-index: 101;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 8px;
     }
+    .gallery-tile {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      cursor: pointer;
+    }
+    .gallery-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .gallery-tile.selected { outline: 2px solid var(--accent); }
+    .gallery-album-chip {
+      font-size: 11px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .gallery-album-chip.active { background: var(--accent-soft); border-color: var(--accent); color: #9ec0ff; font-weight: 700; }
+
+    .image-viewer { position: fixed; inset: 0; background: #000; display: none; align-items: center; justify-content: center; z-index: 100; overflow: hidden; touch-action: none; }
+    .image-viewer.active { display: flex; }
+    .image-viewer img { max-width: 100vw; max-height: 100dvh; object-fit: contain; transform-origin: center center; will-change: transform; user-select: none; -webkit-user-drag: none; }
+    .image-viewer-close { position: fixed; top: calc(16px + var(--sat)); right: calc(16px + var(--safe-right, env(safe-area-inset-right, 0px))); width: 40px; height: 40px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.25); background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 20px; line-height: 1; display: grid; place-items: center; cursor: pointer; z-index: 101; }
   </style>
 </head>
 
@@ -853,8 +663,7 @@
   <div class="toast-banner" id="inAppToast" role="button" tabindex="0">
     <div style="min-width:0;">
       <div id="toastTitle" style="font-weight:700;font-size:13px;"></div>
-      <div id="toastBody" class="small-note"
-        style="color:#dbeafe;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+      <div id="toastBody" class="small-note" style="color:#dbeafe;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
     </div>
     <span class="status-tag st-exists">Open</span>
   </div>
@@ -876,11 +685,9 @@
     </header>
 
     <nav class="tabs">
-      <button class="tab-btn active" data-tab="chatsTab">Chats <span class="red-badge" id="chatsUnreadBadge"
-          style="display:none;">0</span></button>
+      <button class="tab-btn active" data-tab="chatsTab">Chats <span class="red-badge" id="chatsUnreadBadge" style="display:none;">0</span></button>
       <button class="tab-btn" data-tab="friendsTab">Friends</button>
-      <button class="tab-btn" data-tab="requestsTab">Requests <span class="red-badge" id="reqBadge"
-          style="display:none;">0</span></button>
+      <button class="tab-btn" data-tab="requestsTab">Requests <span class="red-badge" id="reqBadge" style="display:none;">0</span></button>
       <button class="tab-btn" data-tab="groupsTab">Groups</button>
       <button class="tab-btn" data-tab="profileTab">Profile</button>
     </nav>
@@ -898,33 +705,34 @@
           <div class="chat-topbar">
             <div class="chat-topbar-left">
               <button class="btn secondary" id="backToChatsBtn" style="padding:6px 10px;">←</button>
-              <button class="btn secondary" id="groupMenuBtn" style="display:none;" title="Group options"
-                aria-label="Group options">⋮</button>
+              <button class="btn secondary" id="groupMenuBtn" style="display:none;" title="Group options" aria-label="Group options">⋮</button>
               <div style="min-width:0;">
-                <div id="chatTitle"
-                  style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                </div>
-                <div class="small-note" id="chatSubtitle"
-                  style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+                <div id="chatTitle" style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+                <div class="small-note" id="chatSubtitle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
               </div>
             </div>
             <div class="chat-topbar-actions">
-              <button class="btn secondary" id="requestHistoryBtn" title="Request missing chat data"
-                style="padding:6px 8px;">Sync Chat</button>
+              <button class="btn secondary" id="lockChatBtn" title="Lock/Unlock chat PIN" style="padding:6px 8px;">🔒</button>
+              <button class="btn secondary" id="requestHistoryBtn" title="Request missing chat data" style="padding:6px 8px;">Sync Chat</button>
               <button class="btn secondary" id="muteChatBtn" title="Mute">🔕</button>
               <button class="btn danger" id="clearChatBtn">Clear</button>
             </div>
           </div>
 
           <div id="blockBanner" class="banner-box" style="display:none;"></div>
-          <div id="historySyncBanner" class="banner-box"
-            style="display:none;background:rgba(79,140,255,0.14);border-color:rgba(79,140,255,0.35);color:#dbeafe;">
-          </div>
+          <div id="historySyncBanner" class="banner-box" style="display:none;background:rgba(79,140,255,0.14);border-color:rgba(79,140,255,0.35);color:#dbeafe;"></div>
 
           <div class="messages-wrap">
             <div class="messages" id="messagesBox"></div>
-            <button class="scroll-down-btn" id="scrollDownBtn" type="button">↓ Bottom <span id="unreadBelowCount"
-                style="display:none;"></span></button>
+            <button class="scroll-down-btn" id="scrollDownBtn" type="button">↓ Bottom <span id="unreadBelowCount" style="display:none;"></span></button>
+          </div>
+
+          <div class="staged-media-bar" id="stagedMediaBar">
+            <div class="between">
+              <span style="font-weight:700;color:#9ec0ff;font-size:12px;" id="stagedMediaLabel">Attached photos</span>
+              <button class="btn secondary" id="clearStagedMediaBtn" type="button" style="padding:3px 8px;">Clear</button>
+            </div>
+            <div class="staged-thumbs" id="stagedMediaThumbs"></div>
           </div>
 
           <div class="rec-bar" id="recBar">
@@ -943,28 +751,23 @@
           <div class="reply-bar" id="replyBar">
             <div style="min-width:0;">
               <div style="font-weight:700;color:#9ec0ff;" id="replyTargetAuthor"></div>
-              <div class="small-note" id="replyTargetText"
-                style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+              <div class="small-note" id="replyTargetText" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
             </div>
             <button class="btn secondary" id="cancelReplyBtn" style="padding:5px 9px;">✕</button>
           </div>
 
           <div id="composerRow">
-            <input type="file" id="imageFileInput" accept="image/*" style="display:none;" />
-            <button class="plus-btn" id="pickImageBtn" type="button" title="Send picture" aria-label="Send picture">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"
-                stroke-linecap="round">
+            <input type="file" id="imageFileInput" accept="image/*" multiple style="display:none;" />
+            <button class="plus-btn" id="pickImageBtn" type="button" title="Send up to 5 pictures" aria-label="Send picture">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
                 <line x1="12" y1="5" x2="12" y2="19"></line>
                 <line x1="5" y1="12" x2="19" y2="12"></line>
               </svg>
             </button>
-            <textarea id="msgInput" rows="1" placeholder="Message" autocapitalize="sentences"
-              autocorrect="on"></textarea>
-            <button class="wa-action-btn" id="voiceOrSendBtn" type="button" title="Record voice or send"
-              aria-label="Record voice or send">
+            <textarea id="msgInput" rows="1" placeholder="Message" autocapitalize="sentences" autocorrect="on"></textarea>
+            <button class="wa-action-btn" id="voiceOrSendBtn" type="button" title="Record voice or send" aria-label="Record voice or send">
               <svg id="micIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-                <path
-                  d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" />
+                <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z" />
               </svg>
               <svg id="sendIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" style="display:none;">
                 <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
@@ -999,8 +802,7 @@
         <div class="card">
           <div class="between" style="margin-bottom:6px;">
             <h3 style="margin:0;">Pending Requests</h3>
-            <button class="btn secondary" id="refreshRequestsBtn" type="button"
-              style="padding:6px 11px;">Refresh</button>
+            <button class="btn secondary" id="refreshRequestsBtn" type="button" style="padding:6px 11px;">Refresh</button>
           </div>
           <div id="pendingRequestsContainer" class="small-note">No pending requests.</div>
         </div>
@@ -1012,8 +814,7 @@
           <label for="newGroupNameInput">Group Name</label>
           <input id="newGroupNameInput" placeholder="e.g. Basketball Squad" style="margin-bottom:10px;" />
           <label>Select Friends</label>
-          <div id="groupFriendPicker" class="small-note" style="margin-bottom:10px;">Add friends first to include them
-            in a group.</div>
+          <div id="groupFriendPicker" class="small-note" style="margin-bottom:10px;">Add friends first to include them in a group.</div>
           <button class="btn" id="createGroupBtn">Create Group</button>
         </div>
 
@@ -1025,7 +826,10 @@
 
       <section class="panel" id="profileTab">
         <div class="card">
-          <h3>Your Profile</h3>
+          <div class="between" style="margin-bottom:6px;">
+            <h3 style="margin:0;">Your Profile</h3>
+            <button class="btn secondary" id="openGalleryBtn" type="button" title="Private Gallery" aria-label="Private Gallery" style="padding:6px 10px;">🖼 Gallery</button>
+          </div>
           <label for="nameInput">Display Name (Required)</label>
           <div class="row" style="margin-bottom:10px;">
             <input id="nameInput" placeholder="Enter display name" />
@@ -1049,8 +853,60 @@
             <button class="btn danger" id="logoutBtn" type="button">Log Out</button>
           </div>
         </div>
+
+        <div class="card">
+          <h3>Account Data Transfer</h3>
+          <p class="small-note" style="margin:0 0 8px;">Transfer gallery, chats, friends, and lock PINs from another account by ID (groups are not transferred). The source account must accept.</p>
+          <div class="row">
+            <input id="transferSourceIdInput" placeholder="Source ID e.g. CHT-8F42A1" autocomplete="off" />
+            <button class="btn ok" id="requestAccountTransferBtn" type="button">Transfer</button>
+          </div>
+          <div id="transferStatusNote" class="status-note" style="display:none;"></div>
+        </div>
       </section>
     </main>
+  </div>
+
+  <div class="modal-backdrop" id="galleryModal">
+    <div class="modal-card" style="max-width:460px;">
+      <div class="between">
+        <h3>Locked Gallery</h3>
+        <div class="row">
+          <button class="btn secondary" id="galleryUploadBtn" type="button" style="padding:5px 10px;">+ Upload</button>
+          <button class="btn secondary" id="galleryPinSettingsBtn" type="button" style="padding:5px 10px;">PIN</button>
+          <button class="btn secondary" id="closeGalleryModalBtn" type="button" style="padding:5px 10px;">✕</button>
+        </div>
+      </div>
+      <input type="file" id="galleryFileInput" accept="image/*" multiple style="display:none;" />
+      <div class="row" style="gap:6px;">
+        <input id="newAlbumInput" placeholder="New album name..." style="padding:8px 10px;font-size:13px;" />
+        <button class="btn secondary" id="createAlbumBtn" type="button" style="padding:8px 10px;">Add Album</button>
+      </div>
+      <div id="galleryAlbumsBar" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;"></div>
+      <div id="gallerySelectionBar" class="between" style="display:none;background:var(--surface-2);padding:8px 10px;border-radius:10px;">
+        <span class="small-note" id="gallerySelectedCount" style="color:#9ec0ff;font-weight:700;">0 selected</span>
+        <div class="row" style="gap:6px;">
+          <select id="galleryMoveAlbumSelect" style="width:auto;padding:5px 8px;font-size:12px;"></select>
+          <button class="btn secondary" id="galleryMoveAlbumBtn" type="button" style="padding:5px 8px;">Move</button>
+          <button class="btn ok" id="galleryShareBtn" type="button" style="padding:5px 8px;">Share</button>
+          <button class="btn danger" id="galleryDeleteBtn" type="button" style="padding:5px 8px;">Delete</button>
+        </div>
+      </div>
+      <div id="galleryGrid" class="gallery-grid"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="pinModal">
+    <div class="modal-card">
+      <h3 id="pinModalTitle">6-Digit PIN</h3>
+      <p id="pinModalSubtitle" class="small-note" style="margin:0;"></p>
+      <input id="pinModalInput" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" autocomplete="off" style="text-align:center;letter-spacing:0.35em;font-size:20px;" />
+      <div id="pinModalError" class="status-note err" style="display:none;"></div>
+      <div class="row" style="justify-content:flex-end;">
+        <button class="btn secondary" id="pinModalCancelBtn" type="button">Cancel</button>
+        <button class="btn ok" id="pinModalOkBtn" type="button">Confirm</button>
+      </div>
+    </div>
   </div>
 
   <div class="modal-backdrop" id="confirmModal">
@@ -1080,14 +936,11 @@
       <div class="between">
         <h2>Accounts</h2>
         <div class="row">
-          <button class="btn secondary" id="openRecycleBinBtn" type="button" title="Recycle Bin"
-            aria-label="Recycle Bin" style="padding:6px 10px;">🗑</button>
-          <button class="btn secondary" id="closeAccountModalBtn" type="button"
-            style="display:none;padding:6px 10px;">✕</button>
+          <button class="btn secondary" id="openRecycleBinBtn" type="button" title="Recycle Bin" aria-label="Recycle Bin" style="padding:6px 10px;">🗑</button>
+          <button class="btn secondary" id="closeAccountModalBtn" type="button" style="display:none;padding:6px 10px;">✕</button>
         </div>
       </div>
-      <p class="small-note" style="margin:0;">Switch accounts, move accounts to the 30-day Recycle Bin, or create a new
-        account.</p>
+      <p class="small-note" style="margin:0;">Switch accounts, move accounts to the 30-day Recycle Bin, or create a new account.</p>
       <div id="savedAccountsList"></div>
       <div style="margin-top:4px;">
         <label for="newAccountNameInput">New Account Display Name (Required)</label>
@@ -1106,7 +959,7 @@
         <h3>Recycle Bin</h3>
         <button class="btn secondary" id="closeRecycleBinBtn" type="button" style="padding:5px 10px;">✕</button>
       </div>
-      <p class="small-note" style="margin:0;">Deleted accounts are permanently removed after 30 days.</p>
+      <p class="small-note" style="margin:0;">Deleted accounts are permanently removed after 30 days, or you can permanently delete them now.</p>
       <div id="recycleBinList"></div>
     </div>
   </div>
@@ -1142,8 +995,7 @@
       </div>
       <div id="membersListBox"></div>
       <div id="bannedSection" style="display:none;margin-top:8px;">
-        <h3 style="margin:0 0 6px;font-size:12px;color:var(--muted);text-transform:uppercase;">Banned People (Owner
-          Only)</h3>
+        <h3 style="margin:0 0 6px;font-size:12px;color:var(--muted);text-transform:uppercase;">Banned People (Owner Only)</h3>
         <div id="bannedListBox"></div>
       </div>
     </div>
@@ -1175,6 +1027,7 @@
     const LONG_PRESS_MS = 600;
     const MAX_IMAGE_CHARS_CLIENT = 3_600_000;
     const MAX_AUDIO_CHARS_CLIENT = 4_500_000;
+    const MAX_IMAGES_PER_MESSAGE = 5;
     const HISTORY_SYNC_CHUNK_SIZE = 25;
     const IMAGE_DIMENSIONS = [2560, 2048, 1600, 1280];
     const IMAGE_QUALITIES = [0.95, 0.90, 0.85, 0.80];
@@ -1233,6 +1086,7 @@
         tombstones: {},
         chatSyncRequests: {},
         syncRequests: {},
+        transferRequests: {},
         outboxRetries: [],
         lastActivityAt: Date.now(),
         contacts: {},
@@ -1241,15 +1095,21 @@
         messages: {},
         groups: {},
         hiddenChats: {},
+        lockedChats: {},
         unreadCounts: {},
         mutedUntil: {},
-        seenUpTo: {}
+        seenUpTo: {},
+        galleryPinHash: "",
+        chatPinHash: "",
+        galleryAlbums: ["All"],
+        galleryItems: []
       };
     }
 
     function normalizeAccountState(raw, fallbackId) {
       const id = normalizeId(raw?.me?.id || fallbackId || randomId());
       const cleanName = (raw?.me?.name || "").trim();
+      const albums = Array.isArray(raw?.galleryAlbums) && raw.galleryAlbums.length ? Array.from(new Set(["All", ...raw.galleryAlbums])) : ["All"];
       return {
         me: { id, name: cleanName },
         hasSetName: Boolean(cleanName),
@@ -1260,6 +1120,7 @@
         tombstones: raw?.tombstones || {},
         chatSyncRequests: raw?.chatSyncRequests || {},
         syncRequests: raw?.syncRequests || {},
+        transferRequests: raw?.transferRequests || {},
         outboxRetries: Array.isArray(raw?.outboxRetries) ? raw.outboxRetries : [],
         lastActivityAt: Number(raw?.lastActivityAt || Date.now()),
         contacts: raw?.contacts || {},
@@ -1268,9 +1129,14 @@
         messages: raw?.messages || {},
         groups: raw?.groups || {},
         hiddenChats: raw?.hiddenChats || {},
+        lockedChats: raw?.lockedChats || {},
         unreadCounts: raw?.unreadCounts || {},
         mutedUntil: raw?.mutedUntil || {},
-        seenUpTo: raw?.seenUpTo || {}
+        seenUpTo: raw?.seenUpTo || {},
+        galleryPinHash: String(raw?.galleryPinHash || ""),
+        chatPinHash: String(raw?.chatPinHash || ""),
+        galleryAlbums: albums,
+        galleryItems: Array.isArray(raw?.galleryItems) ? raw.galleryItems : []
       };
     }
 
@@ -1507,6 +1373,17 @@
       for (const [chatKey, list] of Object.entries(normalized.messages || {})) {
         slimMessages[chatKey] = (list || []).map(m => {
           const copy = { ...m };
+          if (Array.isArray(copy.images) && copy.images.length) {
+            copy.imageRefs = copy.images.map((img, i) => {
+              const subId = `${copy.id}_img_${i}`;
+              if (typeof img === "string" && img.startsWith("data:")) {
+                mediaCache.set(mediaKey(normalized.me.id, subId, "image"), img);
+              }
+              return copy.imageRefs?.[i] || `media/${safeFilePart(normalized.me.id)}/${safeFilePart(subId)}_image.b64`;
+            });
+            copy.hasImage = true;
+            delete copy.images;
+          }
           if (typeof copy.image === "string" && copy.image.startsWith("data:")) {
             mediaCache.set(mediaKey(normalized.me.id, copy.id, "image"), copy.image);
             copy.hasImage = true;
@@ -1522,11 +1399,32 @@
           return copy;
         });
       }
-      return { ...normalized, messages: slimMessages };
+      const slimGallery = (normalized.galleryItems || []).map(item => {
+        const copy = { ...item };
+        if (typeof copy.image === "string" && copy.image.startsWith("data:")) {
+          mediaCache.set(mediaKey(normalized.me.id, copy.id, "gallery"), copy.image);
+          copy.hasImage = true;
+          copy.imageRef = copy.imageRef || `media/${safeFilePart(normalized.me.id)}/${safeFilePart(copy.id)}_gallery.b64`;
+          delete copy.image;
+        }
+        return copy;
+      });
+      return { ...normalized, messages: slimMessages, galleryItems: slimGallery };
     }
 
     async function persistMessageMedia(accountId, msg) {
       if (!msg) return;
+      if (Array.isArray(msg.images) && msg.images.length) {
+        msg.imageRefs = [];
+        for (let i = 0; i < msg.images.length; i++) {
+          const img = msg.images[i];
+          if (typeof img === "string" && img.startsWith("data:")) {
+            const subId = `${msg.id}_img_${i}`;
+            msg.hasImage = true;
+            msg.imageRefs.push(await chatlyStorage.writeMedia(accountId, subId, "image", img));
+          }
+        }
+      }
       if (typeof msg.image === "string" && msg.image.startsWith("data:")) {
         msg.hasImage = true;
         msg.imageRef = await chatlyStorage.writeMedia(accountId, msg.id, "image", msg.image);
@@ -1537,11 +1435,33 @@
       }
     }
 
+    async function getMessageImages(accountId, msg) {
+      if (!msg || msg.deletedForAll) return [];
+      if (Array.isArray(msg.images) && msg.images.length) return msg.images.filter(Boolean);
+      if (Array.isArray(msg.imageRefs) && msg.imageRefs.length) {
+        const out = [];
+        for (let i = 0; i < msg.imageRefs.length; i++) {
+          const subId = `${msg.id}_img_${i}`;
+          const d = await chatlyStorage.readMedia(accountId, subId, "image", msg.imageRefs[i]);
+          if (d) out.push(d);
+        }
+        if (out.length) { msg.images = out; return out; }
+      }
+      if (msg.image) return [msg.image];
+      if (msg.hasImage || msg.imageRef) {
+        const d = await chatlyStorage.readMedia(accountId, msg.id, "image", msg.imageRef);
+        if (d) { msg.image = d; return [d]; }
+      }
+      return [];
+    }
+
     async function hydrateChatMedia(accountId, msgs) {
       const tasks = [];
       for (const m of (msgs || [])) {
         if (m.deletedForAll) continue;
-        if (m.hasImage && !m.image) tasks.push(chatlyStorage.readMedia(accountId, m.id, "image", m.imageRef).then(d => { if (d) m.image = d; }));
+        if ((m.hasImage || Array.isArray(m.imageRefs)) && !m.image && !m.images) {
+          tasks.push(getMessageImages(accountId, m));
+        }
         if (m.hasAudio && !m.audio) tasks.push(chatlyStorage.readMedia(accountId, m.id, "audio", m.audioRef).then(d => { if (d) m.audio = d; }));
       }
       if (tasks.length) await Promise.all(tasks);
@@ -1602,55 +1522,182 @@
       return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, "0")).join("");
     }
 
+    let pinResolver = null;
+    function promptPinModal({ title = "6-Digit PIN", subtitle = "Enter your 6-digit PIN", confirmText = "Confirm" }) {
+      return new Promise(resolve => {
+        pinResolver = resolve;
+        document.getElementById("pinModalTitle").textContent = title;
+        document.getElementById("pinModalSubtitle").textContent = subtitle;
+        document.getElementById("pinModalOkBtn").textContent = confirmText;
+        const input = document.getElementById("pinModalInput");
+        input.value = "";
+        document.getElementById("pinModalError").style.display = "none";
+        document.getElementById("pinModal").classList.add("active");
+        setTimeout(() => input.focus(), 50);
+      });
+    }
+    function closePinModal(val = null) {
+      document.getElementById("pinModal").classList.remove("active");
+      const r = pinResolver; pinResolver = null;
+      if (r) r(val);
+    }
+    document.getElementById("pinModalCancelBtn").addEventListener("click", () => closePinModal(null));
+    document.getElementById("pinModalOkBtn").addEventListener("click", () => {
+      const pin = document.getElementById("pinModalInput").value.trim();
+      if (!/^\d{6}$/.test(pin)) {
+        const err = document.getElementById("pinModalError");
+        err.textContent = "PIN must be exactly 6 digits.";
+        err.style.display = "block";
+        return;
+      }
+      closePinModal(pin);
+    });
+    document.getElementById("pinModalInput").addEventListener("keydown", e => {
+      if (e.key === "Enter") document.getElementById("pinModalOkBtn").click();
+    });
+
+    async function ensurePinConfiguredOrVerify(scope, { allowSet = true, forceSet = false } = {}) {
+      if (!state) return false;
+      const hashKey = scope === "gallery" ? "galleryPinHash" : "chatPinHash";
+      const label = scope === "gallery" ? "Gallery" : "Chat";
+      if (!state[hashKey] || forceSet) {
+        if (!allowSet) return false;
+        const p1 = await promptPinModal({ title: `Set ${label} PIN`, subtitle: `Create a 6-digit password for ${label.toLowerCase()} lock.`, confirmText: "Next" });
+        if (!p1) return false;
+        const p2 = await promptPinModal({ title: `Confirm ${label} PIN`, subtitle: "Re-enter the same 6-digit password.", confirmText: "Save PIN" });
+        if (!p2) return false;
+        if (p1 !== p2) { alert("PINs did not match."); return false; }
+        state[hashKey] = await sha256Hex(`${state.me.id}:${scope}:${p1}`);
+        saveState();
+        return true;
+      }
+      const entered = await promptPinModal({ title: `${label} PIN`, subtitle: `Enter your 6-digit ${label.toLowerCase()} password.`, confirmText: "Unlock" });
+      if (!entered) return false;
+      const digest = await sha256Hex(`${state.me.id}:${scope}:${entered}`);
+      if (digest !== state[hashKey]) { alert(`Incorrect 6-digit ${label.toLowerCase()} PIN.`); return false; }
+      return true;
+    }
+
+    let galleryUnlockedForSession = false;
+    let galleryActiveAlbum = "All";
+    const gallerySelectedIds = new Set();
+
+    async function getGalleryItemDataUrl(item) {
+      if (!item || !state) return null;
+      if (item.image) return item.image;
+      const d = await chatlyStorage.readMedia(state.me.id, item.id, "gallery", item.imageRef);
+      if (d) item.image = d;
+      return d;
+    }
+
+    async function saveImageToGallery(dataUrl, album = "Saved") {
+      if (!state || !dataUrl) return;
+      const id = `GAL-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const cleanAlbum = (album || "Saved").trim() || "Saved";
+      if (!state.galleryAlbums.includes(cleanAlbum)) state.galleryAlbums.push(cleanAlbum);
+      const ref = await chatlyStorage.writeMedia(state.me.id, id, "gallery", dataUrl);
+      state.galleryItems.unshift({ id, album: cleanAlbum, hasImage: true, imageRef: ref, ts: Date.now() });
+      saveState();
+      showToast("Saved to Gallery", `Added to "${cleanAlbum}" album.`);
+    }
+
+    function renderGalleryModal() {
+      if (!state) return;
+      const albums = Array.from(new Set(["All", ...(state.galleryAlbums || [])]));
+      const albumsBar = document.getElementById("galleryAlbumsBar");
+      albumsBar.innerHTML = albums.map(a => `<button type="button" class="gallery-album-chip ${galleryActiveAlbum === a ? "active" : ""}" data-album="${escapeHtml(a)}">${escapeHtml(a)}</button>`).join("");
+      albumsBar.querySelectorAll("[data-album]").forEach(btn => btn.addEventListener("click", () => {
+        galleryActiveAlbum = btn.dataset.album;
+        renderGalleryModal();
+      }));
+
+      const moveSel = document.getElementById("galleryMoveAlbumSelect");
+      const targetAlbums = albums.filter(a => a !== "All");
+      moveSel.innerHTML = (targetAlbums.length ? targetAlbums : ["Saved"]).map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join("");
+
+      const selBar = document.getElementById("gallerySelectionBar");
+      const count = gallerySelectedIds.size;
+      selBar.style.display = count > 0 ? "flex" : "none";
+      document.getElementById("gallerySelectedCount").textContent = `${count} selected`;
+
+      const items = (state.galleryItems || []).filter(it => galleryActiveAlbum === "All" || (it.album || "All") === galleryActiveAlbum);
+      const grid = document.getElementById("galleryGrid");
+      if (!items.length) {
+        grid.innerHTML = `<div class="small-note" style="grid-column:1/-1;">No photos in this album yet.</div>`;
+        return;
+      }
+      grid.innerHTML = items.map(it => `<div class="gallery-tile ${gallerySelectedIds.has(it.id) ? "selected" : ""}" data-gal-id="${escapeHtml(it.id)}"><img src="" alt="Gallery photo" /></div>`).join("");
+      grid.querySelectorAll(".gallery-tile").forEach(tile => {
+        const id = tile.dataset.galId;
+        const item = items.find(x => x.id === id);
+        const imgEl = tile.querySelector("img");
+        if (item) void getGalleryItemDataUrl(item).then(src => { if (src && imgEl.isConnected) imgEl.src = src; });
+        tile.addEventListener("click", () => {
+          if (gallerySelectedIds.has(id)) gallerySelectedIds.delete(id);
+          else gallerySelectedIds.add(id);
+          renderGalleryModal();
+        });
+      });
+    }
+
+    async function openGalleryModal() {
+      if (!state) return;
+      if (!galleryUnlockedForSession) {
+        const ok = await ensurePinConfiguredOrVerify("gallery", { allowSet: true });
+        if (!ok) return;
+        galleryUnlockedForSession = true;
+      }
+      gallerySelectedIds.clear();
+      renderGalleryModal();
+      document.getElementById("galleryModal").classList.add("active");
+    }
+
+    let stagedImages = [];
+    function renderStagedMediaBar() {
+      const bar = document.getElementById("stagedMediaBar");
+      const thumbs = document.getElementById("stagedMediaThumbs");
+      const label = document.getElementById("stagedMediaLabel");
+      if (!stagedImages.length) { bar.classList.remove("active"); thumbs.innerHTML = ""; return; }
+      bar.classList.add("active");
+      label.textContent = `Attached photos (${stagedImages.length}/${MAX_IMAGES_PER_MESSAGE})`;
+      thumbs.innerHTML = stagedImages.map((src, idx) => `<div class="staged-thumb"><img src="${src}" alt="Staged photo" /><button type="button" class="staged-remove-btn" data-remove-idx="${idx}" aria-label="Remove photo">✕</button></div>`).join("");
+      thumbs.querySelectorAll("[data-remove-idx]").forEach(btn => btn.addEventListener("click", () => {
+        const i = Number(btn.dataset.removeIdx);
+        stagedImages.splice(i, 1);
+        renderStagedMediaBar();
+      }));
+    }
+
     function setRefeedStatus(msg, isErr = false) {
       const el = document.getElementById("refeedStatusNote");
       if (!el) return;
       if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
-      el.style.display = "block";
-      el.className = `status-note${isErr ? " err" : ""}`;
-      el.textContent = msg;
+      el.style.display = "block"; el.className = `status-note${isErr ? " err" : ""}`; el.textContent = msg;
     }
 
     function formatRemainingDuration(ms) {
       const totalSec = Math.max(1, Math.ceil(ms / 1000));
       const min = Math.floor(totalSec / 60);
       const sec = totalSec % 60;
-      if (min >= 60) {
-        const hrs = Math.floor(min / 60);
-        const remMin = min % 60;
-        return `${hrs}h ${remMin}m`;
-      }
+      if (min >= 60) { const hrs = Math.floor(min / 60); const remMin = min % 60; return `${hrs}h ${remMin}m`; }
       return min > 0 ? `${min}m ${sec}s` : `${sec}s`;
     }
 
-    function getLastRefeedAt() {
-      try { return Number(localStorage.getItem(REFEED_LAST_AT_KEY) || "0") || 0; } catch (_) { return 0; }
-    }
-    function setLastRefeedAt(ts) {
-      try { localStorage.setItem(REFEED_LAST_AT_KEY, String(ts)); } catch (_) { }
-    }
+    function getLastRefeedAt() { try { return Number(localStorage.getItem(REFEED_LAST_AT_KEY) || "0") || 0; } catch (_) { return 0; } }
+    function setLastRefeedAt(ts) { try { localStorage.setItem(REFEED_LAST_AT_KEY, String(ts)); } catch (_) { } }
 
     function updateRefeedCooldownUi() {
       const btn = document.getElementById("refeedBtn");
       if (!btn) return;
       const rem = REFEED_COOLDOWN_MS - (Date.now() - getLastRefeedAt());
-      if (rem > 0) {
-        btn.disabled = true;
-        btn.textContent = `Re-feed UI (${formatRemainingDuration(rem)})`;
-      } else {
-        btn.disabled = false;
-        btn.textContent = "Re-feed UI";
-      }
+      if (rem > 0) { btn.disabled = true; btn.textContent = `Re-feed UI (${formatRemainingDuration(rem)})`; }
+      else { btn.disabled = false; btn.textContent = "Re-feed UI"; }
     }
 
     async function refeedUiFromRelay() {
       const now = Date.now();
       const rem = REFEED_COOLDOWN_MS - (now - getLastRefeedAt());
-      if (rem > 0) {
-        setRefeedStatus(`Re-feed UI is on cooldown. Wait ${formatRemainingDuration(rem)}.`, true);
-        updateRefeedCooldownUi();
-        return;
-      }
+      if (rem > 0) { setRefeedStatus(`Re-feed UI is on cooldown. Wait ${formatRemainingDuration(rem)}.`, true); updateRefeedCooldownUi(); return; }
       const relay = ((state && state.relayUrl) || DEFAULT_RELAY_URL).trim().replace(/\/+$/, "");
       const btn = document.getElementById("refeedBtn");
       btn.disabled = true;
@@ -1680,16 +1727,9 @@
 
         setRefeedStatus(`Updated (${actualHash.slice(0, 8)}). Applying...`);
         const isWebOrigin = location.protocol === "http:" || location.protocol === "https:";
-        if (isWebOrigin) {
-          location.reload();
-        } else if (typeof window.__chatlyMountBundle === "function") {
-          window.__chatlyMountBundle(html, actualHash);
-        } else {
-          teardownBeforeDocumentWrite();
-          document.open("text/html", "replace");
-          document.write(html);
-          document.close();
-        }
+        if (isWebOrigin) location.reload();
+        else if (typeof window.__chatlyMountBundle === "function") window.__chatlyMountBundle(html, actualHash);
+        else { teardownBeforeDocumentWrite(); document.open("text/html", "replace"); document.write(html); document.close(); }
       } catch (err) {
         setRefeedStatus(`Re-feed failed: ${err?.message || err}`, true);
         updateRefeedCooldownUi();
@@ -1726,8 +1766,7 @@
     }
     function closeConfirmModal(result) {
       document.getElementById("confirmModal").classList.remove("active");
-      const r = confirmResolver;
-      confirmResolver = null;
+      const r = confirmResolver; confirmResolver = null;
       if (r) r(Boolean(result));
     }
     document.getElementById("confirmCancelBtn").addEventListener("click", () => closeConfirmModal(false));
@@ -1803,9 +1842,13 @@
       if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
       el.style.display = "block"; el.className = `status-note${isErr ? " err" : ""}`; el.textContent = msg;
     }
-    function escapeHtml(str) {
-      return String(str || "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    function setTransferStatusNote(msg, isErr = false) {
+      const el = document.getElementById("transferStatusNote");
+      if (!el) return;
+      if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
+      el.style.display = "block"; el.className = `status-note${isErr ? " err" : ""}`; el.textContent = msg;
     }
+    function escapeHtml(str) { return String(str || "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])); }
     function getDisplayName(userId) {
       const id = normalizeId(userId);
       if (!state) return id;
@@ -1962,7 +2005,13 @@
       if (copy.type === "chat" || copy.type === "msg_edit" || copy.type === "group_chat") {
         const decoded = await decryptChatlyObject(copy.from, copy.text || "");
         if (copy.type === "msg_edit") copy.text = decoded.text || "";
-        else { copy.text = decoded.text || ""; copy.image = decoded.image || null; copy.audio = decoded.audio || null; copy.reply_to = decoded.reply_to || null; }
+        else {
+          copy.text = decoded.text || "";
+          copy.image = decoded.image || null;
+          copy.images = Array.isArray(decoded.images) ? decoded.images : null;
+          copy.audio = decoded.audio || null;
+          copy.reply_to = decoded.reply_to || null;
+        }
       } else if (copy.type === "group_history_sync" && typeof copy.history_chunk === "string") {
         copy.history_chunk = await decryptChatlyObject(copy.from, copy.history_chunk);
       } else if (copy.type === "chat_data_response" && typeof copy.missing_messages === "string") {
@@ -2007,7 +2056,7 @@
       const snapshot = msgs.map(m => ({
         id: m.id, from: normalizeId(m.from), fromName: m.fromName || getDisplayName(m.from),
         text: m.deletedForAll ? "This message was deleted" : (m.text || ""),
-        hasImage: Boolean(m.hasImage || m.image), hasAudio: Boolean(m.hasAudio || m.audio),
+        hasImage: Boolean(m.hasImage || m.image || (m.imageRefs && m.imageRefs.length)), hasAudio: Boolean(m.hasAudio || m.audio),
         replyTo: m.replyTo || null, edited: Boolean(m.edited), deletedForAll: Boolean(m.deletedForAll), ts: normalizeTs(m.ts)
       }));
       const chunks = [];
@@ -2150,9 +2199,10 @@
           text: m.deletedForAll ? "This message was deleted" : (m.text || ""), replyTo: m.replyTo || null,
           edited: Boolean(m.edited), deletedForAll: Boolean(m.deletedForAll), ts: normalizeTs(m.ts)
         };
-        if (!m.deletedForAll && (m.hasImage || m.image)) {
-          const img = m.image || await chatlyStorage.readMedia(state.me.id, m.id, "image", m.imageRef);
-          if (img && img.length <= MAX_IMAGE_CHARS_CLIENT) copy.image = img;
+        if (!m.deletedForAll && (m.hasImage || m.image || (m.imageRefs && m.imageRefs.length))) {
+          const imgs = await getMessageImages(state.me.id, m);
+          if (imgs.length) copy.images = imgs.slice(0, MAX_IMAGES_PER_MESSAGE);
+          if (imgs[0] && imgs[0].length <= MAX_IMAGE_CHARS_CLIENT) copy.image = imgs[0];
         }
         if (!m.deletedForAll && (m.hasAudio || m.audio)) {
           const aud = m.audio || await chatlyStorage.readMedia(state.me.id, m.id, "audio", m.audioRef);
@@ -2192,6 +2242,7 @@
         if (existing) {
           if (existing.deletedForMe && !item.deletedForAll) {
             existing.deletedForMe = false; existing.text = item.text || existing.text || "";
+            if (Array.isArray(item.images) && item.images.length) existing.images = item.images;
             if (item.image) existing.image = item.image;
             if (item.audio) existing.audio = item.audio;
             existing.edited = Boolean(item.edited); existing.replyTo = item.replyTo || existing.replyTo || null;
@@ -2202,7 +2253,9 @@
         const newMsg = {
           id: idStr, from: sender, fromName: item.fromName || getDisplayName(sender), fromMe: sender === state.me.id,
           text: item.deletedForAll ? "This message was deleted" : (item.text || ""),
-          image: item.deletedForAll ? null : (item.image || null), audio: item.deletedForAll ? null : (item.audio || null),
+          image: item.deletedForAll ? null : (item.image || null),
+          images: item.deletedForAll ? null : (Array.isArray(item.images) ? item.images : null),
+          audio: item.deletedForAll ? null : (item.audio || null),
           replyTo: item.replyTo || null, edited: Boolean(item.edited), deletedForAll: Boolean(item.deletedForAll),
           deletedForMe: false, editSerial: 0, ts: normalizeTs(item.ts)
         };
@@ -2214,6 +2267,182 @@
         saveState(); renderAll();
         showToast("Chat Synced", `Recovered ${added} message(s) from ${getDisplayName(fromId)}.`);
       }
+    }
+
+    async function buildAccountTransferSnapshot(acc) {
+      const norm = normalizeAccountState(acc, acc.me.id);
+      const messages = {};
+      for (const [chatKey, list] of Object.entries(norm.messages || {})) {
+        const out = [];
+        for (const m of (list || [])) {
+          const copy = { ...m };
+          if (!copy.deletedForAll) {
+            const imgs = await getMessageImages(norm.me.id, copy);
+            if (imgs.length) copy.images = imgs;
+            if (imgs[0]) copy.image = imgs[0];
+            if (copy.hasAudio && !copy.audio) copy.audio = await chatlyStorage.readMedia(norm.me.id, copy.id, "audio", copy.audioRef);
+          }
+          out.push(copy);
+        }
+        messages[chatKey] = out;
+      }
+      const galleryItems = [];
+      for (const it of (norm.galleryItems || [])) {
+        const copy = { ...it };
+        copy.image = await getGalleryItemDataUrl(copy);
+        galleryItems.push(copy);
+      }
+      return {
+        me: { ...norm.me },
+        contacts: norm.contacts,
+        outgoingRequests: norm.outgoingRequests,
+        incoming: norm.incoming,
+        messages,
+        hiddenChats: norm.hiddenChats,
+        lockedChats: norm.lockedChats,
+        unreadCounts: norm.unreadCounts,
+        mutedUntil: norm.mutedUntil,
+        seenUpTo: norm.seenUpTo,
+        galleryPinHash: norm.galleryPinHash,
+        chatPinHash: norm.chatPinHash,
+        galleryAlbums: norm.galleryAlbums,
+        galleryItems
+      };
+    }
+
+    async function executeAccountTransfer(sourceId, targetId, snapshot) {
+      const src = normalizeId(sourceId);
+      const dst = normalizeId(targetId);
+      if (!store.accounts[dst]) store.accounts[dst] = createEmptyAccountState(dst, snapshot.me?.name || dst, true);
+      const dstAcc = normalizeAccountState(store.accounts[dst], dst);
+
+      dstAcc.me.name = snapshot.me?.name || dstAcc.me.name;
+      dstAcc.hasSetName = Boolean(dstAcc.me.name);
+      dstAcc.galleryPinHash = snapshot.galleryPinHash || dstAcc.galleryPinHash;
+      dstAcc.chatPinHash = snapshot.chatPinHash || dstAcc.chatPinHash;
+      dstAcc.galleryAlbums = Array.from(new Set(["All", ...(dstAcc.galleryAlbums || []), ...(snapshot.galleryAlbums || [])]));
+      dstAcc.hiddenChats = { ...(dstAcc.hiddenChats || {}), ...(snapshot.hiddenChats || {}) };
+      dstAcc.lockedChats = { ...(dstAcc.lockedChats || {}), ...(snapshot.lockedChats || {}) };
+      dstAcc.unreadCounts = { ...(dstAcc.unreadCounts || {}), ...(snapshot.unreadCounts || {}) };
+      dstAcc.mutedUntil = { ...(dstAcc.mutedUntil || {}), ...(snapshot.mutedUntil || {}) };
+      dstAcc.seenUpTo = { ...(dstAcc.seenUpTo || {}), ...(snapshot.seenUpTo || {}) };
+
+      for (const it of (snapshot.galleryItems || [])) {
+        if (!it?.image) continue;
+        const ref = await chatlyStorage.writeMedia(dst, it.id, "gallery", it.image);
+        dstAcc.galleryItems.push({ id: it.id, album: it.album || "All", hasImage: true, imageRef: ref, ts: it.ts || Date.now() });
+      }
+
+      for (const [chatKey, list] of Object.entries(snapshot.messages || {})) {
+        if (chatKey.startsWith("group:")) continue;
+        const targetList = dstAcc.messages[chatKey] || [];
+        for (const m of (list || [])) {
+          const copy = { ...m, fromMe: normalizeId(m.from) === src || normalizeId(m.from) === dst };
+          await persistMessageMedia(dst, copy);
+          if (!targetList.some(x => String(x.id) === String(copy.id))) targetList.push(copy);
+        }
+        dstAcc.messages[chatKey] = targetList;
+      }
+
+      const friendIds = new Set();
+      for (const [peerId, c] of Object.entries(snapshot.contacts || {})) {
+        const pid = normalizeId(peerId);
+        if (!pid || pid === src || pid === dst) continue;
+        dstAcc.contacts[pid] = { ...c, id: pid };
+        if (c.state === "accepted" && !c.unfriended) friendIds.add(pid);
+      }
+
+      store.accounts[dst] = buildSlimAccountForStorage(dstAcc);
+      if (state && normalizeId(state.me.id) === dst) state = store.accounts[dst];
+
+      // Wipe source account data (excluding groups as requested)
+      if (store.accounts[src]) {
+        const srcAcc = normalizeAccountState(store.accounts[src], src);
+        for (const [chatKey, list] of Object.entries(srcAcc.messages || {})) {
+          if (chatKey.startsWith("group:")) continue;
+          for (const m of (list || [])) {
+            await chatlyStorage.deleteMedia(src, m.id, "image", m.imageRef);
+            await chatlyStorage.deleteMedia(src, m.id, "audio", m.audioRef);
+          }
+          delete srcAcc.messages[chatKey];
+        }
+        for (const it of (srcAcc.galleryItems || [])) {
+          await chatlyStorage.deleteMedia(src, it.id, "gallery", it.imageRef);
+        }
+        srcAcc.galleryItems = [];
+        srcAcc.galleryAlbums = ["All"];
+        srcAcc.contacts = {};
+        srcAcc.outgoingRequests = {};
+        srcAcc.incoming = [];
+        srcAcc.hiddenChats = {};
+        srcAcc.lockedChats = {};
+        srcAcc.unreadCounts = {};
+        srcAcc.mutedUntil = {};
+        srcAcc.seenUpTo = {};
+        srcAcc.galleryPinHash = "";
+        srcAcc.chatPinHash = "";
+        store.accounts[src] = buildSlimAccountForStorage(srcAcc);
+        if (state && normalizeId(state.me.id) === src) state = store.accounts[src];
+      }
+
+      await persistAccountsStore(dst);
+      await persistAccountsStore(src);
+
+      // Automatically send friend requests from new account to old friends
+      for (const fid of friendIds) {
+        const reqId = "REQ-TRF-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+        if (state && normalizeId(state.me.id) === dst) {
+          state.outgoingRequests[fid] = { reqId, to: fid, toName: dstAcc.contacts[fid]?.name || fid, status: "pending", sentAt: Date.now() };
+        }
+        await postSignal({ type: "friend_req", from: dst, from_name: dstAcc.me.name || dst, to: fid, req_id: reqId });
+      }
+      if (state && normalizeId(state.me.id) === dst) saveState();
+      renderAll();
+    }
+
+    async function requestAccountTransfer() {
+      if (!state) return;
+      const srcId = normalizeId(document.getElementById("transferSourceIdInput").value);
+      if (!srcId || srcId === state.me.id) { setTransferStatusNote("Enter another account's Chatly ID.", true); return; }
+      const reqId = `TRF-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      if (!state.transferRequests) state.transferRequests = {};
+      state.transferRequests[reqId] = { reqId, direction: "outgoing", sourceId: srcId, targetId: state.me.id, status: "pending", createdAt: Date.now() };
+      saveState();
+
+      // Local same-device account transfer prompt
+      if (store.accounts[srcId]) {
+        const srcAcc = store.accounts[srcId];
+        const accepted = await openConfirmModal({
+          title: "Accept Account Transfer",
+          message: `Account ${srcAcc.me?.name || srcId} (${srcId}): Accept transferring gallery, chats, friends, and PINs (no groups) to ${state.me.id}? All transferred data on ${srcId} will be deleted upon completion.`,
+          confirmText: "Accept Transfer",
+          variant: "ok"
+        });
+        if (!accepted) {
+          state.transferRequests[reqId].status = "rejected";
+          saveState();
+          setTransferStatusNote("Transfer was rejected on the source account.", true);
+          return;
+        }
+        setTransferStatusNote("Transferring account data (0% → 100%)...");
+        const snapshot = await buildAccountTransferSnapshot(srcAcc);
+        await executeAccountTransfer(srcId, state.me.id, snapshot);
+        state.transferRequests[reqId].status = "completed";
+        saveState();
+        setTransferStatusNote(`Transfer 100% complete! Friend requests sent to ${Object.keys(snapshot.contacts || {}).length} contact(s).`);
+        return;
+      }
+
+      // Remote relay transfer request
+      const res = await postSignal({
+        type: "account_transfer_req",
+        req_id: reqId,
+        from: state.me.id,
+        from_name: getDisplayName(state.me.id),
+        to: srcId,
+        target_id: state.me.id
+      });
+      setTransferStatusNote(res.ok ? `Transfer request sent to ${srcId}. Waiting for acceptance...` : `Failed to send transfer request (${res.error || res.status}).`, !res.ok);
     }
 
     async function registerPeerOnRelay() {
@@ -2504,7 +2733,8 @@
     function setReplyTarget(msg) {
       cancelEditTarget(false);
       const senderName = msg.fromMe ? getDisplayName(state.me.id) : getDisplayName(msg.from);
-      const previewText = msg.deletedForAll ? "Message deleted" : (msg.text || ((msg.image || msg.hasImage) ? "📷 Photo" : ((msg.audio || msg.hasAudio) ? "🎤 Voice message" : "")));
+      const hasImgs = Boolean(msg.image || msg.hasImage || (msg.imageRefs && msg.imageRefs.length) || (msg.images && msg.images.length));
+      const previewText = msg.deletedForAll ? "Message deleted" : (msg.text || (hasImgs ? "📷 Photo" : ((msg.audio || msg.hasAudio) ? "🎤 Voice message" : "")));
       replyDraft = { id: msg.id, senderName, text: previewText };
       document.getElementById("replyTargetAuthor").textContent = `Replying to ${senderName}`;
       document.getElementById("replyTargetText").textContent = replyDraft.text;
@@ -2533,8 +2763,9 @@
 
     function updateComposerIcon() {
       const hasText = Boolean(document.getElementById("msgInput").value.trim());
-      document.getElementById("micIcon").style.display = hasText || editingMsg ? "none" : "block";
-      document.getElementById("sendIcon").style.display = hasText || editingMsg ? "block" : "none";
+      const hasStaged = stagedImages.length > 0;
+      document.getElementById("micIcon").style.display = hasText || hasStaged || editingMsg ? "none" : "block";
+      document.getElementById("sendIcon").style.display = hasText || hasStaged || editingMsg ? "block" : "none";
     }
     function autoGrowComposer() {
       const ta = document.getElementById("msgInput"); ta.style.height = "auto"; ta.style.height = Math.min(130, ta.scrollHeight) + "px"; updateComposerIcon();
@@ -2550,7 +2781,8 @@
       const orig = msgs.find(m => String(m.id) === String(replyTo.id));
       if (orig) {
         if (orig.deletedForAll) return { senderName: replyTo.senderName, text: "Message deleted" };
-        return { senderName: replyTo.senderName, text: orig.text || ((orig.image || orig.hasImage) ? "📷 Photo" : ((orig.audio || orig.hasAudio) ? "🎤 Voice message" : "")) };
+        const hasImgs = Boolean(orig.image || orig.hasImage || (orig.imageRefs && orig.imageRefs.length) || (orig.images && orig.images.length));
+        return { senderName: replyTo.senderName, text: orig.text || (hasImgs ? "📷 Photo" : ((orig.audio || orig.hasAudio) ? "🎤 Voice message" : "")) };
       }
       return { senderName: replyTo.senderName, text: replyTo.text || "Message deleted" };
     }
@@ -2633,7 +2865,15 @@
         }
       }
 
-      if (pkt.type === "chat_data_request") handleIncomingChatDataRequest(pkt);
+      if (pkt.type === "account_transfer_req") {
+        const reqId = String(pkt.req_id || `TRF-${fromId}-${Date.now()}`);
+        if (!state.transferRequests) state.transferRequests = {};
+        if (!state.transferRequests[reqId]) {
+          state.transferRequests[reqId] = { reqId, direction: "incoming", sourceId: state.me.id, targetId: normalizeId(pkt.target_id || fromId), fromName: pkt.from_name || fromId, status: "pending", createdAt: Date.now() };
+          gotNew = true;
+          showToast("Account Transfer Request", `${pkt.from_name || fromId} requested to transfer your account data`, () => switchToTab("requestsTab"));
+        }
+      } else if (pkt.type === "chat_data_request") handleIncomingChatDataRequest(pkt);
       else if (pkt.type === "chat_data_response") await handleIncomingChatDataResponse(pkt);
       else if (pkt.type === "friend_req_probe") {
         const out = state.outgoingRequests[fromId];
@@ -2682,7 +2922,7 @@
         const msgs = getMessages("friend", fromId), msgId = pkt.msg_id || pkt.id;
         if (isTombstoned(state, "msg", msgId, pktSerial)) return { gotNew: false, newForActiveChat: 0 };
         const newMsg = {
-          id: msgId, from: fromId, fromMe: false, text: pkt.text || "", image: pkt.image || null, audio: pkt.audio || null,
+          id: msgId, from: fromId, fromMe: false, text: pkt.text || "", image: pkt.image || null, images: pkt.images || null, audio: pkt.audio || null,
           replyTo: pkt.reply_to || null, edited: false, deletedForAll: false, deletedForMe: false, editSerial: pktSerial, ts: normalizeTs(pkt.ts)
         };
         await persistMessageMedia(state.me.id, newMsg);
@@ -2692,7 +2932,7 @@
           if (isOpen) { newForActiveChat++; sendSeenReceipt("friend", fromId, msgId); }
           else {
             state.unreadCounts[chatKey] = Number(state.unreadCounts[chatKey] || 0) + 1;
-            if (!isChatMuted(chatKey)) showToast(pkt.from_name || getDisplayName(fromId), pkt.text || (pkt.image ? "📷 Photo" : "🎤 Voice message"), () => openChat("friend", fromId));
+            if (!isChatMuted(chatKey)) showToast(pkt.from_name || getDisplayName(fromId), pkt.text || ((pkt.image || pkt.images?.length) ? "📷 Photo" : "🎤 Voice message"), () => openChat("friend", fromId));
           }
         }
       } else if (pkt.type === "msg_edit") {
@@ -2706,7 +2946,7 @@
         if (target) {
           await chatlyStorage.deleteMedia(state.me.id, target.id, "image", target.imageRef);
           await chatlyStorage.deleteMedia(state.me.id, target.id, "audio", target.audioRef);
-          target.deletedForAll = true; target.text = "This message was deleted"; target.image = null; target.audio = null; target.hasImage = false; target.hasAudio = false; gotNew = true;
+          target.deletedForAll = true; target.text = "This message was deleted"; target.image = null; target.images = null; target.audio = null; target.hasImage = false; target.hasAudio = false; gotNew = true;
         }
       } else if (pkt.type === "group_create") {
         const g = pkt.group;
@@ -2748,7 +2988,7 @@
             if (!item || !item.id || isTombstoned(state, "msg", item.id, pktSerial)) continue;
             const existing = msgs.find(m => String(m.id) === String(item.id));
             if (existing) {
-              if (item.deletedForAll) { existing.deletedForAll = true; existing.text = "This message was deleted"; existing.image = null; existing.audio = null; }
+              if (item.deletedForAll) { existing.deletedForAll = true; existing.text = "This message was deleted"; existing.image = null; existing.images = null; existing.audio = null; }
               else if (item.edited && item.text) { existing.text = item.text; existing.edited = true; }
             } else {
               const sender = normalizeId(item.from);
@@ -2777,7 +3017,7 @@
           if (isTombstoned(state, "msg", msgId, pktSerial)) return { gotNew: false, newForActiveChat: 0 };
           const newMsg = {
             id: msgId, from: fromId, fromName: pkt.from_name || getDisplayName(fromId), fromMe: fromId === state.me.id,
-            text: pkt.text || "", image: pkt.image || null, audio: pkt.audio || null, replyTo: pkt.reply_to || null,
+            text: pkt.text || "", image: pkt.image || null, images: pkt.images || null, audio: pkt.audio || null, replyTo: pkt.reply_to || null,
             edited: false, deletedForAll: false, deletedForMe: false, editSerial: pktSerial, ts: normalizeTs(pkt.ts)
           };
           await persistMessageMedia(state.me.id, newMsg);
@@ -2787,7 +3027,7 @@
             if (isOpen) { newForActiveChat++; sendSeenReceipt("group", pkt.group_id, msgId); }
             else {
               state.unreadCounts[chatKey] = Number(state.unreadCounts[chatKey] || 0) + 1;
-              if (!isChatMuted(chatKey)) showToast(g.name, `${pkt.from_name || getDisplayName(fromId)}: ${pkt.text || (pkt.image ? "📷 Photo" : "🎤 Voice message")}`, () => openChat("group", pkt.group_id));
+              if (!isChatMuted(chatKey)) showToast(g.name, `${pkt.from_name || getDisplayName(fromId)}: ${pkt.text || ((pkt.image || pkt.images?.length) ? "📷 Photo" : "🎤 Voice message")}`, () => openChat("group", pkt.group_id));
             }
           }
         }
@@ -2840,7 +3080,7 @@
       if (!msg) return "";
       if (msg.deletedForAll) return "This message was deleted";
       if (msg.text) return msg.text;
-      if (msg.image || msg.hasImage) return "📷 Photo";
+      if (msg.image || msg.hasImage || (msg.imageRefs && msg.imageRefs.length)) return "📷 Photo";
       if (msg.audio || msg.hasAudio) return "🎤 Voice message";
       return "";
     }
@@ -2854,14 +3094,16 @@
         const chatKey = getChatKey("friend", c.id); if (state.hiddenChats[chatKey]) return;
         const unread = Number(state.unreadCounts[chatKey] || 0); totalUnread += unread;
         const msgs = getMessages("friend", c.id).filter(m => !m.deletedForMe); const last = msgs[msgs.length - 1];
-        rows.push({ kind: "friend", id: c.id, title: getDisplayName(c.id), unread, sub: c.blockedByMe ? "You have blocked this user!" : (c.blockedByThem ? "This user has blocked you!" : (last ? messagePreview(last) : "Tap to chat")), ts: last ? normalizeTs(last.ts) : 0 });
+        const locked = Boolean(state.lockedChats?.[chatKey]);
+        rows.push({ kind: "friend", id: c.id, title: `${locked ? "🔒 " : ""}${getDisplayName(c.id)}`, unread, sub: locked ? "Locked chat (6-digit PIN)" : (c.blockedByMe ? "You have blocked this user!" : (c.blockedByThem ? "This user has blocked you!" : (last ? messagePreview(last) : "Tap to chat"))), ts: last ? normalizeTs(last.ts) : 0 });
       });
       Object.values(state.groups).forEach(g => {
         if ((g.banned || []).includes(state.me.id) || !(g.members || []).includes(state.me.id)) return;
         const chatKey = getChatKey("group", g.id); if (state.hiddenChats[chatKey]) return;
         const unread = Number(state.unreadCounts[chatKey] || 0); totalUnread += unread;
         const msgs = getMessages("group", g.id).filter(m => !m.deletedForMe); const last = msgs[msgs.length - 1];
-        rows.push({ kind: "group", id: g.id, title: g.name, unread, sub: last ? `${last.fromName || getDisplayName(last.from)}: ${messagePreview(last)}` : `${(g.members || []).length} members`, ts: last ? normalizeTs(last.ts) : 0 });
+        const locked = Boolean(state.lockedChats?.[chatKey]);
+        rows.push({ kind: "group", id: g.id, title: `${locked ? "🔒 " : ""}${g.name}`, unread, sub: locked ? "Locked chat (6-digit PIN)" : (last ? `${last.fromName || getDisplayName(last.from)}: ${messagePreview(last)}` : `${(g.members || []).length} members`), ts: last ? normalizeTs(last.ts) : 0 });
       });
       navBadge.style.display = totalUnread > 0 ? "inline-grid" : "none";
       if (totalUnread > 0) navBadge.textContent = String(totalUnread);
@@ -2907,7 +3149,8 @@
       const incomingPending = (state.incoming || []).filter(r => !r.decision);
       const outgoingPending = Object.values(state.outgoingRequests || {}).filter(r => r.status === "pending");
       const pendingSync = Object.values(state.syncRequests || {}).filter(r => r.status === "pending");
-      const total = incomingPending.length + outgoingPending.length + pendingSync.length;
+      const pendingTransfers = Object.values(state.transferRequests || {}).filter(r => r.direction === "incoming" && r.status === "pending");
+      const total = incomingPending.length + outgoingPending.length + pendingSync.length + pendingTransfers.length;
       badge.style.display = total > 0 ? "inline-grid" : "none";
       if (total > 0) badge.textContent = String(total);
       if (!total) { box.innerHTML = "No pending requests."; return; }
@@ -2917,6 +3160,9 @@
       pendingSync.forEach(r => {
         const label = r.chatKind === "group" ? `Group Sync · ${r.chatId}` : `Chat Sync · ${r.from}`;
         html += `<div class="req-item"><div><div style="font-weight:600;font-size:14px;">${escapeHtml(r.fromName || r.from)}</div><div class="small-note">${escapeHtml(label)}</div></div><div class="row"><button class="btn ok sync-req-btn" data-sync-req="${escapeHtml(r.reqId)}" data-act="accepted">Accept</button><button class="btn danger sync-req-btn" data-sync-req="${escapeHtml(r.reqId)}" data-act="rejected">Reject</button></div></div>`;
+      });
+      pendingTransfers.forEach(r => {
+        html += `<div class="req-item"><div><div style="font-weight:600;font-size:14px;">${escapeHtml(r.fromName || r.targetId)}</div><div class="small-note">Account Transfer · ${escapeHtml(r.targetId)}</div></div><div class="row"><button class="btn ok trf-req-btn" data-trf-req="${escapeHtml(r.reqId)}" data-act="accepted">Accept</button><button class="btn danger trf-req-btn" data-trf-req="${escapeHtml(r.reqId)}" data-act="rejected">Reject</button></div></div>`;
       });
       box.innerHTML = html;
       box.querySelectorAll("button[data-req]").forEach(btn => btn.addEventListener("click", async () => {
@@ -2932,6 +3178,11 @@
         const req = state.syncRequests?.[btn.dataset.syncReq]; if (!req) return;
         const act = btn.dataset.act; req.status = act; saveState(); renderPendingRequests();
         if (act === "accepted") { await sendChatDataResponseForRequest(req); showToast("Chat Sync Sent", `Sent chat history to ${req.fromName || req.from}.`); }
+      }));
+      box.querySelectorAll("button[data-trf-req]").forEach(btn => btn.addEventListener("click", async () => {
+        const req = state.transferRequests?.[btn.dataset.trfReq]; if (!req) return;
+        req.status = btn.dataset.act; saveState(); renderPendingRequests();
+        await postSignal({ type: "account_transfer_reply", req_id: req.reqId, from: state.me.id, to: req.targetId, status: req.status });
       }));
     }
 
@@ -2973,18 +3224,29 @@
     function openMessageOptions(msg) {
       const within10Min = (Date.now() - normalizeTs(msg.ts)) <= EDIT_DELETE_ALL_WINDOW_MS;
       const canEditOrDeleteAll = Boolean(msg.fromMe && within10Min && !msg.deletedForAll);
+      const hasImgs = Boolean(msg.image || msg.hasImage || (msg.imageRefs && msg.imageRefs.length) || (msg.images && msg.images.length));
       const buttons = [
         { label: "Reply", variant: "secondary", onClick: () => setReplyTarget(msg) },
         { label: "Delete for me", variant: "secondary", onClick: async () => { msg.deletedForMe = true; await chatlyStorage.deleteMedia(state.me.id, msg.id, "image", msg.imageRef); await chatlyStorage.deleteMedia(state.me.id, msg.id, "audio", msg.audioRef); saveState(); renderChat(); } }
       ];
+      if (hasImgs && !msg.deletedForAll) {
+        buttons.push({
+          label: "Save to Gallery",
+          variant: "ok",
+          onClick: async () => {
+            const imgs = await getMessageImages(state.me.id, msg);
+            for (const src of imgs) await saveImageToGallery(src, "Saved");
+          }
+        });
+      }
       if (msg.fromMe) {
-        if ((!msg.image && !msg.hasImage && !msg.audio && !msg.hasAudio) || msg.text) buttons.push({ label: within10Min ? "Edit" : "Edit (10m limit passed)", variant: "secondary", disabled: !canEditOrDeleteAll, onClick: () => startEditTarget(msg) });
+        if ((!hasImgs && !msg.audio && !msg.hasAudio) || msg.text) buttons.push({ label: within10Min ? "Edit" : "Edit (10m limit passed)", variant: "secondary", disabled: !canEditOrDeleteAll, onClick: () => startEditTarget(msg) });
         buttons.push({
           label: within10Min ? "Delete for everyone" : "Delete for everyone (10m limit passed)", variant: "danger", disabled: !canEditOrDeleteAll,
           onClick: async () => {
             const serial = bumpSyncSerial(state); recordTombstone(state, "msg", msg.id, serial);
             await chatlyStorage.deleteMedia(state.me.id, msg.id, "image", msg.imageRef); await chatlyStorage.deleteMedia(state.me.id, msg.id, "audio", msg.audioRef);
-            msg.deletedForAll = true; msg.text = "This message was deleted"; msg.image = null; msg.audio = null; msg.hasImage = false; msg.hasAudio = false;
+            msg.deletedForAll = true; msg.text = "This message was deleted"; msg.image = null; msg.images = null; msg.audio = null; msg.hasImage = false; msg.hasAudio = false;
             saveState(); renderChat();
             const delTargets = activeChat.kind === "friend" ? [normalizeId(activeChat.id)] : (state.groups[activeChat.id]?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(state.groups[activeChat.id]?.banned || []).map(normalizeId).includes(id));
             for (const targetId of delTargets) await postSignal({ type: "msg_del_all", from: state.me.id, to: targetId, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id, sync_serial: serial });
@@ -3006,11 +3268,12 @@
     function renderChat() {
       syncChatShellMode();
       const listView = document.getElementById("chatsListView"), view = document.getElementById("activeChatView");
-      if (!state || !activeChat) { view.classList.remove("active"); listView.style.display = "block"; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); lastRenderedChatKey = null; syncChatShellMode(); return; }
+      if (!state || !activeChat) { view.classList.remove("active"); listView.style.display = "block"; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); lastRenderedChatKey = null; syncChatShellMode(); return; }
       const currentKey = getChatKey(activeChat.kind, activeChat.id), isSwitchingChat = lastRenderedChatKey !== currentKey;
       lastRenderedChatKey = currentKey; listView.style.display = "none"; view.classList.add("active");
       const banner = document.getElementById("blockBanner"), composer = document.getElementById("composerRow"), groupMenuBtn = document.getElementById("groupMenuBtn");
       document.getElementById("muteChatBtn").textContent = isChatMuted(currentKey) ? "🔇" : "🔕";
+      document.getElementById("lockChatBtn").textContent = state.lockedChats?.[currentKey] ? "🔓" : "🔒";
       updateChatSyncUi();
       let canSend = true; banner.style.display = "none"; banner.innerHTML = ""; groupMenuBtn.style.display = "none";
       if (activeChat.kind === "friend") {
@@ -3041,12 +3304,25 @@
         }
         if (m.deletedForAll) { const d = document.createElement("div"); d.textContent = "This message was deleted"; bubble.appendChild(d); }
         else {
-          if (m.image || m.hasImage) {
-            const imgEl = document.createElement("img"); imgEl.className = "chat-image"; imgEl.alt = "Sent photo";
-            const loadImgSrc = async () => { if (m.image) return m.image; const loaded = await chatlyStorage.readMedia(state.me.id, m.id, "image", m.imageRef); if (loaded) m.image = loaded; return loaded; };
-            if (m.image) imgEl.src = m.image; else void loadImgSrc().then(src => { if (src && imgEl.isConnected) imgEl.src = src; });
-            imgEl.addEventListener("click", async e => { e.stopPropagation(); const src = await loadImgSrc(); if (src) openImageViewer(src); });
-            bubble.appendChild(imgEl);
+          const hasImgs = Boolean(m.image || m.hasImage || (m.imageRefs && m.imageRefs.length) || (m.images && m.images.length));
+          if (hasImgs) {
+            const grid = document.createElement("div"); grid.className = "chat-images-grid";
+            const renderImgs = imgs => {
+              grid.innerHTML = "";
+              (imgs || []).forEach(src => {
+                if (!src) return;
+                const imgWrap = document.createElement("div"); imgWrap.className = "chat-img-wrap";
+                const imgEl = document.createElement("img"); imgEl.className = "chat-image"; imgEl.alt = "Sent photo"; imgEl.src = src;
+                imgEl.addEventListener("click", e => { e.stopPropagation(); openImageViewer(src); });
+                const saveBtn = document.createElement("button"); saveBtn.type = "button"; saveBtn.className = "save-gallery-btn"; saveBtn.title = "Save to Gallery"; saveBtn.textContent = "⬇";
+                saveBtn.addEventListener("click", async e => { e.stopPropagation(); await saveImageToGallery(src, "Saved"); });
+                imgWrap.appendChild(imgEl); imgWrap.appendChild(saveBtn); grid.appendChild(imgWrap);
+              });
+            };
+            if (Array.isArray(m.images) && m.images.length) renderImgs(m.images);
+            else if (m.image) renderImgs([m.image]);
+            void getMessageImages(state.me.id, m).then(imgs => { if (imgs.length && grid.isConnected) renderImgs(imgs); });
+            bubble.appendChild(grid);
           }
           if (m.audio || m.hasAudio) bubble.appendChild(buildVoicePlayerElement(m));
           if (m.text) { const t = document.createElement("div"); t.textContent = m.text; bubble.appendChild(t); }
@@ -3079,7 +3355,7 @@
     function switchToTab(tabId) {
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
       document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === tabId));
-      if (tabId !== "chatsTab") { activeChat = null; cleanupRecorder(); renderChat(); }
+      if (tabId !== "chatsTab") { activeChat = null; cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); renderChat(); }
       renderAll();
     }
 
@@ -3121,17 +3397,34 @@
       const listEl = document.getElementById("recycleBinList"), entries = Object.entries(store.recycleBin || {});
       listEl.innerHTML = entries.length ? entries.map(([id, entry]) => {
         const acc = entry.account || {}, daysLeft = Math.max(1, Math.ceil((RECYCLE_BIN_TTL_MS - (Date.now() - Number(entry.deletedAt || Date.now()))) / (24 * 60 * 60 * 1000)));
-        return `<div class="req-item"><div style="min-width:0;"><div style="font-weight:700;font-size:14px;">${escapeHtml(acc.me?.name || id)}</div><div class="small-note" style="font-family:monospace;">${escapeHtml(id)} · ${daysLeft}d left</div></div><button class="btn ok recover-acc-btn" data-recover-id="${escapeHtml(id)}" type="button" style="padding:6px 10px;">Recover</button></div>`;
+        return `<div class="req-item"><div style="min-width:0;"><div style="font-weight:700;font-size:14px;">${escapeHtml(acc.me?.name || id)}</div><div class="small-note" style="font-family:monospace;">${escapeHtml(id)} · ${daysLeft}d left</div></div><div class="row"><button class="btn ok recover-acc-btn" data-recover-id="${escapeHtml(id)}" type="button" style="padding:6px 10px;">Recover</button><button class="btn danger purge-acc-btn" data-purge-id="${escapeHtml(id)}" type="button" style="padding:6px 10px;">Delete</button></div></div>`;
       }).join("") : `<div class="small-note">Recycle Bin is empty.</div>`;
       listEl.querySelectorAll(".recover-acc-btn").forEach(btn => btn.addEventListener("click", () => recoverAccountFromRecycleBin(btn.dataset.recoverId)));
+      listEl.querySelectorAll(".purge-acc-btn").forEach(btn => btn.addEventListener("click", () => permanentlyDeleteFromRecycleBin(btn.dataset.purgeId)));
       document.getElementById("recycleBinModal").classList.add("active");
+    }
+
+    async function permanentlyDeleteFromRecycleBin(accId) {
+      const id = normalizeId(accId);
+      if (!store.recycleBin?.[id]) return;
+      const ok = await openConfirmModal({
+        title: "Permanently Delete Account",
+        message: `Permanently delete ${id} from the Recycle Bin? This cannot be undone.`,
+        confirmText: "Delete Forever",
+        variant: "danger"
+      });
+      if (!ok) return;
+      delete store.recycleBin[id];
+      await chatlyStorage.deleteAccount(id);
+      await persistAccountsStore();
+      openRecycleBinModal();
     }
 
     function recoverAccountFromRecycleBin(accId) {
       const id = normalizeId(accId), entry = store.recycleBin[id]; if (!entry?.account) return;
       store.accounts[id] = normalizeAccountState(entry.account, id); delete store.recycleBin[id];
       store.activeId = id; state = store.accounts[id];
-      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false;
       void persistAccountsStore(id);
       document.getElementById("recycleBinModal").classList.remove("active"); document.getElementById("accountModal").classList.remove("active");
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
@@ -3139,7 +3432,7 @@
 
     function switchToAccount(accId) {
       const id = normalizeId(accId); if (!store.accounts[id]) return;
-      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false;
       store.activeId = id; state = normalizeAccountState(store.accounts[id], id);
       void persistAccountsStore(id); document.getElementById("accountModal").classList.remove("active");
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
@@ -3151,19 +3444,23 @@
       while (store.accounts[id] || store.recycleBin[id]) id = randomId();
       const newAcc = createEmptyAccountState(id, cleaned, true);
       store.accounts[id] = newAcc; store.activeId = id; state = newAcc;
-      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false;
       void persistAccountsStore(id); document.getElementById("accountModal").classList.remove("active"); document.getElementById("newAccountNameInput").value = "";
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
     }
 
     function logoutCurrentAccount() {
       if (state) saveState(); if (pollTimer) clearTimeout(pollTimer);
-      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false;
       state = null; store.activeId = null; void persistAccountsStore(); renderAll(); openAccountModal(false);
     }
 
-    function openChat(kind, id) {
+    async function openChat(kind, id) {
       const cleanId = kind === "friend" ? normalizeId(id) : id, chatKey = getChatKey(kind, cleanId);
+      if (state?.lockedChats?.[chatKey]) {
+        const ok = await ensurePinConfiguredOrVerify("chat", { allowSet: false });
+        if (!ok) return;
+      }
       activeChat = { kind, id: cleanId }; delete state.hiddenChats[chatKey]; state.unreadCounts[chatKey] = 0;
       clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); unreadBelowCount = 0; isUserScrolledUp = false;
       switchToTab("chatsTab");
@@ -3196,14 +3493,21 @@
       setFriendStatusNote(res.ok ? `Queued request #${res.data?.packet_id ?? "?"} to ${target}.` : `Saved locally, relay send failed (${res.error || res.status}).`, !res.ok);
     }
 
-    async function sendChatPayload({ text = "", image = null, audio = null }) {
-      if (!state || !activeChat || (!text && !image && !audio)) return;
+    async function sendChatPayload({ text = "", image = null, images = null, audio = null }) {
+      if (!state || !activeChat || (!text && !image && !(images && images.length) && !audio)) return;
+      const imgs = Array.isArray(images) && images.length ? images.slice(0, MAX_IMAGES_PER_MESSAGE) : (image ? [image] : []);
+      const primaryImage = imgs[0] || null;
       const msgId = "MSG-" + Date.now() + "-" + Math.floor(Math.random() * 10000), ts = Date.now(), msgs = getMessages(activeChat.kind, activeChat.id), currentReply = replyDraft;
-      const msgObj = { id: msgId, from: state.me.id, fromName: getDisplayName(state.me.id), fromMe: true, text, image, audio, replyTo: currentReply, edited: false, deletedForAll: false, deletedForMe: false, editSerial: Number(state.syncSerial || 0), ts };
+      const msgObj = {
+        id: msgId, from: state.me.id, fromName: getDisplayName(state.me.id), fromMe: true,
+        text, image: primaryImage, images: imgs.length ? imgs : null, audio, replyTo: currentReply,
+        edited: false, deletedForAll: false, deletedForMe: false, editSerial: Number(state.syncSerial || 0), ts
+      };
       await persistMessageMedia(state.me.id, msgObj); appendMessageUnique(msgs, msgObj);
+      stagedImages = []; renderStagedMediaBar();
       clearReplyTarget(); unreadBelowCount = 0; isUserScrolledUp = false; markActive(); renderChat(); resetCapsAndKeepFocused();
 
-      const plaintextObj = { text, image, audio, reply_to: currentReply };
+      const plaintextObj = { text, image: primaryImage, images: imgs.length ? imgs : null, audio, reply_to: currentReply };
       if (activeChat.kind === "friend") {
         const peerId = normalizeId(activeChat.id);
         const basePayload = { type: "chat", msg_id: msgId, from: state.me.id, from_name: getDisplayName(state.me.id), to: peerId, sync_serial: Number(state.syncSerial || 0), ts };
@@ -3239,29 +3543,134 @@
     msgInputEl.addEventListener("input", autoGrowComposer);
     msgInputEl.addEventListener("keydown", async e => {
       if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault(); const text = msgInputEl.value.trim(); if (!text || !activeChat) return;
+        e.preventDefault(); const text = msgInputEl.value.trim(); if (!activeChat) return;
         if (editingMsg) { await commitEditedMessage(text); return; }
-        msgInputEl.value = ""; autoGrowComposer(); resetCapsAndKeepFocused(); await sendChatPayload({ text });
+        if (!text && !stagedImages.length) return;
+        const imgs = stagedImages.slice(0, MAX_IMAGES_PER_MESSAGE);
+        msgInputEl.value = ""; autoGrowComposer(); resetCapsAndKeepFocused();
+        await sendChatPayload({ text, images: imgs });
       }
     });
     const voiceOrSendBtn = document.getElementById("voiceOrSendBtn");
-    voiceOrSendBtn.addEventListener("pointerdown", e => { if (msgInputEl.value.trim() || editingMsg) { e.preventDefault(); resetCapsAndKeepFocused(); } });
+    voiceOrSendBtn.addEventListener("pointerdown", e => { if (msgInputEl.value.trim() || stagedImages.length || editingMsg) { e.preventDefault(); resetCapsAndKeepFocused(); } });
     voiceOrSendBtn.addEventListener("click", async () => {
       const text = msgInputEl.value.trim();
       if (editingMsg) { if (text) await commitEditedMessage(text); }
-      else if (text) { if (!activeChat) return; msgInputEl.value = ""; autoGrowComposer(); resetCapsAndKeepFocused(); await sendChatPayload({ text }); }
+      else if (text || stagedImages.length) {
+        if (!activeChat) return;
+        const imgs = stagedImages.slice(0, MAX_IMAGES_PER_MESSAGE);
+        msgInputEl.value = ""; autoGrowComposer(); resetCapsAndKeepFocused();
+        await sendChatPayload({ text, images: imgs });
+      }
       else if (mediaRecorder && mediaRecorder.state === "recording") stopVoiceRecording("send");
       else startVoiceRecording();
     });
 
     document.getElementById("pickImageBtn").addEventListener("click", () => { if (activeChat) document.getElementById("imageFileInput").click(); });
     document.getElementById("imageFileInput").addEventListener("change", async e => {
-      const file = e.target.files?.[0]; e.target.value = ""; if (!file || !activeChat) return;
-      try { const dataUrl = await compressImageFile(file); const caption = msgInputEl.value.trim(); msgInputEl.value = ""; autoGrowComposer(); await sendChatPayload({ text: caption, image: dataUrl }); }
-      catch (_) { alert("Could not load that image."); }
+      const files = Array.from(e.target.files || []); e.target.value = ""; if (!files.length || !activeChat) return;
+      const slots = Math.max(0, MAX_IMAGES_PER_MESSAGE - stagedImages.length);
+      if (!slots) { alert(`Maximum ${MAX_IMAGES_PER_MESSAGE} images per message.`); return; }
+      for (const file of files.slice(0, slots)) {
+        try { stagedImages.push(await compressImageFile(file)); }
+        catch (_) { alert("Could not load one of the images."); }
+      }
+      renderStagedMediaBar(); updateComposerIcon();
     });
+    document.getElementById("clearStagedMediaBtn").addEventListener("click", () => { stagedImages = []; renderStagedMediaBar(); updateComposerIcon(); });
     document.getElementById("cancelRecBtn").addEventListener("click", () => stopVoiceRecording("cancel"));
     document.getElementById("sendRecBtn").addEventListener("click", () => stopVoiceRecording("send"));
+
+    document.getElementById("lockChatBtn").addEventListener("click", async () => {
+      if (!state || !activeChat) return;
+      const chatKey = getChatKey(activeChat.kind, activeChat.id);
+      if (state.lockedChats?.[chatKey]) {
+        const ok = await ensurePinConfiguredOrVerify("chat", { allowSet: false });
+        if (!ok) return;
+        delete state.lockedChats[chatKey];
+        saveState(); renderChat(); renderChatsList();
+        showToast("Chat Unlocked", "6-digit lock removed.");
+      } else {
+        const ok = await ensurePinConfiguredOrVerify("chat", { allowSet: true });
+        if (!ok) return;
+        if (!state.lockedChats) state.lockedChats = {};
+        state.lockedChats[chatKey] = true;
+        saveState(); renderChat(); renderChatsList();
+        showToast("Chat Locked", "Protected with your 6-digit PIN.");
+      }
+    });
+
+    document.getElementById("openGalleryBtn").addEventListener("click", openGalleryModal);
+    document.getElementById("closeGalleryModalBtn").addEventListener("click", () => document.getElementById("galleryModal").classList.remove("active"));
+    document.getElementById("galleryPinSettingsBtn").addEventListener("click", async () => { await ensurePinConfiguredOrVerify("gallery", { allowSet: true, forceSet: true }); });
+    document.getElementById("galleryUploadBtn").addEventListener("click", () => document.getElementById("galleryFileInput").click());
+    document.getElementById("galleryFileInput").addEventListener("change", async e => {
+      const files = Array.from(e.target.files || []); e.target.value = "";
+      if (!files.length || !state) return;
+      const album = galleryActiveAlbum === "All" ? "Uploads" : galleryActiveAlbum;
+      for (const file of files) {
+        try { const dataUrl = await compressImageFile(file); await saveImageToGallery(dataUrl, album); }
+        catch (_) { alert("Could not upload one of the gallery photos."); }
+      }
+      renderGalleryModal();
+    });
+    document.getElementById("createAlbumBtn").addEventListener("click", () => {
+      if (!state) return;
+      const name = document.getElementById("newAlbumInput").value.trim();
+      if (!name) return;
+      if (!state.galleryAlbums.includes(name)) state.galleryAlbums.push(name);
+      galleryActiveAlbum = name;
+      document.getElementById("newAlbumInput").value = "";
+      saveState(); renderGalleryModal();
+    });
+    document.getElementById("galleryMoveAlbumBtn").addEventListener("click", () => {
+      if (!state || !gallerySelectedIds.size) return;
+      const targetAlbum = document.getElementById("galleryMoveAlbumSelect").value || "Saved";
+      for (const it of state.galleryItems || []) {
+        if (gallerySelectedIds.has(it.id)) it.album = targetAlbum;
+      }
+      gallerySelectedIds.clear();
+      saveState(); renderGalleryModal();
+    });
+    document.getElementById("galleryDeleteBtn").addEventListener("click", async () => {
+      if (!state || !gallerySelectedIds.size) return;
+      const remaining = [];
+      for (const it of state.galleryItems || []) {
+        if (gallerySelectedIds.has(it.id)) await chatlyStorage.deleteMedia(state.me.id, it.id, "gallery", it.imageRef);
+        else remaining.push(it);
+      }
+      state.galleryItems = remaining;
+      gallerySelectedIds.clear();
+      saveState(); renderGalleryModal();
+    });
+    document.getElementById("galleryShareBtn").addEventListener("click", async () => {
+      if (!state || !gallerySelectedIds.size) return;
+      const ok = await ensurePinConfiguredOrVerify("gallery", { allowSet: false });
+      if (!ok) return;
+      const chosen = [];
+      for (const it of state.galleryItems || []) {
+        if (!gallerySelectedIds.has(it.id)) continue;
+        const src = await getGalleryItemDataUrl(it);
+        if (src) chosen.push(src);
+        if (chosen.length >= MAX_IMAGES_PER_MESSAGE) break;
+      }
+      gallerySelectedIds.clear();
+      document.getElementById("galleryModal").classList.remove("active");
+      if (!chosen.length) return;
+      stagedImages = chosen;
+      switchToTab("chatsTab");
+      const firstFriend = Object.values(state.contacts).find(c => c.state === "accepted" && !c.unfriended && !c.blockedByMe);
+      const firstGroup = Object.values(state.groups).find(g => !(g.banned || []).includes(state.me.id) && (g.members || []).includes(state.me.id));
+      if (!activeChat) {
+        if (firstFriend) await openChat("friend", firstFriend.id);
+        else if (firstGroup) await openChat("group", firstGroup.id);
+      }
+      renderStagedMediaBar();
+      updateComposerIcon();
+      showToast("Ready to Share", "Add a caption or tap Send.");
+    });
+
+    document.getElementById("requestAccountTransferBtn").addEventListener("click", requestAccountTransfer);
 
     document.getElementById("requestHistoryBtn").addEventListener("click", requestChatDataForActiveChat);
 
@@ -3309,7 +3718,7 @@
       for (const memberId of targets) await postSignal({ type: isOwner ? "group_delete" : "group_leave", from: state.me.id, to: memberId, group_id: gid, sync_serial: serial });
     }
 
-    document.getElementById("backToChatsBtn").addEventListener("click", () => { activeChat = null; cleanupRecorder(); renderChat(); renderChatsList(); });
+    document.getElementById("backToChatsBtn").addEventListener("click", () => { activeChat = null; cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); renderChat(); renderChatsList(); });
     document.getElementById("clearChatBtn").addEventListener("click", async () => {
       if (!activeChat) return;
       const confirmed = await openConfirmModal({
@@ -3410,24 +3819,3 @@
 </body>
 
 </html>
-```[cite: 18]
-
-### Verification & Next Steps
-
-<Steps>
-  <Step subtitle="Relay repo root" title="Save the bundle as server/index.html">
-    Write the HTML above to `server/index.html` next to `app_4.py` so `_load_ui_bundle()` picks it up first[cite: 15,
-    18].
-    *Verification:* `server\index.html` exists and is non-empty.
-  </Step>
-  <Step subtitle="Render" title="Redeploy the relay and check /health">
-    Push and redeploy your relay service, then confirm it serves the new bundle without errors.
-    *Verification:* `GET /health` returns `"ok": true`, and `GET /ui/bundle` returns `200` with a `sha256` matching
-    `server/index.html`[cite: 15, 18].
-  </Step>
-  <Step subtitle="Web or Android APK" title="Sync and test in the app">
-    Open Chatly, go to **Profile → Re-feed UI** (or rebuild/install the `.apk` if `www/index.html` was also updated),
-    and verify the UI reloads cleanly[cite: 18].
-    *Verification:* The header shows your account/ID without a console error or blank screen.
-  </Step>
-</Steps>
