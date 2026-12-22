@@ -3,13 +3,13 @@ import os
 import threading
 import time
 import uuid
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, make_response, request, send_from_directory
 
 app = Flask(__name__)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 RELAY_BOOT_ID = str(uuid.uuid4())
-REFEED_COOLDOWN_SEC = 180          # 3 minutes
+REFEED_COOLDOWN_SEC = 180          # 3 minutes (manual re-feed button)
 CHAT_SYNC_COOLDOWN_SEC = 300     # 5 minutes per chat
 MAX_QUEUE_PER_USER = 500
 PEER_TTL_SEC = 7 * 86400           # 7 days
@@ -41,7 +41,7 @@ def _client_key() -> str:
 
 
 def _prune_cooldowns_and_peers(now: float) -> None:
-    expired_refeed = [k for k, ts in REFEED_LAST_AT.items() if (now - ts) > REFEED_COOLDOWN_SEC * 4]
+    expired_refeed = [k for k, ts in REFEED_LAST_AT.items() if (now - ts) > max(REFEED_COOLDOWN_SEC * 4, 3600)]
     for k in expired_refeed:
         del REFEED_LAST_AT[k]
 
@@ -57,8 +57,8 @@ def _prune_cooldowns_and_peers(now: float) -> None:
 
 def _load_ui_bundle():
     candidates = [
-        os.path.join(BASE_DIR, "index.html"),
         os.path.join(BASE_DIR, "server", "index.html"),
+        os.path.join(BASE_DIR, "index.html"),
         os.path.join(BASE_DIR, "templates", "index.html"),
         os.path.join(BASE_DIR, "static", "index.html"),
     ]
@@ -75,13 +75,20 @@ def _load_ui_bundle():
 @app.after_request
 def add_cors_headers(resp):
     resp.headers["Access-Control-Allow-Origin"] = "*"
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, If-None-Match"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     return resp
 
 
 @app.route("/", methods=["GET"])
 def root():
+    html, sha, _ = _load_ui_bundle()
+    if html is not None:
+        resp = make_response(html, 200)
+        resp.headers["Content-Type"] = "text/html; charset=utf-8"
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["ETag"] = f'"{sha}"'
+        return resp
     html_path = os.path.join(BASE_DIR, "index.html")
     if os.path.isfile(html_path):
         return send_from_directory(BASE_DIR, "index.html")
@@ -272,26 +279,34 @@ def chat_sync_request():
 def ui_bundle():
     if request.method == "OPTIONS":
         return ("", 204)
-    client_key = _client_key()
-    now = time.time()
-    with LOCK:
-        _prune_cooldowns_and_peers(now)
-        last_ts = REFEED_LAST_AT.get(client_key, 0.0)
-        elapsed = now - last_ts
-        if last_ts and elapsed < REFEED_COOLDOWN_SEC:
-            rem = REFEED_COOLDOWN_SEC - elapsed
-            return jsonify({
-                "error": "refeed_cooldown",
-                "retry_after": int(rem),
-                "retry_after_ms": int(rem * 1000),
-            }), 429
 
     html, sha, version = _load_ui_bundle()
     if not html:
         return jsonify({"error": "index.html not found on relay"}), 404
 
-    with LOCK:
-        REFEED_LAST_AT[client_key] = time.time()
+    if_none_match = (request.headers.get("If-None-Match") or "").strip().strip('"').lower()
+    if if_none_match and if_none_match == sha.lower():
+        resp = make_response("", 304)
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["ETag"] = f'"{sha}"'
+        return resp
+
+    is_manual = request.args.get("manual") == "1"
+    client_key = _client_key()
+    now = time.time()
+    if is_manual:
+        with LOCK:
+            _prune_cooldowns_and_peers(now)
+            last_ts = REFEED_LAST_AT.get(client_key, 0.0)
+            elapsed = now - last_ts
+            if last_ts and elapsed < REFEED_COOLDOWN_SEC:
+                rem = REFEED_COOLDOWN_SEC - elapsed
+                return jsonify({
+                    "error": "refeed_cooldown",
+                    "retry_after": int(rem),
+                    "retry_after_ms": int(rem * 1000),
+                }), 429
+            REFEED_LAST_AT[client_key] = now
 
     resp = jsonify({
         "ok": True,
@@ -300,6 +315,7 @@ def ui_bundle():
         "html": html,
     })
     resp.headers["Cache-Control"] = "no-store"
+    resp.headers["ETag"] = f'"{sha}"'
     return resp
 
 
