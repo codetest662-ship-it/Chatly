@@ -53,11 +53,14 @@
     }
 
     .app-shell.in-chat header,
-    .app-shell.in-chat nav.tabs {
+    .app-shell.in-chat nav.tabs,
+    .app-shell.in-gallery header,
+    .app-shell.in-gallery nav.tabs {
       display: none;
     }
 
-    .app-shell.in-chat main {
+    .app-shell.in-chat main,
+    .app-shell.in-gallery main {
       padding: 0;
       gap: 0;
     }
@@ -241,6 +244,37 @@
     select:focus,
     textarea:focus {
       border-color: var(--accent);
+    }
+
+    .pin-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      width: 100%;
+    }
+
+    .pin-input-wrap input {
+      padding-right: 46px;
+    }
+
+    .pin-eye-btn {
+      position: absolute;
+      right: 8px;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+
+    .pin-eye-btn:hover,
+    .pin-eye-btn.active {
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.08);
     }
 
     .row {
@@ -623,11 +657,52 @@
     }
     .checkbox-row input[type="checkbox"] { width: auto; }
 
+    /* Full-screen Gallery Screen */
+    .gallery-screen {
+      position: fixed;
+      inset: 0;
+      background: var(--bg);
+      display: none;
+      flex-direction: column;
+      z-index: 80;
+      height: 100dvh;
+      width: 100vw;
+      overflow: hidden;
+    }
+    .gallery-screen.active { display: flex; }
+
+    .gallery-topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: calc(10px + var(--sat)) 12px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .gallery-controls {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .gallery-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 12px calc(18px + var(--sab));
+      min-height: 0;
+    }
+
     .gallery-grid {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
       gap: 8px;
-      margin-top: 8px;
     }
     .gallery-tile {
       position: relative;
@@ -639,10 +714,42 @@
       cursor: pointer;
     }
     .gallery-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .gallery-tile.selected { outline: 2px solid var(--accent); }
+    .gallery-tile.selected { outline: 3px solid var(--accent); }
+    .gallery-tile-check {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      background: rgba(11, 15, 23, 0.72);
+      border: 1.5px solid rgba(255, 255, 255, 0.65);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+    }
+    .gallery-tile.selected .gallery-tile-check {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+    .gallery-tile-meta {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 4px 6px;
+      background: linear-gradient(transparent, rgba(0, 0, 0, 0.78));
+      font-size: 10px;
+      color: #e2e8f0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     .gallery-album-chip {
-      font-size: 11px;
-      padding: 5px 10px;
+      font-size: 12px;
+      padding: 6px 12px;
       border-radius: 999px;
       background: var(--surface-2);
       border: 1px solid var(--border);
@@ -867,40 +974,86 @@
     </main>
   </div>
 
-  <div class="modal-backdrop" id="galleryModal">
-    <div class="modal-card" style="max-width:460px;">
-      <div class="between">
-        <h3>Locked Gallery</h3>
-        <div class="row">
-          <button class="btn secondary" id="galleryUploadBtn" type="button" style="padding:5px 10px;">+ Upload</button>
-          <button class="btn secondary" id="galleryPinSettingsBtn" type="button" style="padding:5px 10px;">PIN</button>
-          <button class="btn secondary" id="closeGalleryModalBtn" type="button" style="padding:5px 10px;">✕</button>
+  <!-- Full-Screen Locked Gallery Screen -->
+  <div class="gallery-screen" id="galleryScreen">
+    <div class="gallery-topbar">
+      <div class="row" style="gap:8px;min-width:0;">
+        <button class="btn secondary" id="closeGalleryBtn" type="button" style="padding:6px 10px;">←</button>
+        <div style="min-width:0;">
+          <div id="galleryScreenTitle" style="font-weight:700;font-size:15px;">Locked Gallery</div>
+          <div class="small-note" id="galleryScreenSub">30-day recycle bin enabled</div>
         </div>
       </div>
-      <input type="file" id="galleryFileInput" accept="image/*" multiple style="display:none;" />
+      <div class="row" style="gap:6px;">
+        <button class="btn secondary" id="galleryToggleBinBtn" type="button" style="padding:6px 10px;">🗑 Bin <span class="red-badge" id="galleryBinBadge" style="display:none;">0</span></button>
+        <button class="btn secondary" id="galleryUploadBtn" type="button" style="padding:6px 10px;">+ Upload</button>
+        <button class="btn secondary" id="galleryPinSettingsBtn" type="button" style="padding:6px 10px;">PIN</button>
+      </div>
+    </div>
+
+    <input type="file" id="galleryFileInput" accept="image/*" multiple style="display:none;" />
+
+    <div class="gallery-controls" id="galleryAlbumsControls">
       <div class="row" style="gap:6px;">
         <input id="newAlbumInput" placeholder="New album name..." style="padding:8px 10px;font-size:13px;" />
         <button class="btn secondary" id="createAlbumBtn" type="button" style="padding:8px 10px;">Add Album</button>
       </div>
       <div id="galleryAlbumsBar" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;"></div>
-      <div id="gallerySelectionBar" class="between" style="display:none;background:var(--surface-2);padding:8px 10px;border-radius:10px;">
-        <span class="small-note" id="gallerySelectedCount" style="color:#9ec0ff;font-weight:700;">0 selected</span>
+    </div>
+
+    <div class="gallery-controls" id="gallerySelectionBar" style="display:none;">
+      <div class="between">
         <div class="row" style="gap:6px;">
+          <span class="small-note" id="gallerySelectedCount" style="color:#9ec0ff;font-weight:700;">0 selected</span>
+          <button class="btn secondary" id="gallerySelectAllBtn" type="button" style="padding:4px 8px;font-size:12px;">Select All</button>
+          <button class="btn secondary" id="galleryClearSelectBtn" type="button" style="padding:4px 8px;font-size:12px;">Clear</button>
+        </div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end;">
           <select id="galleryMoveAlbumSelect" style="width:auto;padding:5px 8px;font-size:12px;"></select>
-          <button class="btn secondary" id="galleryMoveAlbumBtn" type="button" style="padding:5px 8px;">Move</button>
-          <button class="btn ok" id="galleryShareBtn" type="button" style="padding:5px 8px;">Share</button>
-          <button class="btn danger" id="galleryDeleteBtn" type="button" style="padding:5px 8px;">Delete</button>
+          <button class="btn secondary" id="galleryMoveAlbumBtn" type="button" style="padding:5px 9px;font-size:12px;">Move</button>
+          <button class="btn ok" id="galleryShareBtn" type="button" style="padding:5px 9px;font-size:12px;">Share</button>
+          <button class="btn danger" id="galleryDeleteBtn" type="button" style="padding:5px 9px;font-size:12px;">Delete</button>
         </div>
       </div>
+    </div>
+
+    <div class="gallery-controls" id="galleryBinSelectionBar" style="display:none;">
+      <div class="between">
+        <div class="row" style="gap:6px;">
+          <span class="small-note" id="galleryBinSelectedCount" style="color:#fcd34d;font-weight:700;">0 selected</span>
+          <button class="btn secondary" id="galleryBinSelectAllBtn" type="button" style="padding:4px 8px;font-size:12px;">Select All</button>
+          <button class="btn secondary" id="galleryBinClearSelectBtn" type="button" style="padding:4px 8px;font-size:12px;">Clear</button>
+        </div>
+        <div class="row" style="gap:6px;">
+          <button class="btn ok" id="galleryRestoreBtn" type="button" style="padding:5px 10px;font-size:12px;">Restore</button>
+          <button class="btn danger" id="galleryPurgeBtn" type="button" style="padding:5px 10px;font-size:12px;">Delete Forever</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="gallery-body">
       <div id="galleryGrid" class="gallery-grid"></div>
     </div>
   </div>
 
+  <!-- PIN Modal with Eye Toggle -->
   <div class="modal-backdrop" id="pinModal">
     <div class="modal-card">
       <h3 id="pinModalTitle">6-Digit PIN</h3>
       <p id="pinModalSubtitle" class="small-note" style="margin:0;"></p>
-      <input id="pinModalInput" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" autocomplete="off" style="text-align:center;letter-spacing:0.35em;font-size:20px;" />
+      <div class="pin-input-wrap">
+        <input id="pinModalInput" type="password" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" placeholder="••••••" autocomplete="off" style="text-align:center;letter-spacing:0.35em;font-size:20px;" />
+        <button class="pin-eye-btn" id="pinEyeBtn" type="button" title="Show or hide PIN" aria-label="Show or hide PIN" aria-pressed="false">
+          <svg id="pinEyeOpenIcon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+            <circle cx="12" cy="12" r="3"></circle>
+          </svg>
+          <svg id="pinEyeClosedIcon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none;">
+            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
+            <line x1="1" y1="1" x2="23" y2="23"></line>
+          </svg>
+        </button>
+      </div>
       <div id="pinModalError" class="status-note err" style="display:none;"></div>
       <div class="row" style="justify-content:flex-end;">
         <button class="btn secondary" id="pinModalCancelBtn" type="button">Cancel</button>
@@ -1102,7 +1255,8 @@
         galleryPinHash: "",
         chatPinHash: "",
         galleryAlbums: ["All"],
-        galleryItems: []
+        galleryItems: [],
+        galleryRecycleBin: []
       };
     }
 
@@ -1136,7 +1290,8 @@
         galleryPinHash: String(raw?.galleryPinHash || ""),
         chatPinHash: String(raw?.chatPinHash || ""),
         galleryAlbums: albums,
-        galleryItems: Array.isArray(raw?.galleryItems) ? raw.galleryItems : []
+        galleryItems: Array.isArray(raw?.galleryItems) ? raw.galleryItems : [],
+        galleryRecycleBin: Array.isArray(raw?.galleryRecycleBin) ? raw.galleryRecycleBin : []
       };
     }
 
@@ -1170,6 +1325,20 @@
         else changed = true;
       }
       return { bin: next, changed };
+    }
+
+    function pruneGalleryRecycleBin(acc) {
+      if (!acc || !Array.isArray(acc.galleryRecycleBin)) return [];
+      const now = Date.now();
+      const kept = [];
+      const expired = [];
+      for (const item of acc.galleryRecycleBin) {
+        const deletedAt = Number(item?.deletedAt || 0);
+        if (deletedAt > 0 && (now - deletedAt) >= RECYCLE_BIN_TTL_MS) expired.push(item);
+        else kept.push(item);
+      }
+      acc.galleryRecycleBin = kept;
+      return expired;
     }
 
     const mediaCache = new Map();
@@ -1367,6 +1536,19 @@
       }
     };
 
+    function slimGalleryList(accId, list) {
+      return (list || []).map(item => {
+        const copy = { ...item };
+        if (typeof copy.image === "string" && copy.image.startsWith("data:")) {
+          mediaCache.set(mediaKey(accId, copy.id, "gallery"), copy.image);
+          copy.hasImage = true;
+          copy.imageRef = copy.imageRef || `media/${safeFilePart(accId)}/${safeFilePart(copy.id)}_gallery.b64`;
+          delete copy.image;
+        }
+        return copy;
+      });
+    }
+
     function buildSlimAccountForStorage(acc) {
       const normalized = normalizeAccountState(acc, acc?.me?.id);
       const slimMessages = {};
@@ -1399,17 +1581,12 @@
           return copy;
         });
       }
-      const slimGallery = (normalized.galleryItems || []).map(item => {
-        const copy = { ...item };
-        if (typeof copy.image === "string" && copy.image.startsWith("data:")) {
-          mediaCache.set(mediaKey(normalized.me.id, copy.id, "gallery"), copy.image);
-          copy.hasImage = true;
-          copy.imageRef = copy.imageRef || `media/${safeFilePart(normalized.me.id)}/${safeFilePart(copy.id)}_gallery.b64`;
-          delete copy.image;
-        }
-        return copy;
-      });
-      return { ...normalized, messages: slimMessages, galleryItems: slimGallery };
+      return {
+        ...normalized,
+        messages: slimMessages,
+        galleryItems: slimGalleryList(normalized.me.id, normalized.galleryItems),
+        galleryRecycleBin: slimGalleryList(normalized.me.id, normalized.galleryRecycleBin)
+      };
     }
 
     async function persistMessageMedia(accountId, msg) {
@@ -1523,9 +1700,26 @@
     }
 
     let pinResolver = null;
+    let pinVisible = false;
+    function setPinVisibility(visible) {
+      pinVisible = Boolean(visible);
+      const input = document.getElementById("pinModalInput");
+      const btn = document.getElementById("pinEyeBtn");
+      const openIcon = document.getElementById("pinEyeOpenIcon");
+      const closedIcon = document.getElementById("pinEyeClosedIcon");
+      if (input) input.type = pinVisible ? "text" : "password";
+      if (btn) {
+        btn.classList.toggle("active", pinVisible);
+        btn.setAttribute("aria-pressed", String(pinVisible));
+        btn.title = pinVisible ? "Hide PIN" : "Show PIN";
+      }
+      if (openIcon) openIcon.style.display = pinVisible ? "none" : "block";
+      if (closedIcon) closedIcon.style.display = pinVisible ? "block" : "none";
+    }
     function promptPinModal({ title = "6-Digit PIN", subtitle = "Enter your 6-digit PIN", confirmText = "Confirm" }) {
       return new Promise(resolve => {
         pinResolver = resolve;
+        setPinVisibility(false);
         document.getElementById("pinModalTitle").textContent = title;
         document.getElementById("pinModalSubtitle").textContent = subtitle;
         document.getElementById("pinModalOkBtn").textContent = confirmText;
@@ -1537,10 +1731,16 @@
       });
     }
     function closePinModal(val = null) {
+      setPinVisibility(false);
       document.getElementById("pinModal").classList.remove("active");
       const r = pinResolver; pinResolver = null;
       if (r) r(val);
     }
+    document.getElementById("pinEyeBtn").addEventListener("click", () => {
+      setPinVisibility(!pinVisible);
+      const input = document.getElementById("pinModalInput");
+      input?.focus();
+    });
     document.getElementById("pinModalCancelBtn").addEventListener("click", () => closePinModal(null));
     document.getElementById("pinModalOkBtn").addEventListener("click", () => {
       const pin = document.getElementById("pinModalInput").value.trim();
@@ -1579,8 +1779,16 @@
     }
 
     let galleryUnlockedForSession = false;
+    let galleryScreenOpen = false;
+    let galleryBinMode = false;
     let galleryActiveAlbum = "All";
     const gallerySelectedIds = new Set();
+    const galleryBinSelectedIds = new Set();
+
+    function syncGalleryShellMode() {
+      const shell = document.getElementById("appShell");
+      if (shell) shell.classList.toggle("in-gallery", Boolean(state && galleryScreenOpen));
+    }
 
     async function getGalleryItemDataUrl(item) {
       if (!item || !state) return null;
@@ -1601,33 +1809,98 @@
       showToast("Saved to Gallery", `Added to "${cleanAlbum}" album.`);
     }
 
-    function renderGalleryModal() {
-      if (!state) return;
+    function renderGalleryScreen() {
+      if (!state) {
+        galleryScreenOpen = false;
+        document.getElementById("galleryScreen").classList.remove("active");
+        syncGalleryShellMode();
+        return;
+      }
+      const expired = pruneGalleryRecycleBin(state);
+      if (expired.length) {
+        expired.forEach(it => { void chatlyStorage.deleteMedia(state.me.id, it.id, "gallery", it.imageRef); });
+        saveState();
+      }
+
+      const binItems = state.galleryRecycleBin || [];
+      const binBadge = document.getElementById("galleryBinBadge");
+      binBadge.style.display = binItems.length > 0 ? "inline-grid" : "none";
+      if (binItems.length > 0) binBadge.textContent = String(binItems.length);
+
+      const titleEl = document.getElementById("galleryScreenTitle");
+      const subEl = document.getElementById("galleryScreenSub");
+      const toggleBinBtn = document.getElementById("galleryToggleBinBtn");
+      const albumsControls = document.getElementById("galleryAlbumsControls");
+      const selBar = document.getElementById("gallerySelectionBar");
+      const binSelBar = document.getElementById("galleryBinSelectionBar");
+      const grid = document.getElementById("galleryGrid");
+
+      if (galleryBinMode) {
+        titleEl.textContent = "Gallery Recycle Bin";
+        subEl.textContent = "Items are permanently deleted after 30 days";
+        toggleBinBtn.textContent = "← Gallery";
+        albumsControls.style.display = "none";
+        selBar.style.display = "none";
+
+        const bCount = galleryBinSelectedIds.size;
+        binSelBar.style.display = bCount > 0 ? "flex" : "none";
+        document.getElementById("galleryBinSelectedCount").textContent = `${bCount} selected`;
+
+        if (!binItems.length) {
+          grid.innerHTML = `<div class="small-note" style="grid-column:1/-1;">Recycle Bin is empty.</div>`;
+          return;
+        }
+        grid.innerHTML = binItems.map(it => {
+          const daysLeft = Math.max(1, Math.ceil((RECYCLE_BIN_TTL_MS - (Date.now() - Number(it.deletedAt || Date.now()))) / (24 * 60 * 60 * 1000)));
+          const checked = galleryBinSelectedIds.has(it.id);
+          return `<div class="gallery-tile ${checked ? "selected" : ""}" data-gal-bin-id="${escapeHtml(it.id)}"><img src="" alt="Deleted photo" /><div class="gallery-tile-check">${checked ? "✓" : ""}</div><div class="gallery-tile-meta">${daysLeft}d left</div></div>`;
+        }).join("");
+        grid.querySelectorAll("[data-gal-bin-id]").forEach(tile => {
+          const id = tile.dataset.galBinId;
+          const item = binItems.find(x => x.id === id);
+          const imgEl = tile.querySelector("img");
+          if (item) void getGalleryItemDataUrl(item).then(src => { if (src && imgEl.isConnected) imgEl.src = src; });
+          tile.addEventListener("click", () => {
+            if (galleryBinSelectedIds.has(id)) galleryBinSelectedIds.delete(id);
+            else galleryBinSelectedIds.add(id);
+            renderGalleryScreen();
+          });
+        });
+        return;
+      }
+
+      titleEl.textContent = "Locked Gallery";
+      subEl.textContent = `${(state.galleryItems || []).length} photo(s) · 30-day recycle bin`;
+      toggleBinBtn.innerHTML = `🗑 Bin <span class="red-badge" id="galleryBinBadge" style="display:${binItems.length > 0 ? "inline-grid" : "none"};">${binItems.length}</span>`;
+      albumsControls.style.display = "flex";
+      binSelBar.style.display = "none";
+
       const albums = Array.from(new Set(["All", ...(state.galleryAlbums || [])]));
       const albumsBar = document.getElementById("galleryAlbumsBar");
       albumsBar.innerHTML = albums.map(a => `<button type="button" class="gallery-album-chip ${galleryActiveAlbum === a ? "active" : ""}" data-album="${escapeHtml(a)}">${escapeHtml(a)}</button>`).join("");
       albumsBar.querySelectorAll("[data-album]").forEach(btn => btn.addEventListener("click", () => {
         galleryActiveAlbum = btn.dataset.album;
-        renderGalleryModal();
+        renderGalleryScreen();
       }));
 
       const moveSel = document.getElementById("galleryMoveAlbumSelect");
       const targetAlbums = albums.filter(a => a !== "All");
       moveSel.innerHTML = (targetAlbums.length ? targetAlbums : ["Saved"]).map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join("");
 
-      const selBar = document.getElementById("gallerySelectionBar");
       const count = gallerySelectedIds.size;
       selBar.style.display = count > 0 ? "flex" : "none";
       document.getElementById("gallerySelectedCount").textContent = `${count} selected`;
 
       const items = (state.galleryItems || []).filter(it => galleryActiveAlbum === "All" || (it.album || "All") === galleryActiveAlbum);
-      const grid = document.getElementById("galleryGrid");
       if (!items.length) {
         grid.innerHTML = `<div class="small-note" style="grid-column:1/-1;">No photos in this album yet.</div>`;
         return;
       }
-      grid.innerHTML = items.map(it => `<div class="gallery-tile ${gallerySelectedIds.has(it.id) ? "selected" : ""}" data-gal-id="${escapeHtml(it.id)}"><img src="" alt="Gallery photo" /></div>`).join("");
-      grid.querySelectorAll(".gallery-tile").forEach(tile => {
+      grid.innerHTML = items.map(it => {
+        const checked = gallerySelectedIds.has(it.id);
+        return `<div class="gallery-tile ${checked ? "selected" : ""}" data-gal-id="${escapeHtml(it.id)}"><img src="" alt="Gallery photo" /><div class="gallery-tile-check">${checked ? "✓" : ""}</div></div>`;
+      }).join("");
+      grid.querySelectorAll("[data-gal-id]").forEach(tile => {
         const id = tile.dataset.galId;
         const item = items.find(x => x.id === id);
         const imgEl = tile.querySelector("img");
@@ -1635,21 +1908,34 @@
         tile.addEventListener("click", () => {
           if (gallerySelectedIds.has(id)) gallerySelectedIds.delete(id);
           else gallerySelectedIds.add(id);
-          renderGalleryModal();
+          renderGalleryScreen();
         });
       });
     }
 
-    async function openGalleryModal() {
+    async function openGalleryScreen() {
       if (!state) return;
       if (!galleryUnlockedForSession) {
         const ok = await ensurePinConfiguredOrVerify("gallery", { allowSet: true });
         if (!ok) return;
         galleryUnlockedForSession = true;
       }
+      galleryBinMode = false;
       gallerySelectedIds.clear();
-      renderGalleryModal();
-      document.getElementById("galleryModal").classList.add("active");
+      galleryBinSelectedIds.clear();
+      galleryScreenOpen = true;
+      syncGalleryShellMode();
+      renderGalleryScreen();
+      document.getElementById("galleryScreen").classList.add("active");
+    }
+
+    function closeGalleryScreen() {
+      galleryScreenOpen = false;
+      galleryBinMode = false;
+      gallerySelectedIds.clear();
+      galleryBinSelectedIds.clear();
+      document.getElementById("galleryScreen").classList.remove("active");
+      syncGalleryShellMode();
     }
 
     let stagedImages = [];
@@ -2292,6 +2578,12 @@
         copy.image = await getGalleryItemDataUrl(copy);
         galleryItems.push(copy);
       }
+      const galleryRecycleBin = [];
+      for (const it of (norm.galleryRecycleBin || [])) {
+        const copy = { ...it };
+        copy.image = await getGalleryItemDataUrl(copy);
+        galleryRecycleBin.push(copy);
+      }
       return {
         me: { ...norm.me },
         contacts: norm.contacts,
@@ -2306,7 +2598,8 @@
         galleryPinHash: norm.galleryPinHash,
         chatPinHash: norm.chatPinHash,
         galleryAlbums: norm.galleryAlbums,
-        galleryItems
+        galleryItems,
+        galleryRecycleBin
       };
     }
 
@@ -2332,6 +2625,11 @@
         const ref = await chatlyStorage.writeMedia(dst, it.id, "gallery", it.image);
         dstAcc.galleryItems.push({ id: it.id, album: it.album || "All", hasImage: true, imageRef: ref, ts: it.ts || Date.now() });
       }
+      for (const it of (snapshot.galleryRecycleBin || [])) {
+        if (!it?.image) continue;
+        const ref = await chatlyStorage.writeMedia(dst, it.id, "gallery", it.image);
+        dstAcc.galleryRecycleBin.push({ id: it.id, album: it.album || "All", hasImage: true, imageRef: ref, ts: it.ts || Date.now(), deletedAt: it.deletedAt || Date.now() });
+      }
 
       for (const [chatKey, list] of Object.entries(snapshot.messages || {})) {
         if (chatKey.startsWith("group:")) continue;
@@ -2355,7 +2653,6 @@
       store.accounts[dst] = buildSlimAccountForStorage(dstAcc);
       if (state && normalizeId(state.me.id) === dst) state = store.accounts[dst];
 
-      // Wipe source account data (excluding groups as requested)
       if (store.accounts[src]) {
         const srcAcc = normalizeAccountState(store.accounts[src], src);
         for (const [chatKey, list] of Object.entries(srcAcc.messages || {})) {
@@ -2369,7 +2666,11 @@
         for (const it of (srcAcc.galleryItems || [])) {
           await chatlyStorage.deleteMedia(src, it.id, "gallery", it.imageRef);
         }
+        for (const it of (srcAcc.galleryRecycleBin || [])) {
+          await chatlyStorage.deleteMedia(src, it.id, "gallery", it.imageRef);
+        }
         srcAcc.galleryItems = [];
+        srcAcc.galleryRecycleBin = [];
         srcAcc.galleryAlbums = ["All"];
         srcAcc.contacts = {};
         srcAcc.outgoingRequests = {};
@@ -2388,7 +2689,6 @@
       await persistAccountsStore(dst);
       await persistAccountsStore(src);
 
-      // Automatically send friend requests from new account to old friends
       for (const fid of friendIds) {
         const reqId = "REQ-TRF-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
         if (state && normalizeId(state.me.id) === dst) {
@@ -2409,7 +2709,6 @@
       state.transferRequests[reqId] = { reqId, direction: "outgoing", sourceId: srcId, targetId: state.me.id, status: "pending", createdAt: Date.now() };
       saveState();
 
-      // Local same-device account transfer prompt
       if (store.accounts[srcId]) {
         const srcAcc = store.accounts[srcId];
         const accepted = await openConfirmModal({
@@ -2433,7 +2732,6 @@
         return;
       }
 
-      // Remote relay transfer request
       const res = await postSignal({
         type: "account_transfer_req",
         req_id: reqId,
@@ -3350,9 +3648,10 @@
       updateRefeedCooldownUi();
     }
 
-    function renderAll() { renderChatsList(); renderFriends(); renderPendingRequests(); renderGroupPickerAndList(); renderChat(); renderProfile(); updatePollBadge(); }
+    function renderAll() { renderChatsList(); renderFriends(); renderPendingRequests(); renderGroupPickerAndList(); renderChat(); renderProfile(); updatePollBadge(); if (galleryScreenOpen) renderGalleryScreen(); }
 
     function switchToTab(tabId) {
+      closeGalleryScreen();
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
       document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === tabId));
       if (tabId !== "chatsTab") { activeChat = null; cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); renderChat(); }
@@ -3384,7 +3683,7 @@
       store.recycleBin[id] = { account: buildSlimAccountForStorage(acc), deletedAt: Date.now() };
       delete store.accounts[id]; void chatlyStorage.deleteAccount(id);
       if (state && state.me.id === id) {
-        activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
+        activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); closeGalleryScreen();
         const remainingIds = Object.keys(store.accounts);
         if (remainingIds.length) { store.activeId = remainingIds[0]; state = normalizeAccountState(store.accounts[store.activeId], store.activeId); }
         else { store.activeId = null; state = null; }
@@ -3424,7 +3723,7 @@
       const id = normalizeId(accId), entry = store.recycleBin[id]; if (!entry?.account) return;
       store.accounts[id] = normalizeAccountState(entry.account, id); delete store.recycleBin[id];
       store.activeId = id; state = store.accounts[id];
-      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false;
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false; closeGalleryScreen();
       void persistAccountsStore(id);
       document.getElementById("recycleBinModal").classList.remove("active"); document.getElementById("accountModal").classList.remove("active");
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
@@ -3432,7 +3731,7 @@
 
     function switchToAccount(accId) {
       const id = normalizeId(accId); if (!store.accounts[id]) return;
-      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false;
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false; closeGalleryScreen();
       store.activeId = id; state = normalizeAccountState(store.accounts[id], id);
       void persistAccountsStore(id); document.getElementById("accountModal").classList.remove("active");
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
@@ -3444,14 +3743,14 @@
       while (store.accounts[id] || store.recycleBin[id]) id = randomId();
       const newAcc = createEmptyAccountState(id, cleaned, true);
       store.accounts[id] = newAcc; store.activeId = id; state = newAcc;
-      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false;
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false; closeGalleryScreen();
       void persistAccountsStore(id); document.getElementById("accountModal").classList.remove("active"); document.getElementById("newAccountNameInput").value = "";
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
     }
 
     function logoutCurrentAccount() {
       if (state) saveState(); if (pollTimer) clearTimeout(pollTimer);
-      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false;
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false; closeGalleryScreen();
       state = null; store.activeId = null; void persistAccountsStore(); renderAll(); openAccountModal(false);
     }
 
@@ -3600,8 +3899,15 @@
       }
     });
 
-    document.getElementById("openGalleryBtn").addEventListener("click", openGalleryModal);
-    document.getElementById("closeGalleryModalBtn").addEventListener("click", () => document.getElementById("galleryModal").classList.remove("active"));
+    // Gallery screen listeners
+    document.getElementById("openGalleryBtn").addEventListener("click", openGalleryScreen);
+    document.getElementById("closeGalleryBtn").addEventListener("click", closeGalleryScreen);
+    document.getElementById("galleryToggleBinBtn").addEventListener("click", () => {
+      galleryBinMode = !galleryBinMode;
+      gallerySelectedIds.clear();
+      galleryBinSelectedIds.clear();
+      renderGalleryScreen();
+    });
     document.getElementById("galleryPinSettingsBtn").addEventListener("click", async () => { await ensurePinConfiguredOrVerify("gallery", { allowSet: true, forceSet: true }); });
     document.getElementById("galleryUploadBtn").addEventListener("click", () => document.getElementById("galleryFileInput").click());
     document.getElementById("galleryFileInput").addEventListener("change", async e => {
@@ -3612,7 +3918,8 @@
         try { const dataUrl = await compressImageFile(file); await saveImageToGallery(dataUrl, album); }
         catch (_) { alert("Could not upload one of the gallery photos."); }
       }
-      renderGalleryModal();
+      galleryBinMode = false;
+      renderGalleryScreen();
     });
     document.getElementById("createAlbumBtn").addEventListener("click", () => {
       if (!state) return;
@@ -3621,7 +3928,17 @@
       if (!state.galleryAlbums.includes(name)) state.galleryAlbums.push(name);
       galleryActiveAlbum = name;
       document.getElementById("newAlbumInput").value = "";
-      saveState(); renderGalleryModal();
+      saveState(); renderGalleryScreen();
+    });
+    document.getElementById("gallerySelectAllBtn").addEventListener("click", () => {
+      if (!state) return;
+      const items = (state.galleryItems || []).filter(it => galleryActiveAlbum === "All" || (it.album || "All") === galleryActiveAlbum);
+      items.forEach(it => gallerySelectedIds.add(it.id));
+      renderGalleryScreen();
+    });
+    document.getElementById("galleryClearSelectBtn").addEventListener("click", () => {
+      gallerySelectedIds.clear();
+      renderGalleryScreen();
     });
     document.getElementById("galleryMoveAlbumBtn").addEventListener("click", () => {
       if (!state || !gallerySelectedIds.size) return;
@@ -3630,18 +3947,73 @@
         if (gallerySelectedIds.has(it.id)) it.album = targetAlbum;
       }
       gallerySelectedIds.clear();
-      saveState(); renderGalleryModal();
+      saveState(); renderGalleryScreen();
     });
     document.getElementById("galleryDeleteBtn").addEventListener("click", async () => {
       if (!state || !gallerySelectedIds.size) return;
+      const count = gallerySelectedIds.size;
+      const ok = await openConfirmModal({
+        title: "Move to Gallery Recycle Bin",
+        message: `Move ${count} selected photo(s) to the 30-day Gallery Recycle Bin?`,
+        confirmText: "Move to Bin",
+        variant: "danger"
+      });
+      if (!ok) return;
+      if (!Array.isArray(state.galleryRecycleBin)) state.galleryRecycleBin = [];
       const remaining = [];
+      const now = Date.now();
       for (const it of state.galleryItems || []) {
-        if (gallerySelectedIds.has(it.id)) await chatlyStorage.deleteMedia(state.me.id, it.id, "gallery", it.imageRef);
+        if (gallerySelectedIds.has(it.id)) state.galleryRecycleBin.unshift({ ...it, deletedAt: now });
         else remaining.push(it);
       }
       state.galleryItems = remaining;
       gallerySelectedIds.clear();
-      saveState(); renderGalleryModal();
+      saveState(); renderGalleryScreen();
+      showToast("Moved to Recycle Bin", `${count} photo(s) can be restored for 30 days.`);
+    });
+    document.getElementById("galleryBinSelectAllBtn").addEventListener("click", () => {
+      if (!state) return;
+      (state.galleryRecycleBin || []).forEach(it => galleryBinSelectedIds.add(it.id));
+      renderGalleryScreen();
+    });
+    document.getElementById("galleryBinClearSelectBtn").addEventListener("click", () => {
+      galleryBinSelectedIds.clear();
+      renderGalleryScreen();
+    });
+    document.getElementById("galleryRestoreBtn").addEventListener("click", () => {
+      if (!state || !galleryBinSelectedIds.size) return;
+      const count = galleryBinSelectedIds.size;
+      const remainingBin = [];
+      for (const it of state.galleryRecycleBin || []) {
+        if (galleryBinSelectedIds.has(it.id)) {
+          const restored = { ...it };
+          delete restored.deletedAt;
+          state.galleryItems.unshift(restored);
+        } else remainingBin.push(it);
+      }
+      state.galleryRecycleBin = remainingBin;
+      galleryBinSelectedIds.clear();
+      saveState(); renderGalleryScreen();
+      showToast("Restored", `${count} photo(s) restored to gallery.`);
+    });
+    document.getElementById("galleryPurgeBtn").addEventListener("click", async () => {
+      if (!state || !galleryBinSelectedIds.size) return;
+      const count = galleryBinSelectedIds.size;
+      const ok = await openConfirmModal({
+        title: "Permanently Delete Photos",
+        message: `Permanently delete ${count} selected photo(s)? This cannot be undone.`,
+        confirmText: "Delete Forever",
+        variant: "danger"
+      });
+      if (!ok) return;
+      const remainingBin = [];
+      for (const it of state.galleryRecycleBin || []) {
+        if (galleryBinSelectedIds.has(it.id)) await chatlyStorage.deleteMedia(state.me.id, it.id, "gallery", it.imageRef);
+        else remainingBin.push(it);
+      }
+      state.galleryRecycleBin = remainingBin;
+      galleryBinSelectedIds.clear();
+      saveState(); renderGalleryScreen();
     });
     document.getElementById("galleryShareBtn").addEventListener("click", async () => {
       if (!state || !gallerySelectedIds.size) return;
@@ -3655,7 +4027,7 @@
         if (chosen.length >= MAX_IMAGES_PER_MESSAGE) break;
       }
       gallerySelectedIds.clear();
-      document.getElementById("galleryModal").classList.remove("active");
+      closeGalleryScreen();
       if (!chosen.length) return;
       stagedImages = chosen;
       switchToTab("chatsTab");
@@ -3736,84 +4108,95 @@
       const selected = Array.from(document.querySelectorAll(".group-member-chk:checked")).map(c => normalizeId(c.value));
       const members = Array.from(new Set([state.me.id, ...selected])), groupId = "GRP-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
       const groupObj = { id: groupId, name: groupName, ownerId: state.me.id, members, banned: [] };
-      state.groups[groupId] = groupObj; nameInput.value = ""; document.querySelectorAll(".group-member-chk").forEach(c => (c.checked = false));
-      const serial = bumpSyncSerial(state); saveState(); renderAll();
+      state.groups[groupId] = groupObj; nameInput.value = ""; document.querySelectorAll(".group-member-chk").forEach(c => { c.checked = false; });
+      const serial = bumpSyncSerial(state); markActive(); renderAll();
       for (const memberId of members) if (memberId !== state.me.id) await postSignal({ type: "group_create", from: state.me.id, to: memberId, group: groupObj, sync_serial: serial });
     });
 
-    async function renameCurrentGroup() {
-      if (!activeChat || activeChat.kind !== "group") return; const g = state.groups[activeChat.id]; if (!g || g.ownerId !== state.me.id) return;
-      const updated = prompt("New group name:", g.name); if (updated === null || !updated.trim()) return;
-      g.name = updated.trim(); const serial = bumpSyncSerial(state); saveState(); renderAll();
-      for (const memberId of g.members || []) if (memberId !== state.me.id) await postSignal({ type: "group_update", from: state.me.id, to: memberId, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId, sync_serial: serial });
-    }
-
     function openMembersModal() {
       if (!activeChat || activeChat.kind !== "group") return; const g = state.groups[activeChat.id]; if (!g) return;
-      const box = document.getElementById("membersListBox"); box.innerHTML = "";
-      (g.members || []).forEach(memberId => {
-        const row = document.createElement("div"); row.className = "member-item"; const isOwner = g.ownerId === memberId;
-        row.innerHTML = `<div><div style="font-weight:600;font-size:14px;">${escapeHtml(getDisplayName(memberId))}</div><div class="small-note">${escapeHtml(memberId)}</div></div><span class="status-tag ${isOwner ? "st-ok" : "st-exists"}">${isOwner ? "Owner" : "Member"}</span>`;
-        if (g.ownerId === state.me.id && memberId !== state.me.id) {
-          attachLongPress(row, LONG_PRESS_MS, () => openActionSheet(`${getDisplayName(memberId)} (${memberId})`, [
-            { label: "Kick from Group", variant: "secondary", onClick: async () => { g.members = (g.members || []).filter(id => id !== memberId); const serial = bumpSyncSerial(state); saveState(); openMembersModal(); renderAll(); for (const id of [...g.members, memberId]) if (id !== state.me.id) await postSignal({ type: "group_update", from: state.me.id, to: id, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId, sync_serial: serial }); } },
-            { label: "Ban from Group", variant: "danger", onClick: async () => { g.members = (g.members || []).filter(id => id !== memberId); g.banned = Array.from(new Set([...(g.banned || []), memberId])); const serial = bumpSyncSerial(state); saveState(); openMembersModal(); renderAll(); for (const id of [...g.members, memberId]) if (id !== state.me.id) await postSignal({ type: "group_update", from: state.me.id, to: id, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId, sync_serial: serial }); } },
-            { label: "Pass Ownership", variant: "ok", onClick: async () => { const prevOwnerId = state.me.id; g.ownerId = memberId; const serial = bumpSyncSerial(state); saveState(); openMembersModal(); renderAll(); for (const id of g.members || []) if (id !== state.me.id) await postSignal({ type: "group_update", from: state.me.id, to: id, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId, sync_serial: serial }); await sendGroupHistorySync(g, [memberId], prevOwnerId); } }
-          ]));
-        }
-        box.appendChild(row);
-      });
-      const bannedSec = document.getElementById("bannedSection"), bannedBox = document.getElementById("bannedListBox");
-      if (g.ownerId === state.me.id && (g.banned || []).length) {
-        bannedSec.style.display = "block";
-        bannedBox.innerHTML = g.banned.map(bid => `<div class="req-item"><div><div style="font-weight:600;font-size:13px;">${escapeHtml(getDisplayName(bid))}</div><div class="small-note">${escapeHtml(bid)}</div></div><button class="btn ok unban-btn" data-bid="${escapeHtml(bid)}" type="button">Unban</button></div>`).join("");
-        bannedBox.querySelectorAll(".unban-btn").forEach(btn => btn.addEventListener("click", async () => {
-          const bid = normalizeId(btn.dataset.bid); g.banned = (g.banned || []).filter(x => x !== bid); const serial = bumpSyncSerial(state); saveState(); openMembersModal(); renderAll();
-          for (const id of [...(g.members || []), bid]) if (id !== state.me.id) await postSignal({ type: "group_update", from: state.me.id, to: id, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId, sync_serial: serial });
+      const isOwner = g.ownerId === state.me.id;
+      document.getElementById("membersListBox").innerHTML = (g.members || []).map(id => {
+        const uid = normalizeId(id);
+        return `<div class="member-item"><div><div style="font-weight:600;font-size:14px;">${escapeHtml(getDisplayName(uid))}</div><div class="small-note" style="font-family:monospace;">${escapeHtml(uid)}${uid === g.ownerId ? " · Owner" : ""}</div></div>${isOwner && uid !== state.me.id ? `<div class="row"><button class="btn secondary kick-btn" data-uid="${escapeHtml(uid)}" style="padding:5px 8px;">Kick</button><button class="btn danger ban-btn" data-uid="${escapeHtml(uid)}" style="padding:5px 8px;">Ban</button></div>` : ""}</div>`;
+      }).join("");
+      document.querySelectorAll(".kick-btn").forEach(btn => btn.addEventListener("click", () => kickOrBanMember(btn.dataset.uid, false)));
+      document.querySelectorAll(".ban-btn").forEach(btn => btn.addEventListener("click", () => kickOrBanMember(btn.dataset.uid, true)));
+      const bannedSection = document.getElementById("bannedSection"), bannedListBox = document.getElementById("bannedListBox");
+      if (isOwner && (g.banned || []).length) {
+        bannedSection.style.display = "block";
+        bannedListBox.innerHTML = g.banned.map(id => `<div class="member-item"><div style="font-family:monospace;font-size:13px;">${escapeHtml(id)}</div><button class="btn ok unban-btn" data-uid="${escapeHtml(id)}" style="padding:5px 8px;">Unban</button></div>`).join("");
+        bannedListBox.querySelectorAll(".unban-btn").forEach(btn => btn.addEventListener("click", async () => {
+          const uid = normalizeId(btn.dataset.uid); g.banned = (g.banned || []).filter(x => normalizeId(x) !== uid);
+          if (!(g.members || []).includes(uid)) g.members.push(uid);
+          const serial = bumpSyncSerial(state); saveState(); openMembersModal(); renderAll();
+          for (const memberId of g.members) if (memberId !== state.me.id) await postSignal({ type: "group_update", from: state.me.id, to: memberId, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId, sync_serial: serial });
         }));
-      } else bannedSec.style.display = "none";
+      } else { bannedSection.style.display = "none"; bannedListBox.innerHTML = ""; }
       document.getElementById("membersModal").classList.add("active");
+    }
+
+    async function kickOrBanMember(targetUid, isBan) {
+      if (!activeChat || activeChat.kind !== "group") return; const g = state.groups[activeChat.id]; if (!g || g.ownerId !== state.me.id) return;
+      const uid = normalizeId(targetUid), previousMembers = [...(g.members || [])];
+      g.members = previousMembers.filter(id => normalizeId(id) !== uid);
+      if (isBan && !(g.banned || []).includes(uid)) g.banned = [...(g.banned || []), uid];
+      const serial = bumpSyncSerial(state); saveState(); openMembersModal(); renderAll();
+      await postSignal({ type: "group_update", from: state.me.id, to: uid, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId, sync_serial: serial });
+      for (const memberId of previousMembers) if (memberId !== state.me.id && memberId !== uid) await postSignal({ type: "group_update", from: state.me.id, to: memberId, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId, sync_serial: serial });
+    }
+    async function renameCurrentGroup() {
+      if (!activeChat || activeChat.kind !== "group") return; const g = state.groups[activeChat.id]; if (!g || g.ownerId !== state.me.id) return;
+      const nextName = (prompt("New group name:", g.name) || "").trim(); if (!nextName) return; g.name = nextName;
+      const serial = bumpSyncSerial(state); saveState(); renderAll();
+      for (const memberId of (g.members || [])) if (memberId !== state.me.id) await postSignal({ type: "group_update", from: state.me.id, to: memberId, group_id: g.id, name: g.name, members: g.members, banned: g.banned, ownerId: g.ownerId, sync_serial: serial });
     }
     document.getElementById("closeMembersModalBtn").addEventListener("click", () => document.getElementById("membersModal").classList.remove("active"));
 
     document.getElementById("saveNameBtn").addEventListener("click", () => {
-      if (!state) return; const val = document.getElementById("nameInput").value.trim();
-      if (!val) { setProfileStatusNote("Display name is required.", true); return; }
-      setProfileStatusNote("Display name saved."); state.me.name = val; state.hasSetName = true; saveState(); renderAll();
+      if (!state) return; const cleaned = document.getElementById("nameInput").value.trim();
+      if (!cleaned) { setProfileStatusNote("Display name cannot be empty.", true); return; }
+      state.me.name = cleaned; state.hasSetName = true; saveState(); renderAll(); setProfileStatusNote("Display name saved.");
     });
-    document.getElementById("copyIdBtn").addEventListener("click", () => { if (!state) return; navigator.clipboard?.writeText(state.me.id); document.getElementById("copyIdBtn").textContent = "Copied"; setTimeout(() => (document.getElementById("copyIdBtn").textContent = "Copy"), 1200); });
+    document.getElementById("copyIdBtn").addEventListener("click", () => { if (!state) return; navigator.clipboard?.writeText(state.me.id); setProfileStatusNote("ID copied."); });
     document.getElementById("refeedBtn").addEventListener("click", refeedUiFromRelay);
-    document.getElementById("accountsBtn").addEventListener("click", () => openAccountModal(Boolean(state)));
+    document.getElementById("accountsBtn").addEventListener("click", () => openAccountModal(true));
     document.getElementById("openRecycleBinBtn").addEventListener("click", openRecycleBinModal);
     document.getElementById("closeRecycleBinBtn").addEventListener("click", () => document.getElementById("recycleBinModal").classList.remove("active"));
     document.getElementById("logoutBtn").addEventListener("click", logoutCurrentAccount);
     document.getElementById("closeAccountModalBtn").addEventListener("click", () => document.getElementById("accountModal").classList.remove("active"));
     document.getElementById("createAccountBtn").addEventListener("click", () => createNewAccount(document.getElementById("newAccountNameInput").value));
-    document.getElementById("newAccountNameInput").addEventListener("keydown", e => { if (e.key === "Enter") createNewAccount(e.target.value); });
-    document.getElementById("syncNowBtn").addEventListener("click", async () => { markActive(); await registerPeerOnRelay(); await flushOutboxRetries(); await pollRelay(); });
-    document.getElementById("reconnectBtn").addEventListener("click", reconnectToRelayRam);
+    document.getElementById("newAccountNameInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); createNewAccount(e.target.value); } });
     document.getElementById("confirmNameBtn").addEventListener("click", () => finalizeFirstTimeName(document.getElementById("firstTimeNameInput").value));
-    document.getElementById("firstTimeNameInput").addEventListener("keydown", e => { if (e.key === "Enter") finalizeFirstTimeName(e.target.value); });
+    document.getElementById("firstTimeNameInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); finalizeFirstTimeName(e.target.value); } });
+    document.getElementById("syncNowBtn").addEventListener("click", async () => { markActive(); await pollRelay(); });
+    document.getElementById("reconnectBtn").addEventListener("click", reconnectToRelayRam);
 
-    registerBackgroundInterval(renderFriends, 5000);
-    registerBackgroundInterval(updateRefeedCooldownUi, 1000);
-    registerBackgroundInterval(updateChatSyncUi, 1000);
-    registerBackgroundInterval(() => { const pruned = pruneRecycleBin(store.recycleBin); if (pruned.changed) { store.recycleBin = pruned.bin; void persistAccountsStore(); } }, 60000);
+    registerBackgroundInterval(() => {
+      const pruned = pruneRecycleBin(store.recycleBin);
+      if (pruned.changed) { store.recycleBin = pruned.bin; void persistAccountsStore(); if (document.getElementById("recycleBinModal").classList.contains("active")) openRecycleBinModal(); }
+      if (state) {
+        const exp = pruneGalleryRecycleBin(state);
+        if (exp.length) {
+          exp.forEach(it => { void chatlyStorage.deleteMedia(state.me.id, it.id, "gallery", it.imageRef); });
+          saveState();
+          if (galleryScreenOpen) renderGalleryScreen();
+        }
+      }
+      updateRefeedCooldownUi(); updateChatSyncUi();
+    }, 1000);
 
-    (async function bootChatly() {
-      try {
-        store = await loadAccountsStoreFromPrivateDb();
-      } catch (err) {
-        console.warn("Private DB load failed, falling back to empty store:", err);
-        store = { accounts: {}, recycleBin: {}, activeId: null };
-      }
-      state = store.activeId ? normalizeAccountState(store.accounts[store.activeId], store.activeId) : null;
-      if (state && (location.hostname === "127.0.0.1" || location.hostname === "localhost") && location.port && state.relayUrl === REMOTE_RELAY_URL) {
-        state.relayUrl = DEFAULT_RELAY_URL;
-      }
-      renderAll();
-      if (!state) openAccountModal(false);
-      else { saveState(); await registerPeerOnRelay(); maybeOpenFirstTimeModal(); schedulePoll(); await pollRelay(); }
+    (async function boot() {
+      store = await loadAccountsStoreFromPrivateDb();
+      if (store.activeId && store.accounts[store.activeId]) state = normalizeAccountState(store.accounts[store.activeId], store.activeId);
+      else state = null;
+      renderAll(); syncVisualViewport();
+      if (!state) { openAccountModal(false); return; }
+      maybeOpenFirstTimeModal();
+      await registerPeerOnRelay();
+      await flushOutboxRetries();
+      await pollRelay();
+      schedulePoll();
     })();
   </script>
 </body>
