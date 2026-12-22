@@ -1,267 +1,421 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Chatly</title>
   <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0f17;
+      --card: #121826;
+      --border: #243047;
+      --text: #e6edf7;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --accent-hover: #2563eb;
+    }
+    * { box-sizing: border-box; }
     html, body {
       margin: 0;
-      background: #0b0f17;
-      color: #f3f6fb;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      height: 100%;
-      overflow: hidden;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
     }
     .boot-wrap {
-      height: 100%;
+      min-height: 100dvh;
       display: grid;
       place-items: center;
       padding: 24px;
     }
     .boot-card {
       width: 100%;
-      max-width: 340px;
-      background: #131a26;
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      max-width: 440px;
+      background: var(--card);
+      border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 20px;
-      text-align: center;
+      padding: 24px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+    }
+    .boot-header {
       display: flex;
-      flex-direction: column;
+      align-items: center;
       gap: 12px;
+      margin-bottom: 12px;
     }
-    .boot-msg {
-      color: #c8d2e3;
-      font-size: 14px;
-      line-height: 1.4;
+    .spinner {
+      width: 22px;
+      height: 22px;
+      border: 3px solid rgba(148, 163, 184, 0.25);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.85s linear infinite;
+      flex: 0 0 auto;
     }
-    .boot-sub {
-      color: #8e9bb0;
-      font-size: 12px;
-      min-height: 16px;
+    .spinner.stopped {
+      animation: none;
+      border-top-color: var(--muted);
     }
-    .boot-btn {
-      background: #1a2334;
-      color: #f3f6fb;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 12px;
+    @keyframes spin { to { transform: rotate(360deg); } }
+    h1 {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 650;
+      cursor: default;
+    }
+    .status {
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 0.94rem;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+    .status.error { color: #fca5a5; }
+    .status.ok { color: #86efac; }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: #1a2438;
+      color: var(--text);
       padding: 10px 14px;
-      font-size: 13px;
+      border-radius: 10px;
+      font-size: 0.92rem;
       font-weight: 600;
       cursor: pointer;
     }
-    .boot-btn:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.primary:hover { background: var(--accent-hover); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    button[hidden], .refeed-drawer[hidden] { display: none !important; }
+    .refeed-drawer {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: grid;
+      gap: 8px;
+    }
+    .refeed-drawer label {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .refeed-drawer input,
+    .refeed-drawer textarea {
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0b0f17;
+      color: var(--text);
+      padding: 9px 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.8rem;
+    }
+    .refeed-drawer textarea {
+      min-height: 100px;
+      resize: vertical;
+    }
+    .meta {
+      margin-top: 14px;
+      font-size: 0.78rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .link-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      color: var(--muted);
+      font-size: 0.78rem;
+      text-decoration: underline;
     }
   </style>
 </head>
 <body>
-  <div class="boot-wrap">
+  <div id="chatly-boot-shell" class="boot-wrap">
     <div class="boot-card">
-      <div class="boot-msg" id="bootStatus">Starting Chatly...</div>
-      <button class="boot-btn" id="bootRetryBtn" type="button" style="display:none;">Retry Now</button>
-      <div class="boot-sub" id="bootSub"></div>
+      <div class="boot-header">
+        <div id="boot-spinner" class="spinner"></div>
+        <h1 id="boot-title">Starting Chatly...</h1>
+      </div>
+      <p id="boot-status" class="status">Checking cached bundle and relay connection...</p>
+      <div class="actions">
+        <button id="retry-btn" class="primary" type="button" hidden>Retry Now</button>
+        <button id="refeed-btn" type="button" hidden>Re-feed</button>
+        <button id="clear-cache-btn" type="button" hidden>Clear Cache</button>
+      </div>
+      <div id="refeed-drawer" class="refeed-drawer" hidden>
+        <label for="refeed-file">Manual HTML bundle file (fallback)</label>
+        <input id="refeed-file" type="file" accept=".html,text/html" />
+        <label for="refeed-html">Or paste Chatly HTML</label>
+        <textarea id="refeed-html" placeholder="<!DOCTYPE html>..."></textarea>
+        <div class="actions">
+          <button id="apply-refeed-html-btn" class="primary" type="button">Mount Pasted HTML</button>
+        </div>
+      </div>
+      <div class="meta">
+        <span id="boot-meta">Relay: https://chatly-v555.onrender.com</span>
+        <button id="recovery-toggle-btn" class="link-btn" type="button">Recovery</button>
+      </div>
     </div>
   </div>
+
   <script>
-    (async function bootChatlyAuto() {
-      const BUNDLE_KEY = "chatly_ui_bundle_v1";
-      const AUTO_CHECK_KEY = "chatly_auto_bundle_check_v1";
-      const AUTO_CHECK_INTERVAL_MS = 15 * 60 * 1000;
-      const RELAY_URL = "https://chatly-v555.onrender.com";
+    (function () {
+      const RELAY_BASE = (window.CHATLY_RELAY_URL || "https://chatly-v555.onrender.com").replace(/\/+$/, "");
+      const CACHE_KEY = "chatly_ui_bundle_v1";
+      const FETCH_TIMEOUT_MS = 28000;
 
-      const statusEl = document.getElementById("bootStatus");
-      const subEl = document.getElementById("bootSub");
-      const retryBtn = document.getElementById("bootRetryBtn");
+      const titleEl = document.getElementById("boot-title");
+      const spinnerEl = document.getElementById("boot-spinner");
+      const statusEl = document.getElementById("boot-status");
+      const retryBtn = document.getElementById("retry-btn");
+      const refeedBtn = document.getElementById("refeed-btn");
+      const clearCacheBtn = document.getElementById("clear-cache-btn");
+      const recoveryToggleBtn = document.getElementById("recovery-toggle-btn");
+      const refeedDrawer = document.getElementById("refeed-drawer");
+      const refeedFile = document.getElementById("refeed-file");
+      const refeedHtml = document.getElementById("refeed-html");
+      const applyRefeedHtmlBtn = document.getElementById("apply-refeed-html-btn");
+      const metaEl = document.getElementById("boot-meta");
 
+      let busy = false;
       let mounted = false;
-      let mountedSha = "";
-      let fetching = false;
+      let titleTaps = 0;
+      let lastTapAt = 0;
 
-      async function sha256Hex(str) {
-        const buf = new TextEncoder().encode(str);
-        const digest = await crypto.subtle.digest("SHA-256", buf);
-        return Array.from(new Uint8Array(digest))
-          .map(b => b.toString(16).padStart(2, "0"))
-          .join("");
+      function setStatus(msg, tone) {
+        statusEl.textContent = msg;
+        statusEl.className = "status" + (tone ? " " + tone : "");
+      }
+
+      function revealRecovery(show) {
+        retryBtn.hidden = !show;
+        refeedBtn.hidden = !show;
+        clearCacheBtn.hidden = !show;
+        if (!show) refeedDrawer.hidden = true;
+      }
+
+      function setBusy(isBusy, label) {
+        busy = isBusy;
+        spinnerEl.classList.toggle("stopped", !isBusy);
+        retryBtn.disabled = isBusy;
+        refeedBtn.disabled = isBusy;
+        clearCacheBtn.disabled = isBusy;
+        applyRefeedHtmlBtn.disabled = isBusy;
+        refeedBtn.textContent = label || "Re-feed";
+      }
+
+      async function sha256Hex(text) {
+        try {
+          if (!window.crypto || !window.crypto.subtle) return "";
+          const bytes = new TextEncoder().encode(String(text || ""));
+          const digest = await crypto.subtle.digest("SHA-256", bytes);
+          return Array.from(new Uint8Array(digest))
+            .map((b) => b.toString(16).padStart(2, "0"))
+            .join("");
+        } catch (_) {
+          return "";
+        }
       }
 
       function readCachedBundle() {
         try {
-          const raw = localStorage.getItem(BUNDLE_KEY);
+          const raw = localStorage.getItem(CACHE_KEY);
           if (!raw) return null;
           const parsed = JSON.parse(raw);
-          if (
-            parsed &&
-            typeof parsed.html === "string" &&
-            parsed.html.includes("</html>") &&
-            parsed.sha256
-          ) {
-            return parsed;
-          }
-        } catch (_) {}
-        return null;
-      }
-
-      function writeCachedBundle(record) {
-        try {
-          localStorage.setItem(BUNDLE_KEY, JSON.stringify(record));
-        } catch (_) {}
-      }
-
-      function mountHtml(html, sha = "", { force = false } = {}) {
-        if (!html || !html.includes("</html>")) return;
-        if (mounted && !force && sha && sha === mountedSha) return;
-        mounted = true;
-        mountedSha = sha || mountedSha;
-
-        const isWeb = location.protocol === "http:" || location.protocol === "https:";
-        if (isWeb) {
-          if (force) location.reload();
-          return;
+          if (!parsed || typeof parsed.html !== "string" || parsed.html.length < 50) return null;
+          return parsed;
+        } catch (_) {
+          return null;
         }
-        if (typeof window.__chatlyTeardownBeforeWrite === "function") {
-          try { window.__chatlyTeardownBeforeWrite(); } catch (_) {}
-        }
-        document.open("text/html", "replace");
-        document.write(html);
-        document.close();
       }
 
-      window.__chatlyMountBundle = (html, sha = "") => {
-        mountHtml(html, sha, { force: true });
-      };
-
-      async function fetchLatestBundle({ existingSha = "", manual = false, timeoutMs = 12000 } = {}) {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+      function writeCachedBundle(html, sha256) {
         try {
-          const headers = {};
-          if (!manual && existingSha) headers["If-None-Match"] = `"${existingSha}"`;
-          const url = `${RELAY_URL}/ui/bundle${manual ? "?manual=1" : ""}`;
-          const res = await fetch(url, {
+          localStorage.setItem(CACHE_KEY, JSON.stringify({
+            html,
+            sha256: sha256 || "",
+            savedAt: Date.now()
+          }));
+        } catch (_) {}
+      }
+
+      async function fetchWithTimeout(url, timeoutMs) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
+        try {
+          return await fetch(url, {
+            method: "GET",
             cache: "no-store",
-            headers,
-            signal: ctrl.signal
+            signal: controller.signal
           });
-          if (res.status === 304) return { unchanged: true };
-          if (res.status === 429) {
-            const data = await res.json().catch(() => ({}));
-            return { rateLimited: true, retryMs: Number(data?.retry_after_ms || 30000) };
-          }
-          if (!res.ok) return { error: `HTTP ${res.status}` };
-          const data = await res.json();
-          if (
-            !data ||
-            typeof data.html !== "string" ||
-            !data.html.includes("</html>") ||
-            !data.sha256
-          ) {
-            return { error: "Invalid bundle" };
-          }
-          const actual = (await sha256Hex(data.html)).toLowerCase();
-          if (actual !== String(data.sha256).toLowerCase()) {
-            return { error: "SHA-256 mismatch" };
-          }
-          const record = {
-            html: data.html,
-            sha256: actual,
-            version: data.version || "live",
-            updatedAt: Date.now()
-          };
-          writeCachedBundle(record);
-          return { record };
         } finally {
           clearTimeout(timer);
         }
       }
 
-      async function syncInBackground(existingSha = "") {
-        if (fetching) return;
-        fetching = true;
+      function mountHtml(html, sha256) {
+        if (mounted) return;
+        mounted = true;
+        if (sha256 !== undefined) writeCachedBundle(html, sha256);
         try {
-          try { localStorage.setItem(AUTO_CHECK_KEY, String(Date.now())); } catch (_) {}
-          const out = await fetchLatestBundle({ existingSha, manual: false, timeoutMs: 8000 });
-          if (out?.record?.html && out.record.sha256 !== mountedSha) {
-            mountHtml(out.record.html, out.record.sha256, { force: mounted });
+          if (typeof window.__chatlyTeardownBeforeWrite === "function") {
+            window.__chatlyTeardownBeforeWrite();
           }
         } catch (_) {}
-        finally { fetching = false; }
+        document.open("text/html", "replace");
+        document.write(html);
+        document.close();
       }
 
-      async function runManualOrInitialFetch({ manual = false } = {}) {
-        if (fetching) return;
-        fetching = true;
-        retryBtn.style.display = "inline-block";
-        retryBtn.disabled = true;
-        statusEl.textContent = manual ? "Re-fetching Chatly UI..." : "Downloading Chatly UI...";
-        subEl.textContent = "";
+      window.__chatlyMountBundle = function (html, sha256) {
+        mounted = false;
+        mountHtml(html, sha256);
+      };
+
+      async function fetchBundleFromRelay(manual) {
+        const qs = manual ? "?manual=1" : "";
+        const res = await fetchWithTimeout(`${RELAY_BASE}/ui/bundle${qs}`, FETCH_TIMEOUT_MS);
+        if (res.status === 429) {
+          const errData = await res.json().catch(() => ({}));
+          const retrySec = Number(errData && errData.retry_after) || 30;
+          throw new Error(`Re-feed cooldown (${retrySec}s left)`);
+        }
+        if (!res.ok) {
+          throw new Error(`Relay returned HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        if (!data || data.ok === false || typeof data.html !== "string" || data.html.length < 50) {
+          throw new Error(data && data.error ? data.error : "Invalid bundle payload");
+        }
+        const actualSha = await sha256Hex(data.html);
+        if (data.sha256 && actualSha && data.sha256.toLowerCase() !== actualSha.toLowerCase()) {
+          throw new Error("Bundle SHA-256 mismatch");
+        }
+        const finalSha = data.sha256 || actualSha;
+        writeCachedBundle(data.html, finalSha);
+        return { html: data.html, sha256: finalSha };
+      }
+
+      // Functional Re-feed handler: hidden during normal boot; available in recovery or via window.chatlyRefeed().
+      async function refeedBundle(manual) {
+        if (busy) return;
+        setBusy(true, manual ? "Re-feeding..." : "Re-feed");
+        setStatus(manual
+          ? "Re-feeding fresh Chatly UI bundle from relay..."
+          : "Fetching latest Chatly UI bundle...");
+
         try {
-          const out = await fetchLatestBundle({
-            existingSha: manual ? "" : mountedSha,
-            manual,
-            timeoutMs: manual ? 20000 : 12000
-          });
-          if (out?.record?.html) {
-            try { localStorage.setItem(AUTO_CHECK_KEY, String(Date.now())); } catch (_) {}
-            mountHtml(out.record.html, out.record.sha256, { force: true });
-            return;
-          }
-          if (out?.rateLimited) {
-            const sec = Math.max(1, Math.ceil(out.retryMs / 1000));
-            statusEl.textContent = "Rate limited by relay.";
-            subEl.textContent = `Try again in ${sec}s.`;
-            return;
-          }
-          statusEl.textContent = "Could not load Chatly UI.";
-          subEl.textContent = out?.error || "Relay unreachable";
+          const bundle = await fetchBundleFromRelay(Boolean(manual));
+          setStatus("Bundle verified. Launching Chatly...", "ok");
+          mountHtml(bundle.html, bundle.sha256);
         } catch (err) {
-          statusEl.textContent = "Could not load Chatly UI.";
-          subEl.textContent = err?.name === "AbortError"
-            ? "Relay timed out (waking up)."
-            : (err?.message || "Network error");
-        } finally {
-          fetching = false;
-          retryBtn.disabled = false;
+          const msg = err && err.name === "AbortError"
+            ? "Relay timed out (cold start took too long)."
+            : (err && err.message ? err.message : "Failed to load bundle");
+          const cached = readCachedBundle();
+          if (cached && !manual) {
+            const cachedSha = await sha256Hex(cached.html);
+            if (!cached.sha256 || !cachedSha || cached.sha256.toLowerCase() === cachedSha.toLowerCase()) {
+              setStatus("Relay unreachable; mounting verified cached UI.", "ok");
+              mountHtml(cached.html, cached.sha256);
+              return;
+            }
+          }
+          setStatus(`Could not load Chatly UI: ${msg}`, "error");
+          revealRecovery(true);
+          setBusy(false);
         }
       }
 
-      retryBtn.addEventListener("click", () => {
-        void runManualOrInitialFetch({ manual: true });
-      });
+      window.chatlyRefeed = function (rawHtml) {
+        if (typeof rawHtml === "string" && rawHtml.trim().length >= 50) {
+          mountHtml(rawHtml, "");
+          return;
+        }
+        revealRecovery(true);
+        refeedDrawer.hidden = false;
+        void refeedBundle(true);
+      };
 
-      document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "visible" && mountedSha) {
-          const lastCheck = Number(localStorage.getItem(AUTO_CHECK_KEY) || "0") || 0;
-          if (Date.now() - lastCheck >= AUTO_CHECK_INTERVAL_MS) {
-            void syncInBackground(mountedSha);
+      async function bootAuto() {
+        const cached = readCachedBundle();
+        if (cached) {
+          const cachedSha = await sha256Hex(cached.html);
+          if (!cached.sha256 || !cachedSha || cached.sha256.toLowerCase() === cachedSha.toLowerCase()) {
+            metaEl.firstElementChild.textContent = `Relay: ${RELAY_BASE} · Cached`;
+            mountHtml(cached.html, cached.sha256);
+            return;
           }
         }
+        await refeedBundle(false);
+      }
+
+      retryBtn.addEventListener("click", () => refeedBundle(true));
+      refeedBtn.addEventListener("click", () => refeedBundle(true));
+      recoveryToggleBtn.addEventListener("click", () => {
+        const willShow = retryBtn.hidden;
+        revealRecovery(willShow);
+        if (willShow) refeedDrawer.hidden = false;
+      });
+      titleEl.addEventListener("click", () => {
+        const now = Date.now();
+        titleTaps = (now - lastTapAt < 600) ? titleTaps + 1 : 1;
+        lastTapAt = now;
+        if (titleTaps >= 3) {
+          titleTaps = 0;
+          revealRecovery(true);
+          refeedDrawer.hidden = false;
+        }
+      });
+      refeedFile.addEventListener("change", async () => {
+        const file = refeedFile.files && refeedFile.files[0];
+        if (!file) return;
+        refeedHtml.value = await file.text();
+      });
+      applyRefeedHtmlBtn.addEventListener("click", () => {
+        const html = refeedHtml.value || "";
+        if (html.trim().length < 50) {
+          setStatus("Paste valid Chatly HTML before mounting.", "error");
+          return;
+        }
+        mountHtml(html, "");
+      });
+      clearCacheBtn.addEventListener("click", () => {
+        try { localStorage.removeItem(CACHE_KEY); } catch (_) {}
+        setStatus("Cleared cached bundle. Tap Re-feed or Retry Now to pull fresh UI.");
+        metaEl.firstElementChild.textContent = `Relay: ${RELAY_BASE} · Cache cleared`;
       });
 
-      const cached = readCachedBundle();
-      let verifiedHtml = null;
-      let verifiedSha = "";
-      if (cached) {
-        const actual = (await sha256Hex(cached.html)).toLowerCase();
-        if (actual === String(cached.sha256).toLowerCase()) {
-          verifiedHtml = cached.html;
-          verifiedSha = actual;
-        }
-      }
+      window.addEventListener("error", (e) => {
+        if (mounted) return;
+        setStatus(`Boot error: ${e.message || "unknown"}`, "error");
+        revealRecovery(true);
+        setBusy(false);
+      });
 
-      if (verifiedHtml) {
-        mountHtml(verifiedHtml, verifiedSha, { force: false });
-        const lastCheck = Number(localStorage.getItem(AUTO_CHECK_KEY) || "0") || 0;
-        if (Date.now() - lastCheck >= AUTO_CHECK_INTERVAL_MS) {
-          void syncInBackground(verifiedSha);
-        }
-        return;
-      }
+      window.addEventListener("unhandledrejection", (e) => {
+        if (mounted) return;
+        const reason = e.reason && e.reason.message ? e.reason.message : String(e.reason || "promise rejected");
+        setStatus(`Boot rejection: ${reason}`, "error");
+        revealRecovery(true);
+        setBusy(false);
+      });
 
-      await runManualOrInitialFetch({ manual: false });
+      bootAuto();
     })();
   </script>
 </body>

@@ -2987,7 +2987,12 @@
     registerBackgroundInterval(() => { const pruned = pruneRecycleBin(store.recycleBin); if (pruned.changed) { store.recycleBin = pruned.bin; void persistAccountsStore(); } }, 60000);
 
     (async function bootChatly() {
-      store = await loadAccountsStoreFromPrivateDb();
+      try {
+        store = await loadAccountsStoreFromPrivateDb();
+      } catch (err) {
+        console.warn("Private DB load failed, falling back to empty store:", err);
+        store = { accounts: {}, recycleBin: {}, activeId: null };
+      }
       state = store.activeId ? normalizeAccountState(store.accounts[store.activeId], store.activeId) : null;
       if (state && (location.hostname === "127.0.0.1" || location.hostname === "localhost") && location.port && state.relayUrl === REMOTE_RELAY_URL) {
         state.relayUrl = DEFAULT_RELAY_URL;
@@ -3000,3 +3005,21 @@
 </body>
 
 </html>
+```[cite: 18]
+
+### Verification & Next Steps
+
+<Steps>
+  <Step subtitle="Relay repo root" title="Save the bundle as server/index.html">
+    Write the HTML above to `server/index.html` next to `app_4.py` so `_load_ui_bundle()` picks it up first[cite: 15, 18].
+    *Verification:* `server\index.html` exists and is non-empty.
+  </Step>
+  <Step subtitle="Render" title="Redeploy the relay and check /health">
+    Push and redeploy your relay service, then confirm it serves the new bundle without errors.
+    *Verification:* `GET /health` returns `"ok": true`, and `GET /ui/bundle` returns `200` with a `sha256` matching `server/index.html`[cite: 15, 18].
+  </Step>
+  <Step subtitle="Web or Android APK" title="Sync and test in the app">
+    Open Chatly, go to **Profile → Re-feed UI** (or rebuild/install the `.apk` if `www/index.html` was also updated), and verify the UI reloads cleanly[cite: 18].
+    *Verification:* The header shows your account/ID without a console error or blank screen.
+  </Step>
+</Steps>

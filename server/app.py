@@ -3,23 +3,24 @@ import os
 import threading
 import time
 import uuid
+from pathlib import Path
 from flask import Flask, jsonify, make_response, request, send_from_directory
 
 app = Flask(__name__)
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = Path(__file__).resolve().parent
 RELAY_BOOT_ID = str(uuid.uuid4())
 REFEED_COOLDOWN_SEC = 30           # 30s for testing; raise to 180 for production
-CHAT_SYNC_COOLDOWN_SEC = 300       # 5 minutes per chat[cite: 12]
+CHAT_SYNC_COOLDOWN_SEC = 300       # 5 minutes per chat
 MAX_QUEUE_PER_USER = 500
-PEER_TTL_SEC = 7 * 86400           # 7 days[cite: 12]
+PEER_TTL_SEC = 7 * 86400           # 7 days
 
 LOCK = threading.Lock()
-PEERS = {}               # user_id -> last_seen_ts[cite: 12]
-INBOX = {}               # user_id -> list of packets[cite: 12]
+PEERS = {}               # user_id -> last_seen_ts
+INBOX = {}               # user_id -> list of packets
 NEXT_PACKET_ID = 1
-REFEED_LAST_AT = {}      # client_key -> last_ts[cite: 12]
-CHAT_SYNC_LAST_AT = {}   # (user_id, chat_key) -> last_ts[cite: 12]
+REFEED_LAST_AT = {}      # client_key -> last_ts
+CHAT_SYNC_LAST_AT = {}   # (user_id, chat_key) -> last_ts
 
 
 def norm_id(val: str) -> str:
@@ -57,18 +58,19 @@ def _prune_cooldowns_and_peers(now: float) -> None:
 
 def _load_ui_bundle():
     candidates = [
-        os.path.join(BASE_DIR, "server", "index.html"),
-        os.path.join(BASE_DIR, "index.html"),
-        os.path.join(BASE_DIR, "templates", "index.html"),
-        os.path.join(BASE_DIR, "static", "index.html"),
+        BASE_DIR / "server" / "index.html",
+        BASE_DIR / "index.html",
+        BASE_DIR / "index_5.html",
+        BASE_DIR / "index_4.html",
+        BASE_DIR / "templates" / "index.html",
+        BASE_DIR / "static" / "index.html",
     ]
     for path in candidates:
-        if os.path.isfile(path):
-            with open(path, "r", encoding="utf-8") as f:
-                html = f.read()
-            sha = hashlib.sha256(html.encode("utf-8")).hexdigest()
-            version = str(int(os.path.getmtime(path)))
-            return html, sha, version
+        if path.is_file():
+            html = path.read_text(encoding="utf-8")
+            sha256 = hashlib.sha256(html.encode("utf-8")).hexdigest()
+            version = str(path.relative_to(BASE_DIR))
+            return html, sha256, version
     return None, None, None
 
 
@@ -89,9 +91,9 @@ def root():
         resp.headers["Cache-Control"] = "no-store"
         resp.headers["ETag"] = f'"{sha}"'
         return resp
-    html_path = os.path.join(BASE_DIR, "index.html")
-    if os.path.isfile(html_path):
-        return send_from_directory(BASE_DIR, "index.html")
+    html_path = BASE_DIR / "index.html"
+    if html_path.is_file():
+        return send_from_directory(str(BASE_DIR), "index.html")
     return jsonify({"ok": True, "service": "chatly-relay", "relay_boot_id": RELAY_BOOT_ID})
 
 
@@ -100,6 +102,7 @@ def health():
     with LOCK:
         return jsonify({
             "ok": True,
+            "service": "chatly-relay",
             "relay_boot_id": RELAY_BOOT_ID,
             "peers_count": len(PEERS),
         })
