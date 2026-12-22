@@ -20,6 +20,8 @@
       --warn: #f59e0b;
       --danger: #ef4444;
       --radius: 16px;
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
     }
 
     * {
@@ -63,7 +65,7 @@
     header {
       background: var(--surface);
       border-bottom: 1px solid var(--border);
-      padding: 10px 14px;
+      padding: calc(10px + var(--sat)) 14px 10px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -379,7 +381,7 @@
       background: var(--surface);
       border-bottom: 1px solid var(--border);
       border-radius: 0;
-      padding: 8px 10px;
+      padding: calc(8px + var(--sat)) 10px 8px;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -669,7 +671,7 @@
       align-items: flex-end;
       gap: 8px;
       width: 100%;
-      padding: 8px 10px;
+      padding: 8px 10px calc(8px + var(--sab));
       background: var(--surface);
       border-top: 1px solid var(--border);
       flex-shrink: 0;
@@ -724,7 +726,7 @@
 
     .toast-banner {
       position: fixed;
-      top: 12px;
+      top: calc(12px + var(--sat));
       left: 50%;
       transform: translateX(-50%);
       width: calc(100% - 24px);
@@ -829,8 +831,8 @@
 
     .image-viewer-close {
       position: fixed;
-      top: 16px;
-      right: 16px;
+      top: calc(16px + var(--sat));
+      right: calc(16px + var(--safe-right, env(safe-area-inset-right, 0px)));
       width: 40px;
       height: 40px;
       border-radius: 999px;
@@ -1740,7 +1742,7 @@
       const shell = document.getElementById("appShell");
       if (!vv || !shell) return;
       shell.style.height = `${vv.height}px`;
-      shell.style.transform = `translateY(${vv.offsetTop}px)`;
+      shell.style.transform = "";
       if (activeChat && !isUserScrolledUp) {
         const box = document.getElementById("messagesBox");
         box.scrollTop = box.scrollHeight;
