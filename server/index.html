@@ -400,6 +400,7 @@
     .list-item,
     .req-item,
     .member-item {
+      z-index: 9999999;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -1054,8 +1055,6 @@
           <div class="chat-topbar">
             <div class="chat-topbar-left">
               <button class="btn secondary" id="backToChatsBtn" style="padding:6px 10px;">←</button>
-              <button class="btn secondary" id="groupMenuBtn" style="display:none;" title="Group options"
-                aria-label="Group options">⋮</button>
               <div style="min-width:0;">
                 <div id="chatTitle"
                   style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
@@ -1065,12 +1064,8 @@
               </div>
             </div>
             <div class="chat-topbar-actions">
-              <button class="btn secondary" id="lockChatBtn" title="Lock/Unlock chat PIN"
-                style="padding:6px 8px;">🔒</button>
-              <button class="btn secondary" id="requestHistoryBtn" title="Request missing chat data"
-                style="padding:6px 8px;">Sync Chat</button>
-              <button class="btn secondary" id="muteChatBtn" title="Mute">🔕</button>
-              <button class="btn danger" id="clearChatBtn">Clear</button>
+              <button class="btn secondary" id="chatMenuBtn" type="button" title="Chat options"
+                aria-label="Chat options">⋮</button>
             </div>
           </div>
 
@@ -1422,7 +1417,7 @@
     const IMAGE_QUALITIES = [0.95, 0.90, 0.85, 0.80];
 
     const UI_BUNDLE_CACHE_KEY = "chatly_ui_bundle_v1";
-    const REFEED_COOLDOWN_MS = 3;
+    const REFEED_COOLDOWN_MS = 5 * 60 * 1000;
     const REFEED_LAST_AT_KEY = "chatly_refeed_last_at_v1";
     const CHAT_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
 
@@ -3960,7 +3955,65 @@
       }
       openActionSheet("Message Actions", buttons);
     }
+    function openChatHeaderMenu() {
+      if (!state || !activeChat) return;
+      const chatKey = getChatKey(activeChat.kind, activeChat.id);
+      const isLocked = Boolean(state.lockedChats?.[chatKey]);
+      const isMuted = isChatMuted(chatKey);
+      const syncRem = getChatSyncCooldownRemaining(chatKey);
+      const buttons = [
+        {
+          label: isLocked ? "Unlock Chat (Remove PIN)" : "Lock Chat (6-digit PIN)",
+          variant: "secondary",
+          onClick: () => void toggleActiveChatLock()
+        },
+        {
+          label: syncRem > 0 ? `Sync Chat (${formatRemainingDuration(syncRem)})` : "Sync Chat",
+          variant: "secondary",
+          disabled: syncRem > 0,
+          onClick: () => void requestChatDataForActiveChat()
+        },
+        {
+          label: isMuted ? "Unmute Notifications" : "Mute Notifications",
+          variant: "secondary",
+          onClick: () => {
+            if (!state.mutedUntil) state.mutedUntil = {};
+            if (isMuted) {
+              delete state.mutedUntil[chatKey];
+              saveState();
+              renderChat();
+              return;
+            }
+            const mins = Number(prompt("Mute notifications for how many minutes?", "60"));
+            if (!Number.isFinite(mins) || mins <= 0) return;
+            state.mutedUntil[chatKey] = Date.now() + mins * 60 * 1000;
+            saveState();
+            renderChat();
+          }
+        },
+        {
+          label: "Clear Chat",
+          variant: "danger",
+          onClick: () => void clearActiveChat()
+        }
+      ];
 
+      if (activeChat.kind === "group") {
+        const g = state.groups[activeChat.id];
+        if (g) {
+          buttons.push({
+            label: "Group Options",
+            variant: "secondary",
+            onClick: openGroupOptionsSheet
+          });
+        }
+      }
+
+      const title = activeChat.kind === "group"
+        ? (state.groups[activeChat.id]?.name || "Group")
+        : getDisplayName(activeChat.id);
+      openActionSheet(title, buttons);
+    }
     function openGroupOptionsSheet() {
       if (!activeChat || activeChat.kind !== "group") return;
       const g = state.groups[activeChat.id]; if (!g) return;
@@ -3968,6 +4021,45 @@
       if (g.ownerId === state.me.id) buttons.push({ label: "Add Members", variant: "secondary", onClick: openAddMembersModal }, { label: "Rename Group", variant: "secondary", onClick: renameCurrentGroup }, { label: "Delete Group", variant: "danger", onClick: leaveOrDeleteGroup });
       else buttons.push({ label: "Leave Group", variant: "secondary", onClick: leaveOrDeleteGroup });
       openActionSheet(g.name, buttons);
+    }
+    async function toggleActiveChatLock() {
+      if (!state || !activeChat) return;
+      const chatKey = getChatKey(activeChat.kind, activeChat.id);
+      if (state.lockedChats?.[chatKey]) {
+        const ok = await ensurePinConfiguredOrVerify("chat", { allowSet: false });
+        if (!ok) return;
+        delete state.lockedChats[chatKey];
+        saveState(); renderChat(); renderChatsList();
+        showToast("Chat Unlocked", "6-digit lock removed.");
+      } else {
+        const ok = await ensurePinConfiguredOrVerify("chat", { allowSet: true });
+        if (!ok) return;
+        if (!state.lockedChats) state.lockedChats = {};
+        state.lockedChats[chatKey] = true;
+        saveState(); renderChat(); renderChatsList();
+        showToast("Chat Locked", "Protected with your 6-digit PIN.");
+      }
+    }
+
+    async function clearActiveChat() {
+      if (!activeChat) return;
+      const confirmed = await openConfirmModal({
+        title: "Clear Chat",
+        message: "Clear all messages and cached media in this chat? You can request missing messages back every 5 minutes.",
+        confirmText: "Clear Chat",
+        variant: "danger"
+      });
+      if (!confirmed) return;
+      const key = getChatKey(activeChat.kind, activeChat.id);
+      const msgs = state.messages[key] || [];
+      for (const m of msgs) {
+        await chatlyStorage.deleteMedia(state.me.id, m.id, "image", m.imageRef);
+        await chatlyStorage.deleteMedia(state.me.id, m.id, "audio", m.audioRef);
+      }
+      state.messages[key] = [];
+      saveState();
+      renderChat();
+      renderChatsList();
     }
 
     function renderChat() {
@@ -3994,11 +4086,9 @@
       lastTypingChatKey = currentKey;
       renderTypingBar();
       lastRenderedChatKey = currentKey; listView.style.display = "none"; view.classList.add("active");
-      const banner = document.getElementById("blockBanner"), composer = document.getElementById("composerRow"), groupMenuBtn = document.getElementById("groupMenuBtn");
-      document.getElementById("muteChatBtn").textContent = isChatMuted(currentKey) ? "🔇" : "🔕";
-      document.getElementById("lockChatBtn").textContent = state.lockedChats?.[currentKey] ? "🔓" : "🔒";
+      const banner = document.getElementById("blockBanner"), composer = document.getElementById("composerRow");
       updateChatSyncUi();
-      let canSend = true; banner.style.display = "none"; banner.innerHTML = ""; groupMenuBtn.style.display = "none";
+      let canSend = true; banner.style.display = "none"; banner.innerHTML = "";
       if (activeChat.kind === "friend") {
         const peerId = normalizeId(activeChat.id), c = state.contacts[peerId] || { id: peerId, name: peerId };
         document.getElementById("chatTitle").textContent = getDisplayName(peerId); document.getElementById("chatSubtitle").textContent = peerId;
@@ -4006,8 +4096,8 @@
         else if (c.blockedByThem) { canSend = false; banner.style.display = "flex"; banner.innerHTML = `<span>This user has blocked you!</span>`; }
         else if (c.unfriended) { canSend = false; banner.style.display = "flex"; banner.innerHTML = `<span>You are no longer friends with this user.</span>`; }
       } else {
-        const g = state.groups[activeChat.id]; if (!g || (g.banned || []).includes(state.me.id)) { activeChat = null; renderChat(); return; }
-        document.getElementById("chatTitle").textContent = g.name; document.getElementById("chatSubtitle").textContent = `${(g.members || []).length} members`; groupMenuBtn.style.display = "inline-block";
+        const g = state.groups[activeChat.id]; if (!g || (g.banned || []).map(normalizeId).includes(state.me.id)) { activeChat = null; renderChat(); return; }
+        document.getElementById("chatTitle").textContent = g.name; document.getElementById("chatSubtitle").textContent = `${(g.members || []).length} members`;
       }
       composer.style.display = canSend ? "flex" : "none";
       const allMsgs = getMessages(activeChat.kind, activeChat.id), msgs = allMsgs.filter(m => !m.deletedForMe), seenMsgId = state.seenUpTo[currentKey];
@@ -4374,38 +4464,14 @@
     document.getElementById("cancelRecBtn").addEventListener("click", () => stopVoiceRecording("cancel"));
     document.getElementById("sendRecBtn").addEventListener("click", () => stopVoiceRecording("send"));
 
-    document.getElementById("lockChatBtn").addEventListener("click", async () => {
-      if (!state || !activeChat) return;
-      const chatKey = getChatKey(activeChat.kind, activeChat.id);
-      if (state.lockedChats?.[chatKey]) {
-        const ok = await ensurePinConfiguredOrVerify("chat", { allowSet: false });
-        if (!ok) return;
-        delete state.lockedChats[chatKey];
-        saveState(); renderChat(); renderChatsList();
-        showToast("Chat Unlocked", "6-digit lock removed.");
-      } else {
-        const ok = await ensurePinConfiguredOrVerify("chat", { allowSet: true });
-        if (!ok) return;
-        if (!state.lockedChats) state.lockedChats = {};
-        state.lockedChats[chatKey] = true;
-        saveState(); renderChat(); renderChatsList();
-        showToast("Chat Locked", "Protected with your 6-digit PIN.");
-      }
-    });
+
 
     document.getElementById("requestAccountTransferBtn").addEventListener("click", requestAccountTransfer);
 
-    document.getElementById("requestHistoryBtn").addEventListener("click", requestChatDataForActiveChat);
 
-    document.getElementById("muteChatBtn").addEventListener("click", () => {
-      if (!activeChat) return; const chatKey = getChatKey(activeChat.kind, activeChat.id);
-      if (isChatMuted(chatKey)) { delete state.mutedUntil[chatKey]; saveState(); renderChat(); return; }
-      const mins = Number(prompt("Mute notifications for how many minutes?", "60"));
-      if (!Number.isFinite(mins) || mins <= 0) return;
-      state.mutedUntil[chatKey] = Date.now() + mins * 60 * 1000; saveState(); renderChat();
-    });
 
-    document.getElementById("groupMenuBtn").addEventListener("click", openGroupOptionsSheet);
+
+    document.getElementById("chatMenuBtn").addEventListener("click", openChatHeaderMenu);
     function openAddMembersModal() {
       if (!activeChat || activeChat.kind !== "group") return; const g = state.groups[activeChat.id]; if (!g || g.ownerId !== state.me.id) return;
       const candidates = Object.values(state.contacts).filter(c => c.state === "accepted" && !c.unfriended && !c.blockedByMe && !(g.members || []).includes(c.id) && !(g.banned || []).includes(c.id));
@@ -4445,17 +4511,6 @@
       dismissKeyboard();
       clearLocalTypingState(true);
       lastTypingChatKey = null; activeChat = null; cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); renderChat(); renderChatsList();
-    });
-    document.getElementById("clearChatBtn").addEventListener("click", async () => {
-      if (!activeChat) return;
-      const confirmed = await openConfirmModal({
-        title: "Clear Chat", message: "Clear all messages and cached media in this chat? You can request missing messages back every 5 minutes.",
-        confirmText: "Clear Chat", variant: "danger"
-      });
-      if (!confirmed) return;
-      const key = getChatKey(activeChat.kind, activeChat.id), msgs = state.messages[key] || [];
-      for (const m of msgs) { await chatlyStorage.deleteMedia(state.me.id, m.id, "image", m.imageRef); await chatlyStorage.deleteMedia(state.me.id, m.id, "audio", m.audioRef); }
-      state.messages[key] = []; saveState(); renderChat(); renderChatsList();
     });
 
     document.getElementById("createGroupBtn").addEventListener("click", async () => {
