@@ -1349,8 +1349,8 @@
     const DEFAULT_RELAY_URL = (location.hostname === "127.0.0.1" || location.hostname === "localhost") && location.port
       ? `${location.protocol}//${location.hostname}:${location.port}`
       : REMOTE_RELAY_URL;
-    const ACTIVE_POLL_MS = 3000;
-    const IDLE_POLL_MS = 60000;
+    const ACTIVE_POLL_MS = 1000;
+    const IDLE_POLL_MS = 30000;
     const ACTIVE_WINDOW_MS = 5 * 60 * 1000;
     const EDIT_DELETE_ALL_WINDOW_MS = 10 * 60 * 1000;
     const LONG_PRESS_MS = 600;
@@ -1439,9 +1439,12 @@
 
     function normalizeAccountState(raw, fallbackId) {
       const id = normalizeId(raw?.me?.id || fallbackId || randomId());
-      const cleanName = (raw?.me?.name || "").trim(); return {
+      const cleanName = (raw?.me?.name || "").trim();
+      const chatPinHash = typeof raw?.chatPinHash === "string" ? raw.chatPinHash : "";
+      return {
         me: { id, name: cleanName },
         hasSetName: Boolean(cleanName),
+        chatPinHash,
         relayUrl: raw?.relayUrl || DEFAULT_RELAY_URL,
         relayBootId: raw?.relayBootId || null,
         lastPollId: Number(raw?.lastPollId || 0),
@@ -2042,6 +2045,13 @@
     function syncChatShellMode() {
       const shell = document.getElementById("appShell");
       if (shell) shell.classList.toggle("in-chat", Boolean(state && activeChat));
+    }
+    function dismissKeyboard() {
+      const activeEl = document.activeElement;
+      if (activeEl && typeof activeEl.blur === "function") {
+        activeEl.blur();
+      }
+      document.getElementById("msgInput")?.blur();
     }
     function syncVisualViewport() {
       const vv = window.visualViewport;
@@ -3664,6 +3674,7 @@
       syncChatShellMode();
       const listView = document.getElementById("chatsListView"), view = document.getElementById("activeChatView");
       if (!state || !activeChat) {
+        dismissKeyboard();
         view.classList.remove("active");
         listView.style.display = "block";
         clearReplyTarget();
@@ -3766,6 +3777,7 @@
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
       document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === tabId));
       if (tabId !== "chatsTab") {
+        dismissKeyboard();
         clearLocalTypingState(true);
         lastTypingChatKey = null; activeChat = null; cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); renderChat();
       }
@@ -3910,16 +3922,38 @@
       if (!state || !activeChat || (!text && !image && !(images && images.length) && !audio)) return;
       const imgs = Array.isArray(images) && images.length ? images.slice(0, MAX_IMAGES_PER_MESSAGE) : (image ? [image] : []);
       const primaryImage = imgs[0] || null;
-      const msgId = "MSG-" + Date.now() + "-" + Math.floor(Math.random() * 10000), ts = Date.now(), msgs = getMessages(activeChat.kind, activeChat.id), currentReply = replyDraft;
+      const msgId = "MSG-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
+      const ts = Date.now();
+      const msgs = getMessages(activeChat.kind, activeChat.id);
+      const currentReply = replyDraft;
       const msgObj = {
-        id: msgId, from: state.me.id, fromName: getDisplayName(state.me.id), fromMe: true,
-        text, image: primaryImage, images: imgs.length ? imgs : null, audio, replyTo: currentReply,
-        edited: false, deletedForAll: false, deletedForMe: false, editSerial: Number(state.syncSerial || 0), ts
+        id: msgId,
+        from: state.me.id,
+        fromName: getDisplayName(state.me.id),
+        fromMe: true,
+        text,
+        image: primaryImage,
+        images: imgs.length ? imgs : null,
+        audio,
+        replyTo: currentReply,
+        edited: false,
+        deletedForAll: false,
+        deletedForMe: false,
+        editSerial: Number(state.syncSerial || 0),
+        ts
       };
-      await persistMessageMedia(state.me.id, msgObj); appendMessageUnique(msgs, msgObj);
-      stagedImages = []; renderStagedMediaBar();
-      clearReplyTarget(); stagedImages = []; renderStagedMediaBar();
-      clearReplyTarget(); clearLocalTypingState(true); unreadBelowCount = 0; isUserScrolledUp = false; markActive(); renderChat(); resetCapsAndKeepFocused(); unreadBelowCount = 0; isUserScrolledUp = false; markActive(); renderChat(); resetCapsAndKeepFocused();
+      await persistMessageMedia(state.me.id, msgObj);
+      appendMessageUnique(msgs, msgObj);
+
+      stagedImages = [];
+      renderStagedMediaBar();
+      clearReplyTarget();
+      clearLocalTypingState(true);
+      unreadBelowCount = 0;
+      isUserScrolledUp = false;
+      markActive();
+      renderChat();
+      resetCapsAndKeepFocused();
 
       const plaintextObj = { text, image: primaryImage, images: imgs.length ? imgs : null, audio, reply_to: currentReply };
       if (activeChat.kind === "friend") {
@@ -3928,20 +3962,38 @@
         try {
           const encrypted = await encryptChatlyObject(peerId, plaintextObj, 4500);
           const res = await postSignal({ ...basePayload, text: encrypted });
-          if (!res.ok) { state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj, attempts: 0 }); saveState(); alert(`Message saved locally & queued for retry (${res.error || res.status}).`); }
-        } catch (e) { state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj, attempts: 0 }); saveState(); alert(e?.message || "Could not encrypt message yet; queued for retry."); }
+          if (!res.ok) {
+            state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj, attempts: 0 });
+            saveState();
+            alert(`Message saved locally & queued for retry (${res.error || res.status}).`);
+          }
+        } catch (e) {
+          state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj, attempts: 0 });
+          saveState();
+          alert(e?.message || "Could not encrypt message yet; queued for retry.");
+        }
       } else {
-        const g = state.groups[activeChat.id], targets = (g?.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
+        const g = state.groups[activeChat.id];
+        const targets = (g?.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
         let failed = 0;
         for (const memberId of targets) {
           const basePayload = { type: "group_chat", msg_id: msgId, group_id: activeChat.id, from: state.me.id, from_name: getDisplayName(state.me.id), to: memberId, sync_serial: Number(state.syncSerial || 0), ts };
           try {
             const encrypted = await encryptChatlyObject(memberId, plaintextObj, 2500);
             const res = await postSignal({ ...basePayload, text: encrypted });
-            if (!res.ok) { failed++; state.outboxRetries.push({ payload: basePayload, encryptFor: memberId, plaintextObj, attempts: 0 }); }
-          } catch (_) { failed++; state.outboxRetries.push({ payload: basePayload, encryptFor: memberId, plaintextObj, attempts: 0 }); }
+            if (!res.ok) {
+              failed++;
+              state.outboxRetries.push({ payload: basePayload, encryptFor: memberId, plaintextObj, attempts: 0 });
+            }
+          } catch (_) {
+            failed++;
+            state.outboxRetries.push({ payload: basePayload, encryptFor: memberId, plaintextObj, attempts: 0 });
+          }
         }
-        if (failed > 0) { saveState(); alert(`Group message saved locally; queued retry for ${failed} member(s).`); }
+        if (failed > 0) {
+          saveState();
+          alert(`Group message saved locally; queued retry for ${failed} member(s).`);
+        }
       }
     }
 
@@ -4063,6 +4115,7 @@
     }
 
     document.getElementById("backToChatsBtn").addEventListener("click", () => {
+      dismissKeyboard();
       clearLocalTypingState(true);
       lastTypingChatKey = null; activeChat = null; cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); renderChat(); renderChatsList();
     });
