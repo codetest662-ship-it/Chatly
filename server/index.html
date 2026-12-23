@@ -1863,6 +1863,22 @@
       if (openIcon) openIcon.style.display = pinVisible ? "none" : "block";
       if (closedIcon) closedIcon.style.display = pinVisible ? "block" : "none";
     }
+    let pinFocusTimer = null;
+
+    function focusPinInput(delay = 0) {
+      if (pinFocusTimer) { clearTimeout(pinFocusTimer); pinFocusTimer = null; }
+      pinFocusTimer = setTimeout(() => {
+        pinFocusTimer = null;
+        if (!isPinModalOpen()) return;
+        const input = document.getElementById("pinModalInput");
+        if (!input) return;
+        try { input.focus({ preventScroll: true }); } catch (_) { input.focus(); }
+      }, delay);
+    }
+    function isPinModalOpen() {
+      const modal = document.getElementById("pinModal");
+      return Boolean(modal && modal.classList.contains("active"));
+    }
     function promptPinModal({ title = "6-Digit PIN", subtitle = "Enter your 6-digit PIN", confirmText = "Confirm" }) {
       return new Promise(resolve => {
         pinResolver = resolve;
@@ -1876,10 +1892,12 @@
         const modal = document.getElementById("pinModal");
         modal.style.display = "flex";
         modal.classList.add("active");
-        requestAnimationFrame(() => setTimeout(() => input.focus(), 60));
+        requestAnimationFrame(() => focusPinInput(80));
       });
     }
+
     function closePinModal(val = null) {
+      if (pinFocusTimer) { clearTimeout(pinFocusTimer); pinFocusTimer = null; }
       setPinVisibility(false);
       const modal = document.getElementById("pinModal");
       modal.classList.remove("active");
@@ -1888,24 +1906,43 @@
       pinResolver = null;
       if (r) r(val);
     }
-    document.getElementById("pinEyeBtn").addEventListener("click", () => {
+
+    document.getElementById("pinEyeBtn").addEventListener("click", e => {
+      e.preventDefault();
       setPinVisibility(!pinVisible);
-      const input = document.getElementById("pinModalInput");
-      input?.focus();
+      focusPinInput(30);
     });
+
     document.getElementById("pinModalCancelBtn").addEventListener("click", () => closePinModal(null));
+
     document.getElementById("pinModalOkBtn").addEventListener("click", () => {
-      const pin = document.getElementById("pinModalInput").value.trim();
+      const input = document.getElementById("pinModalInput");
+      const pin = (input.value || "").replace(/\D/g, "").slice(0, 6);
       if (!/^\d{6}$/.test(pin)) {
         const err = document.getElementById("pinModalError");
         err.textContent = "PIN must be exactly 6 digits.";
         err.style.display = "block";
+        focusPinInput(30);
         return;
       }
       closePinModal(pin);
     });
-    document.getElementById("pinModalInput").addEventListener("keydown", e => {
-      if (e.key === "Enter") document.getElementById("pinModalOkBtn").click();
+
+    const pinModalInputEl = document.getElementById("pinModalInput");
+    pinModalInputEl.addEventListener("input", () => {
+      const digitsOnly = pinModalInputEl.value.replace(/\D/g, "").slice(0, 6);
+      if (pinModalInputEl.value !== digitsOnly) pinModalInputEl.value = digitsOnly;
+    });
+    pinModalInputEl.addEventListener("keydown", e => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        document.getElementById("pinModalOkBtn").click();
+      }
+    });
+    pinModalInputEl.addEventListener("blur", () => {
+      if (isPinModalOpen() && document.activeElement !== document.getElementById("pinModalCancelBtn")) {
+        focusPinInput(120);
+      }
     });
 
     async function ensurePinConfiguredOrVerify(scope, { allowSet = true, forceSet = false } = {}) {
@@ -2070,6 +2107,7 @@
       if (!vv || !shell) return;
       shell.style.height = `${vv.height}px`;
       shell.style.transform = "";
+      if (isPinModalOpen()) return;
       if (activeChat && !isUserScrolledUp) {
         const box = document.getElementById("messagesBox");
         box.scrollTop = box.scrollHeight;
@@ -3462,7 +3500,7 @@
     }
 
     async function pollRelay() {
-      if (!state || pollInFlight) return;
+      if (!state || pollInFlight || isPinModalOpen()) return;
       const relay = (state.relayUrl || DEFAULT_RELAY_URL).trim();
       if (!relay || !state.me.id) return;
       pollInFlight = true;
@@ -3782,7 +3820,15 @@
       updateRefeedCooldownUi();
     }
 
-    function renderAll() { renderChatsList(); renderFriends(); renderPendingRequests(); renderGroupPickerAndList(); renderChat(); renderProfile(); updatePollBadge(); }
+    function renderAll() {
+      renderChatsList();
+      renderFriends();
+      renderPendingRequests();
+      renderGroupPickerAndList();
+      if (!isPinModalOpen()) renderChat();
+      renderProfile();
+      updatePollBadge();
+    }
 
     function switchToTab(tabId) {
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
