@@ -1020,7 +1020,7 @@
         </div>
       </div>
       <div class="header-actions">
-        <span class="poll-pill" id="pollBadge">Poll: 1s</span>
+        <span class="poll-pill" id="pollBadge">Poll: 3s</span>
         <button class="btn secondary" id="syncNowBtn" style="padding:7px 9px;">Sync</button>
         <button class="btn ok" id="reconnectBtn" style="padding:7px 9px;">Reconnect</button>
       </div>
@@ -1417,8 +1417,8 @@
     const DEFAULT_RELAY_URL = (location.hostname === "127.0.0.1" || location.hostname === "localhost") && location.port
       ? `${location.protocol}//${location.hostname}:${location.port}`
       : REMOTE_RELAY_URL;
-    const ACTIVE_POLL_MS = 1000;
-    const IDLE_POLL_MS = 30000;
+    const ACTIVE_POLL_MS = 3000;
+    const IDLE_POLL_MS = 60000;
     const ACTIVE_WINDOW_MS = 3 * 60 * 1000;
     const EDIT_DELETE_ALL_WINDOW_MS = 10 * 60 * 1000;
     const LONG_PRESS_MS = 600;
@@ -2286,7 +2286,7 @@
     }
     function updatePollBadge() {
       const ms = currentPollInterval();
-      document.getElementById("pollBadge").textContent = `Poll: ${ms === ACTIVE_POLL_MS ? "1s" : "30s"}`;
+      document.getElementById("pollBadge").textContent = `Poll: ${ms === ACTIVE_POLL_MS ? "3s" : "60s"}`;
     }
     function schedulePoll() {
       if (pollTimer) clearTimeout(pollTimer);
