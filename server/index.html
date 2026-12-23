@@ -72,6 +72,39 @@
       display: flex;
     }
 
+    .image-viewer-forward {
+      position: fixed;
+      top: calc(16px + var(--sat));
+      left: calc(16px + env(safe-area-inset-left, 0px));
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: rgba(0, 0, 0, 0.65);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      z-index: 101;
+    }
+
+    .forward-target-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 12px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      cursor: pointer;
+    }
+
+    .forward-target-item.selected {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
     .app-shell.in-chat main {
       padding: 0;
       gap: 0;
@@ -1334,8 +1367,32 @@
   </div>
 
   <div class="image-viewer" id="imageViewer">
+    <button class="image-viewer-forward" id="forwardImageViewerBtn" type="button" aria-label="Forward image"
+      title="Forward image">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+        stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="15 17 20 12 15 7"></polyline>
+        <path d="M4 18v-2a4 4 0 0 1 4-4h12"></path>
+      </svg>
+    </button>
     <button class="image-viewer-close" id="closeImageViewerBtn" type="button" aria-label="Close preview">✕</button>
     <img id="imageViewerImg" src="" alt="Full screen preview" />
+  </div>
+
+  <div class="modal-backdrop" id="forwardModal" style="z-index:130;">
+    <div class="modal-card">
+      <div class="between">
+        <h3>Forward To</h3>
+        <button class="btn secondary" id="closeForwardModalBtn" type="button" style="padding:5px 10px;">✕</button>
+      </div>
+      <div id="forwardPreviewNote" class="small-note"></div>
+      <div id="forwardTargetsList" style="display:flex;flex-direction:column;gap:8px;max-height:48dvh;overflow-y:auto;">
+      </div>
+      <div class="row" style="justify-content:flex-end;margin-top:4px;">
+        <button class="btn secondary" id="cancelForwardBtn" type="button">Cancel</button>
+        <button class="btn ok" id="confirmForwardBtn" type="button" disabled>Forward</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -1365,7 +1422,7 @@
     const IMAGE_QUALITIES = [0.95, 0.90, 0.85, 0.80];
 
     const UI_BUNDLE_CACHE_KEY = "chatly_ui_bundle_v1";
-    const REFEED_COOLDOWN_MS = 3 * 1000;
+    const REFEED_COOLDOWN_MS = 3;
     const REFEED_LAST_AT_KEY = "chatly_refeed_last_at_v1";
     const CHAT_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
 
@@ -2978,15 +3035,38 @@
     const imageViewer = document.getElementById("imageViewer");
     const imageViewerImg = document.getElementById("imageViewerImg");
     const closeImageViewerBtn = document.getElementById("closeImageViewerBtn");
+    const forwardImageViewerBtn = document.getElementById("forwardImageViewerBtn");
+    let viewerImageSrc = "";
     let imgScale = 1, imgTx = 0, imgTy = 0, pinchStartDist = 0, pinchStartScale = 1, panStartX = 0, panStartY = 0, panOriginX = 0, panOriginY = 0, isPanning = false, lastTapTime = 0;
+
     function applyImageTransform() { imageViewerImg.style.transform = `translate(${imgTx}px, ${imgTy}px) scale(${imgScale})`; }
     function resetImageTransform() { imgScale = 1; imgTx = 0; imgTy = 0; applyImageTransform(); }
-    function openImageViewer(src) { imageViewerImg.src = src; resetImageTransform(); imageViewer.classList.add("active"); }
-    function closeImageViewer() { imageViewer.classList.remove("active"); imageViewerImg.src = ""; resetImageTransform(); }
+    function openImageViewer(src) {
+      viewerImageSrc = src || "";
+      imageViewerImg.src = viewerImageSrc;
+      resetImageTransform();
+      imageViewer.classList.add("active");
+    }
+    function closeImageViewer() {
+      imageViewer.classList.remove("active");
+      imageViewerImg.src = "";
+      viewerImageSrc = "";
+      resetImageTransform();
+    }
     closeImageViewerBtn.addEventListener("click", closeImageViewer);
+    forwardImageViewerBtn.addEventListener("click", e => {
+      e.stopPropagation();
+      if (!viewerImageSrc) return;
+      const singleSrc = viewerImageSrc;
+      closeImageViewer();
+      openForwardModal({
+        label: "Forward this single photo",
+        payload: { text: "", image: singleSrc, images: [singleSrc], audio: null }
+      });
+    });
     function getTouchDistance(t1, t2) { return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY); }
     imageViewer.addEventListener("touchstart", e => {
-      if (e.target === closeImageViewerBtn) return;
+      if (e.target === closeImageViewerBtn || e.target === forwardImageViewerBtn) return;
       if (e.touches.length === 2) { isPanning = false; pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]); pinchStartScale = imgScale; }
       else if (e.touches.length === 1) {
         const now = Date.now();
@@ -3684,13 +3764,184 @@
       }
       saveState(); return true;
     }
+    let pendingForwardDraft = null;
+    let selectedForwardTargets = new Set();
 
+    function getForwardableTargets() {
+      if (!state) return [];
+      const targets = [];
+      Object.values(state.contacts || {}).forEach(c => {
+        if (c.state !== "accepted" || c.unfriended || c.blockedByMe || c.blockedByThem) return;
+        const id = normalizeId(c.id);
+        targets.push({ key: getChatKey("friend", id), kind: "friend", id, title: getDisplayName(id), sub: id });
+      });
+      Object.values(state.groups || {}).forEach(g => {
+        if ((g.banned || []).map(normalizeId).includes(state.me.id)) return;
+        if (!(g.members || []).map(normalizeId).includes(state.me.id)) return;
+        targets.push({ key: getChatKey("group", g.id), kind: "group", id: g.id, title: g.name, sub: `${(g.members || []).length} members · Group` });
+      });
+      return targets;
+    }
+
+    function syncForwardConfirmBtn() {
+      const btn = document.getElementById("confirmForwardBtn");
+      btn.disabled = selectedForwardTargets.size === 0;
+      btn.textContent = selectedForwardTargets.size > 0 ? `Forward (${selectedForwardTargets.size})` : "Forward";
+    }
+
+    function openForwardModal({ label, payload }) {
+      if (!state) return;
+      const targets = getForwardableTargets();
+      if (!targets.length) {
+        alert("No friends or groups available to forward to.");
+        return;
+      }
+      pendingForwardDraft = payload;
+      selectedForwardTargets = new Set();
+      document.getElementById("forwardPreviewNote").textContent = label || "Select one or more chats.";
+      const list = document.getElementById("forwardTargetsList");
+      list.innerHTML = targets.map(t => `
+        <div class="forward-target-item" data-fwd-key="${escapeHtml(t.key)}" data-fwd-kind="${t.kind}" data-fwd-id="${escapeHtml(t.id)}">
+          <div style="min-width:0;">
+            <div style="font-weight:700;font-size:14px;">${escapeHtml(t.title)}</div>
+            <div class="small-note">${escapeHtml(t.sub)}</div>
+          </div>
+          <input type="checkbox" style="width:auto;" />
+        </div>
+      `).join("");
+
+      list.querySelectorAll(".forward-target-item").forEach(row => {
+        const chk = row.querySelector('input[type="checkbox"]');
+        row.addEventListener("click", () => {
+          const key = row.dataset.fwdKey;
+          if (selectedForwardTargets.has(key)) {
+            selectedForwardTargets.delete(key);
+            row.classList.remove("selected");
+            chk.checked = false;
+          } else {
+            selectedForwardTargets.add(key);
+            row.classList.add("selected");
+            chk.checked = true;
+          }
+          syncForwardConfirmBtn();
+        });
+      });
+
+      syncForwardConfirmBtn();
+      document.getElementById("forwardModal").classList.add("active");
+    }
+
+    function closeForwardModal() {
+      document.getElementById("forwardModal").classList.remove("active");
+      pendingForwardDraft = null;
+      selectedForwardTargets = new Set();
+    }
+
+    document.getElementById("closeForwardModalBtn").addEventListener("click", closeForwardModal);
+    document.getElementById("cancelForwardBtn").addEventListener("click", closeForwardModal);
+
+    async function sendPayloadToTarget(target, payload) {
+      const imgs = Array.isArray(payload.images) && payload.images.length
+        ? payload.images.slice(0, MAX_IMAGES_PER_MESSAGE)
+        : (payload.image ? [payload.image] : []);
+      const primaryImage = imgs[0] || null;
+      const msgId = "MSG-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
+      const ts = Date.now();
+      const msgs = getMessages(target.kind, target.id);
+      const msgObj = {
+        id: msgId,
+        from: state.me.id,
+        fromName: getDisplayName(state.me.id),
+        fromMe: true,
+        text: payload.text || "",
+        image: primaryImage,
+        images: imgs.length ? imgs : null,
+        audio: payload.audio || null,
+        replyTo: null,
+        forwarded: true,
+        edited: false,
+        deletedForAll: false,
+        deletedForMe: false,
+        editSerial: Number(state.syncSerial || 0),
+        ts
+      };
+      await persistMessageMedia(state.me.id, msgObj);
+      appendMessageUnique(msgs, msgObj);
+      delete state.hiddenChats[getChatKey(target.kind, target.id)];
+
+      const plaintextObj = {
+        text: msgObj.text,
+        image: primaryImage,
+        images: imgs.length ? imgs : null,
+        audio: msgObj.audio,
+        reply_to: null
+      };
+
+      if (target.kind === "friend") {
+        const peerId = normalizeId(target.id);
+        const basePayload = { type: "chat", msg_id: msgId, from: state.me.id, from_name: getDisplayName(state.me.id), to: peerId, sync_serial: Number(state.syncSerial || 0), ts };
+        try {
+          const encrypted = await encryptChatlyObject(peerId, plaintextObj, 3500);
+          const res = await postSignal({ ...basePayload, text: encrypted });
+          if (!res.ok) state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj, attempts: 0 });
+        } catch (_) {
+          state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj, attempts: 0 });
+        }
+      } else {
+        const g = state.groups[target.id];
+        const memberTargets = (g?.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
+        for (const memberId of memberTargets) {
+          const basePayload = { type: "group_chat", msg_id: msgId, group_id: target.id, from: state.me.id, from_name: getDisplayName(state.me.id), to: memberId, sync_serial: Number(state.syncSerial || 0), ts };
+          try {
+            const encrypted = await encryptChatlyObject(memberId, plaintextObj, 2500);
+            const res = await postSignal({ ...basePayload, text: encrypted });
+            if (!res.ok) state.outboxRetries.push({ payload: basePayload, encryptFor: memberId, plaintextObj, attempts: 0 });
+          } catch (_) {
+            state.outboxRetries.push({ payload: basePayload, encryptFor: memberId, plaintextObj, attempts: 0 });
+          }
+        }
+      }
+    }
+
+    document.getElementById("confirmForwardBtn").addEventListener("click", async () => {
+      if (!pendingForwardDraft || !selectedForwardTargets.size) return;
+      const targets = getForwardableTargets().filter(t => selectedForwardTargets.has(t.key));
+      const payload = { ...pendingForwardDraft };
+      closeForwardModal();
+      for (const t of targets) {
+        await sendPayloadToTarget(t, payload);
+      }
+      saveState();
+      renderAll();
+      showToast("Forwarded", `Sent to ${targets.length} chat(s).`);
+    });
     function openMessageOptions(msg) {
       const within10Min = (Date.now() - normalizeTs(msg.ts)) <= EDIT_DELETE_ALL_WINDOW_MS;
       const canEditOrDeleteAll = Boolean(msg.fromMe && within10Min && !msg.deletedForAll);
       const hasImgs = Boolean(msg.image || msg.hasImage || (msg.imageRefs && msg.imageRefs.length) || (msg.images && msg.images.length));
       const buttons = [
         { label: "Reply", variant: "secondary", onClick: () => setReplyTarget(msg) },
+        {
+          label: "Forward",
+          variant: "secondary",
+          onClick: async () => {
+            if (msg.deletedForAll) return;
+            const imgs = hasImgs ? await getMessageImages(state.me.id, msg) : [];
+            let aud = msg.audio || null;
+            if (!aud && (msg.hasAudio || msg.audioRef)) {
+              aud = await chatlyStorage.readMedia(state.me.id, msg.id, "audio", msg.audioRef);
+            }
+            openForwardModal({
+              label: imgs.length > 1 ? `Forward message (${imgs.length} photos)` : "Forward message",
+              payload: {
+                text: msg.text || "",
+                image: imgs[0] || null,
+                images: imgs.length ? imgs : null,
+                audio: aud
+              }
+            });
+          }
+        },
         { label: "Delete for me", variant: "secondary", onClick: async () => { msg.deletedForMe = true; await chatlyStorage.deleteMedia(state.me.id, msg.id, "image", msg.imageRef); await chatlyStorage.deleteMedia(state.me.id, msg.id, "audio", msg.audioRef); saveState(); renderChat(); } }
       ];
       if (msg.fromMe) {
@@ -3798,7 +4049,7 @@
           if (m.text) { const t = document.createElement("div"); t.textContent = m.text; bubble.appendChild(t); }
         }
         const metaEl = document.createElement("div"); metaEl.className = "meta";
-        metaEl.textContent = `${new Date(normalizeTs(m.ts)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${m.edited && !m.deletedForAll ? " · edited" : ""}`;
+        metaEl.textContent = `${new Date(normalizeTs(m.ts)).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${m.forwarded && !m.deletedForAll ? " · forwarded" : ""}${m.edited && !m.deletedForAll ? " · edited" : ""}`;
         bubble.appendChild(metaEl);
         attachSwipeToReply(bubble, m); attachLongPress(bubble, LONG_PRESS_MS, () => openMessageOptions(m));
         wrap.appendChild(bubble);
