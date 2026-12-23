@@ -989,7 +989,7 @@
         </div>
       </div>
       <div class="header-actions">
-        <span class="poll-pill" id="pollBadge">Poll: 3s</span>
+        <span class="poll-pill" id="pollBadge">Poll: 1s</span>
         <button class="btn secondary" id="syncNowBtn" style="padding:7px 9px;">Sync</button>
         <button class="btn ok" id="reconnectBtn" style="padding:7px 9px;">Reconnect</button>
       </div>
@@ -1351,7 +1351,7 @@
       : REMOTE_RELAY_URL;
     const ACTIVE_POLL_MS = 1000;
     const IDLE_POLL_MS = 30000;
-    const ACTIVE_WINDOW_MS = 5 * 60 * 1000;
+    const ACTIVE_WINDOW_MS = 3 * 60 * 1000;
     const EDIT_DELETE_ALL_WINDOW_MS = 10 * 60 * 1000;
     const LONG_PRESS_MS = 600;
     const MAX_IMAGE_CHARS_CLIENT = 3_600_000;
@@ -2154,7 +2154,7 @@
     }
     function updatePollBadge() {
       const ms = currentPollInterval();
-      document.getElementById("pollBadge").textContent = `Poll: ${ms === ACTIVE_POLL_MS ? "3s" : "60s"}`;
+      document.getElementById("pollBadge").textContent = `Poll: ${ms === ACTIVE_POLL_MS ? "1s" : "30s"}`;
     }
     function schedulePoll() {
       if (pollTimer) clearTimeout(pollTimer);
