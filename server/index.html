@@ -885,7 +885,10 @@
     }
 
     #pinModal {
-      z-index: 140;
+      z-index: 9999;
+      position: fixed;
+      inset: 0;
+      transform: translateZ(0);
     }
 
     .modal-card {
@@ -1870,14 +1873,19 @@
         const input = document.getElementById("pinModalInput");
         input.value = "";
         document.getElementById("pinModalError").style.display = "none";
-        document.getElementById("pinModal").classList.add("active");
-        setTimeout(() => input.focus(), 50);
+        const modal = document.getElementById("pinModal");
+        modal.style.display = "flex";
+        modal.classList.add("active");
+        requestAnimationFrame(() => setTimeout(() => input.focus(), 60));
       });
     }
     function closePinModal(val = null) {
       setPinVisibility(false);
-      document.getElementById("pinModal").classList.remove("active");
-      const r = pinResolver; pinResolver = null;
+      const modal = document.getElementById("pinModal");
+      modal.classList.remove("active");
+      modal.style.display = "";
+      const r = pinResolver;
+      pinResolver = null;
       if (r) r(val);
     }
     document.getElementById("pinEyeBtn").addEventListener("click", () => {
@@ -2047,11 +2055,14 @@
       if (shell) shell.classList.toggle("in-chat", Boolean(state && activeChat));
     }
     function dismissKeyboard() {
+      try {
+        const kb = window.Capacitor?.Plugins?.Keyboard;
+        if (kb && typeof kb.hide === "function") void kb.hide();
+      } catch (_) { }
       const activeEl = document.activeElement;
-      if (activeEl && typeof activeEl.blur === "function") {
-        activeEl.blur();
-      }
+      if (activeEl && typeof activeEl.blur === "function") activeEl.blur();
       document.getElementById("msgInput")?.blur();
+      document.getElementById("pinModalInput")?.blur();
     }
     function syncVisualViewport() {
       const vv = window.visualViewport;
@@ -3880,18 +3891,37 @@
       state = null; store.activeId = null; void persistAccountsStore(); renderAll(); openAccountModal(false);
     }
 
+    let openingChatLock = false;
+
     async function openChat(kind, id) {
-      const cleanId = kind === "friend" ? normalizeId(id) : id, chatKey = getChatKey(kind, cleanId);
-      if (state?.lockedChats?.[chatKey]) {
-        const ok = await ensurePinConfiguredOrVerify("chat", { allowSet: false });
-        if (!ok) return;
+      if (openingChatLock) return;
+      openingChatLock = true;
+      try {
+        const cleanId = kind === "friend" ? normalizeId(id) : id;
+        const chatKey = getChatKey(kind, cleanId);
+        if (state?.lockedChats?.[chatKey]) {
+          dismissKeyboard();
+          await new Promise(r => setTimeout(r, 80));
+          const ok = await ensurePinConfiguredOrVerify("chat", { allowSet: true });
+          if (!ok) return;
+        }
+        activeChat = { kind, id: cleanId };
+        delete state.hiddenChats[chatKey];
+        state.unreadCounts[chatKey] = 0;
+        clearReplyTarget();
+        cancelEditTarget(false);
+        cleanupRecorder();
+        unreadBelowCount = 0;
+        isUserScrolledUp = false;
+        switchToTab("chatsTab");
+        const lastIncoming = [...getMessages(kind, cleanId)].reverse().find(m => !m.fromMe);
+        if (lastIncoming) sendSeenReceipt(kind, cleanId, lastIncoming.id);
+        markActive();
+        renderChat();
+        renderChatsList();
+      } finally {
+        openingChatLock = false;
       }
-      activeChat = { kind, id: cleanId }; delete state.hiddenChats[chatKey]; state.unreadCounts[chatKey] = 0;
-      clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); unreadBelowCount = 0; isUserScrolledUp = false;
-      switchToTab("chatsTab");
-      const lastIncoming = [...getMessages(kind, cleanId)].reverse().find(m => !m.fromMe);
-      if (lastIncoming) sendSeenReceipt(kind, cleanId, lastIncoming.id);
-      markActive(); renderChat(); renderChatsList();
     }
 
     function finalizeFirstTimeName(rawName) {
