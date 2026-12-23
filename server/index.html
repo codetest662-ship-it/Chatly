@@ -1362,7 +1362,7 @@
     <div class="modal-card">
       <div class="between">
         <h3>Group Members</h3>
-        <button class="btn secondary" id="closeMembersModalBtn" style="padding:5px 10px;">✕</button>
+        <button class="btn secondary" id="closeMembersModalBtn" type="button" style="padding:5px 10px;">✕</button>
       </div>
       <div id="membersListBox"></div>
       <div id="bannedSection" style="display:none;margin-top:8px;">
@@ -1559,7 +1559,8 @@
       if (!acc.tombstones) acc.tombstones = {};
       const key = `${scope}:${String(entityId)}`;
       const s = serial ?? bumpSyncSerial(acc);
-      acc.tombstones[key] = { deletedAt: Date.now(), serial: s };
+      const prev = Number(acc.tombstones[key]?.serial || 0);
+      acc.tombstones[key] = { deletedAt: Date.now(), serial: Math.max(prev, Number(s || 0)) };
     }
 
     function isTombstoned(acc, scope, entityId, incomingSerial = 0) {
@@ -2602,7 +2603,11 @@
       const chunks = [];
       for (let i = 0; i < snapshot.length; i += HISTORY_SYNC_CHUNK_SIZE) chunks.push(snapshot.slice(i, i + HISTORY_SYNC_CHUNK_SIZE));
       if (!chunks.length) chunks.push([]);
-      const targets = Array.from(new Set((targetIds || []).map(normalizeId))).filter(id => id && id !== state.me.id);
+      const bannedSet = new Set((group.banned || []).map(normalizeId));
+      const memberSet = new Set((group.members || []).map(normalizeId));
+      const targets = Array.from(new Set((targetIds || []).map(normalizeId))).filter(
+        id => id && id !== state.me.id && memberSet.has(id) && !bannedSet.has(id)
+      );
       for (const targetId of targets) {
         for (let idx = 0; idx < chunks.length; idx++) {
           try {
@@ -2771,6 +2776,7 @@
       const kind = pkt.chat_kind === "group" ? "group" : "friend";
       const chatId = kind === "friend" ? fromId : pkt.chat_id;
       if (!chatId) return;
+      if (kind === "group" && isTombstoned(state, "group", chatId, Number(pkt.sync_serial || 0))) return;
       const msgs = getMessages(kind, chatId);
       const incomingList = Array.isArray(pkt.missing_messages) ? pkt.missing_messages : [];
       let added = 0;
@@ -3283,11 +3289,13 @@
     function autoGrowComposer() {
       const ta = document.getElementById("msgInput"); ta.style.height = "auto"; ta.style.height = Math.min(130, ta.scrollHeight) + "px"; updateComposerIcon();
     }
-    function resetCapsAndKeepFocused() {
+    // FIX: Do not toggle autocapitalize on a focused textarea (causes IME/keyboard flicker on Android).
+    function keepComposerFocused() {
       const ta = document.getElementById("msgInput");
-      if (!activeChat || document.getElementById("composerRow").style.display === "none") return;
-      ta.setAttribute("autocapitalize", "none");
-      requestAnimationFrame(() => { ta.setAttribute("autocapitalize", "sentences"); ta.focus({ preventScroll: true }); });
+      if (!activeChat || document.getElementById("composerRow").style.display === "none" || !ta) return;
+      if (document.activeElement !== ta) {
+        try { ta.focus({ preventScroll: true }); } catch (_) { ta.focus(); }
+      }
     }
     function resolveReplyDisplay(msgs, replyTo) {
       if (!replyTo) return null;
@@ -3592,15 +3600,32 @@
         }
       } else if (pkt.type === "group_create") {
         const g = pkt.group;
-        if (g && g.id && !isTombstoned(state, "group", g.id, pktSerial) && !(g.banned || []).map(normalizeId).includes(state.me.id)) {
+        if (g && g.id && !isTombstoned(state, "group", g.id, pktSerial) && !(g.banned || []).map(normalizeId).includes(state.me.id) && (g.members || []).map(normalizeId).includes(state.me.id)) {
           state.groups[g.id] = { id: g.id, name: g.name, ownerId: normalizeId(g.ownerId), members: (g.members || []).map(normalizeId), banned: (g.banned || []).map(normalizeId) };
           delete state.hiddenChats[getChatKey("group", g.id)]; gotNew = true;
         }
       } else if (pkt.type === "group_update") {
         const gid = pkt.group_id;
-        if (isTombstoned(state, "group", gid, pktSerial)) return { gotNew: false, newForActiveChat: 0, activeChatMutated: false };
+        const kickedUser = normalizeId(pkt.kicked_user || "");
         const nextMembers = Array.isArray(pkt.members) ? pkt.members.map(normalizeId) : null;
         const nextBanned = Array.isArray(pkt.banned) ? pkt.banned.map(normalizeId) : null;
+        const wasKickedOrBanned =
+          (kickedUser && kickedUser === state.me.id) ||
+          (nextBanned && nextBanned.includes(state.me.id)) ||
+          (nextMembers && !nextMembers.includes(state.me.id));
+
+        if (wasKickedOrBanned && state.groups[gid]) {
+          // FIX: Record tombstone so stale group_create / group_history_sync packets cannot resurrect the kicked group.
+          recordTombstone(state, "group", gid, Math.max(pktSerial, Number(state.syncSerial || 0) + 1));
+          delete state.groups[gid];
+          delete state.messages[getChatKey("group", gid)];
+          if (activeChat?.kind === "group" && activeChat.id === gid) { activeChat = null; activeChatMutated = true; }
+          gotNew = true;
+          showToast("Removed from Group", `You were removed from ${pkt.name || "a group"}.`);
+          return { gotNew, newForActiveChat, activeChatMutated };
+        }
+
+        if (isTombstoned(state, "group", gid, pktSerial)) return { gotNew: false, newForActiveChat: 0, activeChatMutated: false };
         let g = state.groups[gid];
         if (!g && gid && pkt.name && nextMembers && !(nextBanned || []).includes(state.me.id) && nextMembers.includes(state.me.id)) {
           g = { id: gid, name: pkt.name, ownerId: normalizeId(pkt.ownerId || fromId), members: nextMembers, banned: nextBanned || [] };
@@ -3611,6 +3636,7 @@
           if (nextBanned) g.banned = nextBanned;
           if (pkt.ownerId) g.ownerId = normalizeId(pkt.ownerId);
           if ((g.banned || []).includes(state.me.id) || !(g.members || []).includes(state.me.id)) {
+            recordTombstone(state, "group", gid, Math.max(pktSerial, Number(state.syncSerial || 0) + 1));
             delete state.groups[gid]; if (activeChat?.kind === "group" && activeChat.id === gid) { activeChat = null; activeChatMutated = true; }
           } else delete state.hiddenChats[getChatKey("group", gid)];
           gotNew = true;
@@ -3621,9 +3647,14 @@
         if (isTombstoned(state, "group", gid, pktSerial)) return { gotNew: false, newForActiveChat: 0, activeChatMutated: false };
         const g = state.groups[gid];
         const ownerId = normalizeId(g?.ownerId || pkt.ownerId || ""), prevOwnerId = normalizeId(pkt.prevOwnerId || "");
+        const syncMembers = Array.isArray(pkt.members) ? pkt.members.map(normalizeId) : null;
+        const syncBanned = Array.isArray(pkt.banned) ? pkt.banned.map(normalizeId) : null;
+        if (syncBanned?.includes(state.me.id) || (syncMembers && !syncMembers.includes(state.me.id))) {
+          return { gotNew: false, newForActiveChat: 0, activeChatMutated: false };
+        }
         if (gid && (fromId === ownerId || (prevOwnerId && fromId === prevOwnerId))) {
-          if (!g && pkt.name && Array.isArray(pkt.members)) {
-            state.groups[gid] = { id: gid, name: pkt.name, ownerId: ownerId || fromId, members: pkt.members.map(normalizeId), banned: (pkt.banned || []).map(normalizeId) };
+          if (!g && pkt.name && syncMembers) {
+            state.groups[gid] = { id: gid, name: pkt.name, ownerId: ownerId || fromId, members: syncMembers, banned: syncBanned || [] };
           }
           delete state.hiddenChats[getChatKey("group", gid)];
           const msgs = getMessages("group", gid);
@@ -3962,7 +3993,7 @@
       const trimmed = (nextText || "").trim(); if (!trimmed) return false;
       const { kind, chatId, msgId } = editingMsg;
       const msg = getMessages(kind, chatId).find(m => String(m.id) === String(msgId));
-      cancelEditTarget(true); resetCapsAndKeepFocused();
+      cancelEditTarget(true); keepComposerFocused();
       if (!msg) return true;
       const serial = bumpSyncSerial(state); msg.text = trimmed; msg.edited = true; msg.editSerial = serial;
       saveState(); renderChat();
@@ -4316,7 +4347,7 @@
       composer.style.display = canSend ? "flex" : "none";
       const allMsgs = getMessages(activeChat.kind, activeChat.id), msgs = allMsgs.filter(m => !m.deletedForMe), seenMsgId = state.seenUpTo[currentKey];
       const box = document.getElementById("messagesBox"), prevScrollTop = box.scrollTop, prevScrollHeight = box.scrollHeight;
-      box.innerHTML = "";
+      const frag = document.createDocumentFragment();
       let lastSeenIndex = -1;
       if (seenMsgId) msgs.forEach((m, idx) => { if (m.fromMe && String(m.id) === String(seenMsgId)) lastSeenIndex = idx; });
       msgs.forEach((m, idx) => {
@@ -4361,8 +4392,9 @@
         attachSwipeToReply(bubble, m); attachLongPress(bubble, LONG_PRESS_MS, () => openMessageOptions(m));
         wrap.appendChild(bubble);
         if (idx === lastSeenIndex) { const se = document.createElement("div"); se.className = "seen-label"; se.textContent = "Seen"; wrap.appendChild(se); }
-        box.appendChild(wrap);
+        frag.appendChild(wrap);
       });
+      box.replaceChildren(frag);
       if (isSwitchingChat) { unreadBelowCount = 0; isUserScrolledUp = false; box.scrollTop = box.scrollHeight; }
       else if (!isUserScrolledUp) box.scrollTop = box.scrollHeight;
       else box.scrollTop = Math.max(0, prevScrollTop + Math.max(0, box.scrollHeight - prevScrollHeight));
@@ -4473,105 +4505,80 @@
       const id = normalizeId(accId); if (!store.accounts[id]) return;
       derivedMessageKeys.clear();
       activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
-      store.activeId = id; state = normalizeAccountState(store.accounts[id], id);
-      void persistAccountsStore(id); document.getElementById("accountModal").classList.remove("active");
+      store.activeId = id; state = normalizeAccountState(store.accounts[id], id); store.accounts[id] = state;
+      void persistAccountsStore(id);
+      document.getElementById("accountModal").classList.remove("active"); document.getElementById("firstTimeModal").classList.remove("active");
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
     }
 
-    function createNewAccount(rawName) {
-      const cleaned = (rawName || "").trim(); if (!cleaned) { setAccountModalError("Display name is required."); return; }
-      setAccountModalError(""); let id = randomId();
-      while (store.accounts[id] || store.recycleBin[id]) id = randomId();
-      const newAcc = createEmptyAccountState(id, cleaned, true);
+    function createNewAccount(displayName) {
+      const cleanName = (displayName || "").trim(); if (!cleanName) { setAccountModalError("Display name is required."); return; }
       derivedMessageKeys.clear();
-      store.accounts[id] = newAcc; store.activeId = id; state = newAcc;
+      let newId = randomId(); while (store.accounts[newId]) newId = randomId();
+      const acc = createEmptyAccountState(newId, cleanName, true);
+      store.accounts[newId] = acc; store.activeId = newId; state = acc;
       activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
-      void persistAccountsStore(id); document.getElementById("accountModal").classList.remove("active"); document.getElementById("newAccountNameInput").value = "";
+      void persistAccountsStore(newId);
+      document.getElementById("newAccountNameInput").value = ""; document.getElementById("accountModal").classList.remove("active"); document.getElementById("firstTimeModal").classList.remove("active");
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
     }
 
-    function logoutCurrentAccount() {
-      if (state) saveState(); if (pollTimer) clearTimeout(pollTimer);
-      derivedMessageKeys.clear();
-      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
-      state = null; store.activeId = null; void persistAccountsStore(); renderAll(); openAccountModal(false);
-    }
-
-    let openingChatLock = false;
-
+    function openFirstTimeNameModal() { document.getElementById("firstTimeNameInput").value = ""; document.getElementById("firstTimeError").style.display = "none"; document.getElementById("firstTimeModal").classList.add("active"); setTimeout(() => document.getElementById("firstTimeNameInput").focus(), 50); }
     async function openChat(kind, id) {
-      if (openingChatLock) return;
-      openingChatLock = true;
-      try {
-        const cleanId = kind === "friend" ? normalizeId(id) : id;
-        const chatKey = getChatKey(kind, cleanId);
-        if (state?.lockedChats?.[chatKey]) {
-          dismissKeyboard();
-          await new Promise(r => setTimeout(r, 80));
-          const ok = await ensurePinConfiguredOrVerify("chat", { allowSet: true });
-          if (!ok) return;
-        }
-        activeChat = { kind, id: cleanId };
-        delete state.hiddenChats[chatKey];
-        state.unreadCounts[chatKey] = 0;
-        clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
-        unreadBelowCount = 0; isUserScrolledUp = false;
-        switchToTab("chatsTab");
-        const lastIncoming = [...getMessages(kind, cleanId)].reverse().find(m => !m.fromMe);
-        if (lastIncoming) sendSeenReceipt(kind, cleanId, lastIncoming.id);
-        markActive(); renderChat(); renderChatsList();
-      } finally { openingChatLock = false; }
-    }
-
-    function finalizeFirstTimeName(rawName) {
-      if (!state) return; const cleaned = (rawName || "").trim(), errEl = document.getElementById("firstTimeError");
-      if (!cleaned) { errEl.textContent = "Display name is required."; errEl.style.display = "block"; return; }
-      errEl.style.display = "none"; state.me.name = cleaned; state.hasSetName = true; saveState();
-      document.getElementById("firstTimeModal").classList.remove("active"); renderAll();
-    }
-    function maybeOpenFirstTimeModal() {
-      if (!state || (state.hasSetName && (state.me.name || "").trim())) return;
-      const input = document.getElementById("firstTimeNameInput"); input.value = "";
-      document.getElementById("firstTimeError").style.display = "none"; document.getElementById("firstTimeModal").classList.add("active");
-      setTimeout(() => input.focus(), 50);
-    }
-
-    async function sendFriendRequestTo(targetId) {
-      if (!state) return; const target = normalizeId(targetId), reqId = "REQ-" + Date.now() + "-" + Math.floor(Math.random() * 1000), existing = state.contacts[target];
-      state.outgoingRequests[target] = { reqId, to: target, toName: existing?.name || target, status: "pending", sentAt: Date.now() };
-      state.contacts[target] = { id: target, name: existing?.name || target, state: existing?.state === "accepted" ? "accepted" : "pending", unfriended: false, blockedByMe: false };
-      renderAll(); await registerPeerOnRelay();
-      const res = await postSignal({ type: "friend_req", from: state.me.id, from_name: getDisplayName(state.me.id), to: target, req_id: reqId });
-      setFriendStatusNote(res.ok ? `Friend request sent to ${target}.` : `Relay error sending request (${res.error || res.status}).`, !res.ok);
-      markActive(); renderAll();
+      if (!state) return;
+      const chatKey = getChatKey(kind, id);
+      if (state.lockedChats?.[chatKey]) {
+        const ok = await ensurePinConfiguredOrVerify("chat", { allowSet: false });
+        if (!ok) return;
+      }
+      clearLocalTypingState(true);
+      lastTypingChatKey = null;
+      activeChat = { kind, id: kind === "friend" ? normalizeId(id) : id };
+      delete state.hiddenChats[chatKey]; state.unreadCounts[chatKey] = 0;
+      const msgs = getMessages(kind, id);
+      await hydrateChatMedia(state.me.id, msgs);
+      const lastIncoming = [...msgs].reverse().find(m => !m.fromMe && !m.deletedForAll);
+      saveState(); renderAll();
+      if (lastIncoming) void sendSeenReceipt(kind, id, lastIncoming.id);
     }
 
     async function sendChatPayload({ text = "", image = null, images = null, audio = null }) {
       if (!state || !activeChat) return;
-      const imgs = Array.isArray(images) && images.length ? images.slice(0, MAX_IMAGES_PER_MESSAGE) : (image ? [image] : []);
-      const primaryImage = imgs[0] || null;
-      if (!text && !primaryImage && !audio) return;
-
-      const replySnapshot = replyDraft ? { ...replyDraft } : null;
-      clearReplyTarget();
-      clearLocalTypingState(true);
-      const msgId = "MSG-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
-      const ts = Date.now();
-      const msgs = getMessages(activeChat.kind, activeChat.id);
-      const msgObj = {
-        id: msgId, from: state.me.id, fromName: getDisplayName(state.me.id), fromMe: true, text, image: primaryImage, images: imgs.length ? imgs : null, audio,
-        replyTo: replySnapshot, edited: false, deletedForAll: false, deletedForMe: false, editSerial: Number(state.syncSerial || 0), ts
-      };
-      await persistMessageMedia(state.me.id, msgObj);
-      appendMessageUnique(msgs, msgObj);
-      unreadBelowCount = 0; isUserScrolledUp = false;
-      saveState(); renderChat(); renderChatsList(); resetCapsAndKeepFocused();
-
-      const plaintextObj = { text, image: primaryImage, images: imgs.length ? imgs : null, audio, reply_to: replySnapshot };
-
+      if (editingMsg) { await commitEditedMessage(text); return; }
+      const stagedList = Array.isArray(images) && images.length ? images.slice(0, MAX_IMAGES_PER_MESSAGE) : (image ? [image] : []);
+      const trimmed = (text || "").trim();
+      if (!trimmed && !stagedList.length && !audio) return;
       if (activeChat.kind === "friend") {
-        const peerId = normalizeId(activeChat.id), c = state.contacts[peerId];
-        if (c?.blockedByMe || c?.blockedByThem) return;
+        const c = state.contacts[normalizeId(activeChat.id)];
+        if (c?.blockedByMe || c?.blockedByThem || c?.unfriended) return;
+      }
+      const currentReply = replyDraft ? { ...replyDraft } : null;
+      const activeChatKey = getChatKey(activeChat.kind, activeChat.id);
+      clearPeerTypingForSender(activeChatKey, state.me.id);
+      clearLocalTypingState(false);
+      lastTypingChatKey = activeChatKey;
+      const ta = document.getElementById("msgInput");
+      ta.value = ""; ta.style.height = "auto";
+      stagedImages = []; renderStagedMediaBar();
+      clearReplyTarget(); updateComposerIcon();
+      keepComposerFocused();
+
+      const msgId = "MSG-" + Date.now() + "-" + Math.floor(Math.random() * 10000), msgs = getMessages(activeChat.kind, activeChat.id), ts = Date.now();
+      const msgObj = {
+        id: msgId, from: state.me.id, fromName: getDisplayName(state.me.id), fromMe: true,
+        text: trimmed, image: stagedList[0] || null, images: stagedList.length ? stagedList : null, audio: audio || null,
+        replyTo: currentReply, edited: false, deletedForAll: false, deletedForMe: false, editSerial: Number(state.syncSerial || 0), ts
+      };
+      await persistMessageMedia(state.me.id, msgObj); appendMessageUnique(msgs, msgObj);
+      state.lastActivityAt = Date.now(); saveState();
+      // FIX: Only re-render the active chat view on send (avoids hidden list DOM churn and keyboard flicker).
+      renderChat();
+      updatePollBadge();
+      keepComposerFocused();
+
+      const plaintextObj = { text: trimmed, image: stagedList[0] || null, images: stagedList.length ? stagedList : null, audio: audio || null, reply_to: currentReply };
+      if (activeChat.kind === "friend") {
+        const peerId = normalizeId(activeChat.id);
         const basePayload = { type: "chat", msg_id: msgId, from: state.me.id, from_name: getDisplayName(state.me.id), to: peerId, sync_serial: Number(state.syncSerial || 0), ts };
         try {
           const encrypted = await encryptChatlyObject(peerId, plaintextObj, 3500);
@@ -4579,8 +4586,8 @@
           if (!res.ok) { state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj, attempts: 0 }); saveState(); }
         } catch (_) { state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj, attempts: 0 }); saveState(); }
       } else {
-        const g = state.groups[activeChat.id]; if (!g) return;
-        const memberTargets = (g.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
+        const g = state.groups[activeChat.id];
+        const memberTargets = (g?.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
         for (const memberId of memberTargets) {
           const basePayload = { type: "group_chat", msg_id: msgId, group_id: activeChat.id, from: state.me.id, from_name: getDisplayName(state.me.id), to: memberId, sync_serial: Number(state.syncSerial || 0), ts };
           try {
@@ -4590,93 +4597,109 @@
           } catch (_) { state.outboxRetries.push({ payload: basePayload, encryptFor: memberId, plaintextObj, attempts: 0 }); saveState(); }
         }
       }
-      markActive();
     }
 
-    let addMembersGroupId = null;
-    function openAddMembersModal() {
-      if (!activeChat || activeChat.kind !== "group") return;
-      const g = state.groups[activeChat.id]; if (!g || g.ownerId !== state.me.id) return;
-      addMembersGroupId = g.id;
-      const existing = new Set((g.members || []).map(normalizeId)), banned = new Set((g.banned || []).map(normalizeId));
-      const candidates = Object.values(state.contacts).filter(c => c.state === "accepted" && !c.unfriended && !c.blockedByMe && !existing.has(normalizeId(c.id)) && !banned.has(normalizeId(c.id)));
-      document.getElementById("addMembersPicker").innerHTML = candidates.length ? candidates.map(c => `<label class="checkbox-row"><input type="checkbox" class="add-member-chk" value="${escapeHtml(c.id)}" /><span>${escapeHtml(getDisplayName(c.id))} (${escapeHtml(c.id)})</span></label>`).join("") : `<div class="small-note">No additional friends available to add.</div>`;
-      document.getElementById("addMembersModal").classList.add("active");
-    }
-    document.getElementById("closeAddMembersModalBtn").addEventListener("click", () => { document.getElementById("addMembersModal").classList.remove("active"); addMembersGroupId = null; });
-    document.getElementById("confirmAddMembersBtn").addEventListener("click", async () => {
-      if (!addMembersGroupId) return;
-      const g = state.groups[addMembersGroupId]; if (!g || g.ownerId !== state.me.id) return;
-      const selected = Array.from(document.querySelectorAll(".add-member-chk:checked")).map(el => normalizeId(el.value));
-      if (!selected.length) return;
-      g.members = Array.from(new Set([...(g.members || []).map(normalizeId), ...selected]));
-      const serial = bumpSyncSerial(state); saveState();
-      document.getElementById("addMembersModal").classList.remove("active"); addMembersGroupId = null;
-      renderAll(); await broadcastGroupUpdate(g, serial); await sendGroupHistorySync(g, selected, state.me.id);
-    });
-
-    async function renameCurrentGroup() {
-      if (!activeChat || activeChat.kind !== "group") return;
-      const g = state.groups[activeChat.id]; if (!g || g.ownerId !== state.me.id) return;
-      const nextName = (prompt("New group name:", g.name) || "").trim(); if (!nextName) return;
-      g.name = nextName; const serial = bumpSyncSerial(state); saveState(); renderAll(); await broadcastGroupUpdate(g, serial);
+    async function broadcastGroupUpdate(g, extraTargets = [], prevOwnerId = null, kickedUserId = null) {
+      const serial = bumpSyncSerial(state);
+      const bannedSet = new Set((g.banned || []).map(normalizeId));
+      const targets = Array.from(new Set([...(g.members || []).map(normalizeId), ...extraTargets.map(normalizeId)])).filter(id => id && id !== state.me.id);
+      for (const targetId of targets) {
+        const isKicked = kickedUserId && normalizeId(kickedUserId) === targetId;
+        await postSignal({
+          type: "group_update",
+          from: state.me.id,
+          to: targetId,
+          group_id: g.id,
+          name: g.name,
+          members: g.members,
+          banned: g.banned || [],
+          ownerId: g.ownerId,
+          prevOwnerId: prevOwnerId || g.ownerId,
+          kicked_user: isKicked ? normalizeId(kickedUserId) : undefined,
+          sync_serial: serial
+        });
+      }
+      if (g.members.includes(state.me.id) && !bannedSet.has(state.me.id)) {
+        const syncTargets = targets.filter(id => !bannedSet.has(id) && (g.members || []).map(normalizeId).includes(id));
+        await sendGroupHistorySync(g, syncTargets, prevOwnerId);
+      }
     }
 
     function openMembersModal() {
       if (!activeChat || activeChat.kind !== "group") return;
       const g = state.groups[activeChat.id]; if (!g) return;
-      const isOwner = g.ownerId === state.me.id, listBox = document.getElementById("membersListBox"), bannedSection = document.getElementById("bannedSection"), bannedBox = document.getElementById("bannedListBox");
-      listBox.innerHTML = (g.members || []).map(rawId => {
-        const id = normalizeId(rawId), role = id === g.ownerId ? "Owner" : "Member", actions = [];
-        if (isOwner && id !== state.me.id) { actions.push(`<button class="btn secondary kick-btn" data-uid="${escapeHtml(id)}" style="padding:5px 8px;">Kick</button>`); actions.push(`<button class="btn danger ban-btn" data-uid="${escapeHtml(id)}" style="padding:5px 8px;">Ban</button>`); }
-        return `<div class="member-item"><div><div style="font-weight:600;font-size:13px;">${escapeHtml(getDisplayName(id))}</div><div class="small-note" style="font-family:monospace;">${escapeHtml(id)} · ${role}</div></div><div class="row">${actions.join("")}</div></div>`;
+      const isOwner = g.ownerId === state.me.id, box = document.getElementById("membersListBox");
+      box.innerHTML = (g.members || []).map(uid => {
+        const id = normalizeId(uid), isMemberOwner = g.ownerId === id, canManage = isOwner && id !== state.me.id;
+        return `<div class="member-item"><div><div style="font-weight:600;font-size:14px;">${escapeHtml(getDisplayName(id))}</div><div class="small-note" style="font-family:monospace;">${escapeHtml(id)}${isMemberOwner ? " · Owner" : ""}</div></div>${canManage ? `<div class="row"><button class="btn secondary kick-btn" data-uid="${escapeHtml(id)}" style="padding:5px 8px;">Kick</button><button class="btn danger ban-btn" data-uid="${escapeHtml(id)}" style="padding:5px 8px;">Ban</button></div>` : ""}</div>`;
       }).join("");
-      listBox.querySelectorAll(".kick-btn").forEach(btn => btn.addEventListener("click", async () => {
-        const uid = normalizeId(btn.dataset.uid); g.members = (g.members || []).filter(id => normalizeId(id) !== uid);
-        const serial = bumpSyncSerial(state); saveState(); openMembersModal(); renderAll(); await broadcastGroupUpdate(g, serial);
+      box.querySelectorAll(".kick-btn").forEach(btn => btn.addEventListener("click", async () => {
+        const uid = normalizeId(btn.dataset.uid);
+        g.members = (g.members || []).map(normalizeId).filter(id => id !== uid);
+        bumpSyncSerial(state);
+        saveState();
+        openMembersModal();
+        renderAll();
+        await broadcastGroupUpdate(g, [uid], null, uid);
       }));
-      listBox.querySelectorAll(".ban-btn").forEach(btn => btn.addEventListener("click", async () => {
-        const uid = normalizeId(btn.dataset.uid); g.members = (g.members || []).filter(id => normalizeId(id) !== uid);
+      box.querySelectorAll(".ban-btn").forEach(btn => btn.addEventListener("click", async () => {
+        const uid = normalizeId(btn.dataset.uid);
+        g.members = (g.members || []).map(normalizeId).filter(id => id !== uid);
         g.banned = Array.from(new Set([...(g.banned || []).map(normalizeId), uid]));
-        const serial = bumpSyncSerial(state); saveState(); openMembersModal(); renderAll(); await broadcastGroupUpdate(g, serial);
+        bumpSyncSerial(state);
+        saveState();
+        openMembersModal();
+        renderAll();
+        await broadcastGroupUpdate(g, [uid], null, uid);
       }));
-      const banned = (g.banned || []).map(normalizeId);
-      bannedSection.style.display = isOwner && banned.length ? "block" : "none";
-      bannedBox.innerHTML = banned.map(uid => `<div class="member-item"><div><div style="font-weight:600;font-size:13px;">${escapeHtml(getDisplayName(uid))}</div><div class="small-note" style="font-family:monospace;">${escapeHtml(uid)}</div></div><button class="btn ok unban-btn" data-uid="${escapeHtml(uid)}" style="padding:5px 8px;">Unban</button></div>`).join("");
-      bannedBox.querySelectorAll(".unban-btn").forEach(btn => btn.addEventListener("click", async () => {
-        const uid = normalizeId(btn.dataset.uid); g.banned = (g.banned || []).filter(id => normalizeId(id) !== uid);
-        g.members = Array.from(new Set([...(g.members || []).map(normalizeId), uid]));
-        const serial = bumpSyncSerial(state); saveState(); openMembersModal(); renderAll(); await broadcastGroupUpdate(g, serial); await sendGroupHistorySync(g, [uid], state.me.id);
-      }));
+      const bannedSection = document.getElementById("bannedSection"), bannedBox = document.getElementById("bannedListBox"), bannedList = g.banned || [];
+      if (isOwner && bannedList.length) {
+        bannedSection.style.display = "block";
+        bannedBox.innerHTML = bannedList.map(uid => `<div class="member-item"><div><div style="font-weight:600;font-size:14px;">${escapeHtml(getDisplayName(uid))}</div><div class="small-note" style="font-family:monospace;">${escapeHtml(uid)}</div></div><button class="btn ok unban-btn" data-uid="${escapeHtml(uid)}" style="padding:5px 9px;">Unban</button></div>`).join("");
+        bannedBox.querySelectorAll(".unban-btn").forEach(btn => btn.addEventListener("click", async () => {
+          const uid = normalizeId(btn.dataset.uid);
+          g.banned = (g.banned || []).map(normalizeId).filter(id => id !== uid);
+          saveState(); openMembersModal(); renderAll(); await broadcastGroupUpdate(g, [uid]);
+        }));
+      } else bannedSection.style.display = "none";
       document.getElementById("membersModal").classList.add("active");
     }
-    document.getElementById("closeMembersModalBtn").addEventListener("click", () => document.getElementById("membersModal").classList.remove("active"));
 
-    async function broadcastGroupUpdate(g, serial = null) {
-      const s = serial ?? bumpSyncSerial(state);
-      const targets = Array.from(new Set([...(g.members || []), ...(g.banned || [])].map(normalizeId))).filter(id => id && id !== state.me.id);
-      for (const id of targets) await postSignal({ type: "group_update", from: state.me.id, to: id, group_id: g.id, name: g.name, ownerId: g.ownerId, members: g.members, banned: g.banned || [], sync_serial: s });
+    function openAddMembersModal() {
+      if (!activeChat || activeChat.kind !== "group") return;
+      const g = state.groups[activeChat.id]; if (!g || g.ownerId !== state.me.id) return;
+      const existing = new Set((g.members || []).map(normalizeId)), banned = new Set((g.banned || []).map(normalizeId));
+      const candidates = Object.values(state.contacts).filter(c => c.state === "accepted" && !c.unfriended && !c.blockedByMe && !existing.has(normalizeId(c.id)) && !banned.has(normalizeId(c.id)));
+      document.getElementById("addMembersPicker").innerHTML = candidates.length ? candidates.map(c => `<label class="checkbox-row"><input type="checkbox" class="add-member-chk" value="${escapeHtml(c.id)}" /><span>${escapeHtml(getDisplayName(c.id))} (${escapeHtml(c.id)})</span></label>`).join("") : `<div class="small-note">No eligible friends to add.</div>`;
+      document.getElementById("addMembersModal").classList.add("active");
+    }
+
+    async function renameCurrentGroup() {
+      if (!activeChat || activeChat.kind !== "group") return;
+      const g = state.groups[activeChat.id]; if (!g || g.ownerId !== state.me.id) return;
+      const nextName = (prompt("New group name:", g.name) || "").trim(); if (!nextName) return;
+      g.name = nextName; saveState(); renderAll(); await broadcastGroupUpdate(g);
     }
 
     async function leaveOrDeleteGroup() {
       if (!activeChat || activeChat.kind !== "group") return;
       const g = state.groups[activeChat.id]; if (!g) return;
-      const isOwner = g.ownerId === state.me.id, serial = bumpSyncSerial(state);
-      if (isOwner) {
-        const ok = await openConfirmModal({ title: "Delete Group", message: `Delete "${g.name}" for everyone?`, confirmText: "Delete Group", variant: "danger" });
-        if (!ok) return;
-        recordTombstone(state, "group", g.id, serial);
-        const targets = (g.members || []).map(normalizeId).filter(id => id !== state.me.id);
-        delete state.groups[g.id]; delete state.messages[getChatKey("group", g.id)]; activeChat = null; saveState(); renderAll();
-        for (const id of targets) await postSignal({ type: "group_delete", from: state.me.id, to: id, group_id: g.id, sync_serial: serial });
+      const gid = g.id, serial = bumpSyncSerial(state); recordTombstone(state, "group", gid, serial);
+      if (g.ownerId === state.me.id) {
+        const remaining = (g.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
+        if (remaining.length) {
+          const prevOwnerId = g.ownerId; g.ownerId = remaining[0]; g.members = remaining;
+          delete state.groups[gid]; delete state.messages[getChatKey("group", gid)]; activeChat = null; saveState(); renderAll();
+          await broadcastGroupUpdate(g, [prevOwnerId], prevOwnerId);
+        } else {
+          const targets = (g.members || []).map(normalizeId).filter(id => id !== state.me.id);
+          delete state.groups[gid]; delete state.messages[getChatKey("group", gid)]; activeChat = null; saveState(); renderAll();
+          for (const targetId of targets) await postSignal({ type: "group_delete", from: state.me.id, to: targetId, group_id: gid, sync_serial: serial });
+        }
       } else {
-        const ok = await openConfirmModal({ title: "Leave Group", message: `Leave "${g.name}"?`, confirmText: "Leave Group", variant: "danger" });
-        if (!ok) return;
-        const prevOwner = g.ownerId;
-        g.members = (g.members || []).filter(id => normalizeId(id) !== state.me.id);
-        const targets = (g.members || []).map(normalizeId).filter(id => id !== state.me.id);
-        delete state.groups[g.id]; delete state.messages[getChatKey("group", g.id)]; activeChat = null; saveState(); renderAll();
-        for (const id of targets) await postSignal({ type: "group_leave", from: state.me.id, to: id, group_id: g.id, prevOwnerId: prevOwner, sync_serial: serial });
+        const ownerId = normalizeId(g.ownerId);
+        delete state.groups[gid]; delete state.messages[getChatKey("group", gid)]; activeChat = null; saveState(); renderAll();
+        if (ownerId) await postSignal({ type: "group_leave", from: state.me.id, to: ownerId, group_id: gid, sync_serial: serial });
       }
     }
 
@@ -4684,107 +4707,137 @@
     document.getElementById("syncNowBtn").addEventListener("click", async () => { markActive(); await flushOutboxRetries(true); await pollRelay(); });
     document.getElementById("reconnectBtn").addEventListener("click", reconnectToRelayRam);
     document.getElementById("refreshRequestsBtn").addEventListener("click", refreshIncomingRequests);
-    document.getElementById("backToChatsBtn").addEventListener("click", () => { dismissKeyboard(); setChatSearchOpen(false); clearLocalTypingState(true); lastTypingChatKey = null; activeChat = null; cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); renderChat(); renderChatsList(); });
+    document.getElementById("backToChatsBtn").addEventListener("click", () => { dismissKeyboard(); setChatSearchOpen(false); clearLocalTypingState(true); lastTypingChatKey = null; activeChat = null; cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); renderAll(); });
     document.getElementById("chatMenuBtn").addEventListener("click", openChatHeaderMenu);
-    document.getElementById("cancelRecBtn").addEventListener("click", () => stopVoiceRecording("cancel"));
-    document.getElementById("sendRecBtn").addEventListener("click", () => stopVoiceRecording("send"));
+    document.getElementById("closeMembersModalBtn").addEventListener("click", () => document.getElementById("membersModal").classList.remove("active"));
+    document.getElementById("closeAddMembersModalBtn").addEventListener("click", () => document.getElementById("addMembersModal").classList.remove("active"));
+    document.getElementById("confirmAddMembersBtn").addEventListener("click", async () => {
+      if (!activeChat || activeChat.kind !== "group") return;
+      const g = state.groups[activeChat.id]; if (!g || g.ownerId !== state.me.id) return;
+      const picked = Array.from(document.querySelectorAll(".add-member-chk:checked")).map(el => normalizeId(el.value));
+      if (!picked.length) return;
+      g.members = Array.from(new Set([...(g.members || []).map(normalizeId), ...picked]));
+      g.banned = (g.banned || []).map(normalizeId).filter(id => !picked.includes(id));
+      document.getElementById("addMembersModal").classList.remove("active");
+      saveState(); renderAll(); await broadcastGroupUpdate(g, picked);
+    });
+
+    document.getElementById("addFriendBtn").addEventListener("click", async () => {
+      if (!state) return;
+      const targetId = normalizeId(document.getElementById("targetIdInput").value);
+      if (!targetId) { setFriendStatusNote("Enter a Chatly ID first.", true); return; }
+      if (targetId === state.me.id) { setFriendStatusNote("You cannot add your own Chatly ID.", true); return; }
+      const existing = state.contacts[targetId];
+      if (existing?.blockedByMe) { setFriendStatusNote("You blocked this user. Unblock them first.", true); return; }
+      const reqId = "REQ-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
+      state.contacts[targetId] = { id: targetId, name: existing?.name || targetId, state: "pending", unfriended: false, blockedByMe: false, blockedByThem: false };
+      state.outgoingRequests[targetId] = { reqId, to: targetId, status: "pending", sentAt: Date.now() };
+      document.getElementById("targetIdInput").value = ""; markActive(); saveState(); renderAll();
+      const res = await postSignal({ type: "friend_req", from: state.me.id, from_name: getDisplayName(state.me.id), to: targetId, req_id: reqId });
+      setFriendStatusNote(res.ok ? `Friend request sent to ${targetId}.` : `Request saved locally; relay error (${res.error || res.status}).`, !res.ok);
+    });
+
+    document.getElementById("saveNameBtn").addEventListener("click", async () => {
+      if (!state) return;
+      const cleanName = document.getElementById("nameInput").value.trim();
+      if (!cleanName) { setProfileStatusNote("Display name is required.", true); return; }
+      state.me.name = cleanName; state.hasSetName = true; markActive(); saveState(); renderAll();
+      setProfileStatusNote("Display name saved.");
+      for (const peerId of Object.keys(state.contacts)) await postSignal({ type: "friend_req_reply", from: state.me.id, from_name: cleanName, to: peerId, status: "presence", req_id: `NAME-${state.me.id}` });
+    });
+
+    document.getElementById("copyIdBtn").addEventListener("click", async () => {
+      if (!state) return;
+      const copied = await copyTextToClipboard(state.me.id);
+      setProfileStatusNote(copied ? "Copied your Chatly ID." : "Could not copy ID.", !copied);
+    });
+    document.getElementById("refeedBtn").addEventListener("click", refeedUiFromRelay);
+    document.getElementById("clearCacheBtn").addEventListener("click", () => void pruneOldUiCaches(true));
+    document.getElementById("requestAccountTransferBtn").addEventListener("click", () => void requestAccountTransfer());
+    document.getElementById("accountsBtn").addEventListener("click", () => openAccountModal(true));
+    document.getElementById("logoutBtn").addEventListener("click", async () => {
+      clearLocalTypingState(true);
+      lastTypingChatKey = null;
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
+      store.activeId = null; state = null;
+      await persistAccountsStore();
+      renderAll(); openAccountModal(false);
+    });
+    document.getElementById("closeAccountModalBtn").addEventListener("click", () => { if (state) document.getElementById("accountModal").classList.remove("active"); });
+    document.getElementById("openRecycleBinBtn").addEventListener("click", openRecycleBinModal);
+    document.getElementById("closeRecycleBinBtn").addEventListener("click", () => document.getElementById("recycleBinModal").classList.remove("active"));
+    document.getElementById("createAccountBtn").addEventListener("click", () => createNewAccount(document.getElementById("newAccountNameInput").value));
+    document.getElementById("confirmNameBtn").addEventListener("click", () => {
+      const cleanName = document.getElementById("firstTimeNameInput").value.trim();
+      if (!cleanName) { const err = document.getElementById("firstTimeError"); err.textContent = "Display name is required."; err.style.display = "block"; return; }
+      if (!state) { createNewAccount(cleanName); return; }
+      state.me.name = cleanName; state.hasSetName = true; saveState();
+      document.getElementById("firstTimeModal").classList.remove("active"); renderAll(); registerPeerOnRelay();
+    });
+
+    document.getElementById("createGroupBtn").addEventListener("click", async () => {
+      if (!state) return;
+      const name = document.getElementById("newGroupNameInput").value.trim(); if (!name) return;
+      const members = Array.from(new Set([state.me.id, ...Array.from(document.querySelectorAll(".group-member-chk:checked")).map(el => normalizeId(el.value))]));
+      const gid = "GRP-" + Date.now() + "-" + Math.floor(Math.random() * 1000), group = { id: gid, name, ownerId: state.me.id, members, banned: [] };
+      state.groups[gid] = group; document.getElementById("newGroupNameInput").value = "";
+      document.querySelectorAll(".group-member-chk").forEach(el => { el.checked = false; });
+      markActive(); saveState(); renderAll();
+      for (const memberId of members) { if (memberId !== state.me.id) await postSignal({ type: "group_create", from: state.me.id, to: memberId, group, sync_serial: Number(state.syncSerial || 0) }); }
+    });
+
     document.getElementById("pickImageBtn").addEventListener("click", () => document.getElementById("imageFileInput").click());
-    document.getElementById("clearStagedMediaBtn").addEventListener("click", () => { stagedImages = []; renderStagedMediaBar(); updateComposerIcon(); });
+    document.getElementById("clearStagedMediaBtn").addEventListener("click", () => { stagedImages = []; renderStagedMediaBar(); });
     document.getElementById("imageFileInput").addEventListener("change", async e => {
-      const files = Array.from(e.target.files || []); e.target.value = ""; if (!files.length) return;
-      const remaining = MAX_IMAGES_PER_MESSAGE - stagedImages.length;
-      if (remaining <= 0) { alert(`You can attach up to ${MAX_IMAGES_PER_MESSAGE} photos per message.`); return; }
-      for (const file of files.slice(0, remaining)) {
+      const files = Array.from(e.target.files || []); e.target.value = "";
+      if (!files.length || !activeChat) return;
+      const remainingSlots = MAX_IMAGES_PER_MESSAGE - stagedImages.length;
+      if (remainingSlots <= 0) { alert(`You can attach up to ${MAX_IMAGES_PER_MESSAGE} pictures per message.`); return; }
+      const batch = files.slice(0, remainingSlots);
+      if (files.length > remainingSlots) alert(`Only the first ${remainingSlots} picture(s) were added (max ${MAX_IMAGES_PER_MESSAGE} per message).`);
+      for (const file of batch) {
         try { stagedImages.push(await compressImageFile(file)); }
-        catch (err) { alert(err?.message || "Could not process image."); }
+        catch (err) { alert(`Could not process ${file.name || "image"}: ${err?.message || err}`); }
       }
       renderStagedMediaBar(); updateComposerIcon();
     });
 
     const msgInputEl = document.getElementById("msgInput");
     msgInputEl.addEventListener("input", () => { autoGrowComposer(); notifyLocalTypingActivity(); });
+    msgInputEl.addEventListener("blur", () => { clearLocalTypingState(true); });
     msgInputEl.addEventListener("keydown", async e => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         if (editingMsg) { await commitEditedMessage(msgInputEl.value); return; }
-        const text = msgInputEl.value.trim(), imgs = stagedImages.slice();
-        if (!text && !imgs.length) return;
-        msgInputEl.value = ""; stagedImages = []; renderStagedMediaBar(); autoGrowComposer();
-        await sendChatPayload({ text, image: imgs[0] || null, images: imgs.length ? imgs : null, audio: null });
+        await sendChatPayload({ text: msgInputEl.value, images: stagedImages });
       }
     });
     document.getElementById("voiceOrSendBtn").addEventListener("click", async () => {
       if (editingMsg) { await commitEditedMessage(msgInputEl.value); return; }
-      const text = msgInputEl.value.trim(), imgs = stagedImages.slice();
-      if (text || imgs.length) {
-        msgInputEl.value = ""; stagedImages = []; renderStagedMediaBar(); autoGrowComposer();
-        await sendChatPayload({ text, image: imgs[0] || null, images: imgs.length ? imgs : null, audio: null });
-        return;
-      }
-      if (mediaRecorder && mediaRecorder.state === "recording") stopVoiceRecording("send"); else await startVoiceRecording();
+      const hasText = Boolean(msgInputEl.value.trim());
+      const hasStaged = stagedImages.length > 0;
+      if (hasText || hasStaged) { await sendChatPayload({ text: msgInputEl.value, images: stagedImages }); return; }
+      if (mediaRecorder && mediaRecorder.state === "recording") stopVoiceRecording("send");
+      else await startVoiceRecording();
     });
+    document.getElementById("cancelRecBtn").addEventListener("click", () => stopVoiceRecording("cancel"));
+    document.getElementById("sendRecBtn").addEventListener("click", () => stopVoiceRecording("send"));
 
-    document.getElementById("addFriendBtn").addEventListener("click", async () => {
-      if (!state) return;
-      const target = normalizeId(document.getElementById("targetIdInput").value);
-      if (!target) { setFriendStatusNote("Enter a Chatly ID first.", true); return; }
-      if (target === state.me.id) { setFriendStatusNote("You cannot add your own ID.", true); return; }
-      document.getElementById("targetIdInput").value = ""; await sendFriendRequestTo(target);
-    });
-    document.getElementById("createGroupBtn").addEventListener("click", async () => {
-      if (!state) return;
-      const name = document.getElementById("newGroupNameInput").value.trim(); if (!name) return;
-      const selected = Array.from(document.querySelectorAll(".group-member-chk:checked")).map(el => normalizeId(el.value));
-      const gid = "GRP-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
-      const group = { id: gid, name, ownerId: state.me.id, members: Array.from(new Set([state.me.id, ...selected])), banned: [] };
-      state.groups[gid] = group; const serial = bumpSyncSerial(state); document.getElementById("newGroupNameInput").value = "";
-      document.querySelectorAll(".group-member-chk").forEach(el => { el.checked = false; });
-      saveState(); renderAll();
-      for (const id of selected) await postSignal({ type: "group_create", from: state.me.id, to: id, group, sync_serial: serial });
-    });
-
-    document.getElementById("saveNameBtn").addEventListener("click", async () => {
-      if (!state) return;
-      const name = document.getElementById("nameInput").value.trim();
-      if (!name) { setProfileStatusNote("Display name is required.", true); return; }
-      state.me.name = name; state.hasSetName = true; saveState(); renderAll();
-      setProfileStatusNote("Display name saved."); await registerPeerOnRelay();
-    });
-    document.getElementById("copyIdBtn").addEventListener("click", async () => {
-      if (!state) return;
-      const ok = await copyTextToClipboard(state.me.id);
-      setProfileStatusNote(ok ? "Copied your Chatly ID." : "Could not copy ID.", !ok);
-    });
-    document.getElementById("refeedBtn").addEventListener("click", () => void refeedUiFromRelay());
-    document.getElementById("clearCacheBtn").addEventListener("click", () => void pruneOldUiCaches(true));
-    document.getElementById("requestAccountTransferBtn").addEventListener("click", () => void requestAccountTransfer());
-    document.getElementById("accountsBtn").addEventListener("click", () => openAccountModal(true));
-    document.getElementById("logoutBtn").addEventListener("click", logoutCurrentAccount);
-    document.getElementById("closeAccountModalBtn").addEventListener("click", () => document.getElementById("accountModal").classList.remove("active"));
-    document.getElementById("openRecycleBinBtn").addEventListener("click", openRecycleBinModal);
-    document.getElementById("closeRecycleBinBtn").addEventListener("click", () => document.getElementById("recycleBinModal").classList.remove("active"));
-    document.getElementById("createAccountBtn").addEventListener("click", () => createNewAccount(document.getElementById("newAccountNameInput").value));
-    document.getElementById("newAccountNameInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); createNewAccount(e.target.value); } });
-    document.getElementById("confirmNameBtn").addEventListener("click", () => finalizeFirstTimeName(document.getElementById("firstTimeNameInput").value));
-    document.getElementById("firstTimeNameInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); finalizeFirstTimeName(e.target.value); } });
-
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) clearLocalTypingState(true);
-      else if (state) { void flushOutboxRetries(false); void pollRelay(); }
-    });
-    window.addEventListener("pagehide", () => { clearLocalTypingState(true); });
-    registerBackgroundInterval(() => { updateRefeedCooldownUi(); if (activeChat) updateChatSyncUi(); }, 1000);
-    registerBackgroundInterval(() => { void pruneOldUiCaches(false); }, UI_CACHE_PRUNE_INTERVAL_MS);
-
-    (async function boot() {
+    async function init() {
       store = await loadAccountsStoreFromPrivateDb();
-      if (store.activeId && store.accounts[store.activeId]) {
-        state = normalizeAccountState(store.accounts[store.activeId], store.activeId);
-        store.accounts[store.activeId] = state;
-        renderAll(); maybeOpenFirstTimeModal(); await registerPeerOnRelay(); schedulePoll(); await pollRelay();
-      } else { state = null; renderAll(); openAccountModal(false); }
-      syncVisualViewport();
-    })();
+      if (store.activeId && store.accounts[store.activeId]) state = normalizeAccountState(store.accounts[store.activeId], store.activeId);
+      renderAll();
+      if (!state) { openAccountModal(false); return; }
+      if (!state.hasSetName || !(state.me.name || "").trim()) { openFirstTimeNameModal(); return; }
+      await registerPeerOnRelay(); await flushOutboxRetries(true); await pollRelay(); schedulePoll();
+    }
+    registerBackgroundInterval(() => { if (state && !isPinModalOpen()) { void flushOutboxRetries(false); void pollRelay(); } }, IDLE_POLL_MS);
+    registerBackgroundInterval(() => { if (state) updateChatSyncUi(); }, 1000);
+    registerBackgroundInterval(() => { updateRefeedCooldownUi(); }, 1000);
+    registerBackgroundInterval(() => { void pruneOldUiCaches(false); }, UI_CACHE_PRUNE_INTERVAL_MS);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && state && !isPinModalOpen()) { markActive(); void flushOutboxRetries(true); void pollRelay(); } });
+    window.addEventListener("beforeunload", () => { clearLocalTypingState(false); });
+    void init();
   </script>
 </body>
 
