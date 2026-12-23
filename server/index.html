@@ -53,14 +53,26 @@
     }
 
     .app-shell.in-chat header,
-    .app-shell.in-chat nav.tabs,
-    .app-shell.in-gallery header,
-    .app-shell.in-gallery nav.tabs {
+    .app-shell.in-chat nav.tabs {
       display: none;
     }
 
-    .app-shell.in-chat main,
-    .app-shell.in-gallery main {
+    .typing-bar {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px 6px;
+      font-size: 12px;
+      font-style: italic;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+
+    .typing-bar.active {
+      display: flex;
+    }
+
+    .app-shell.in-chat main {
       padding: 0;
       gap: 0;
     }
@@ -624,22 +636,6 @@
       cursor: pointer;
     }
 
-    .save-gallery-btn {
-      position: absolute;
-      top: 6px;
-      right: 6px;
-      width: 30px;
-      height: 30px;
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.28);
-      background: rgba(11, 15, 23, 0.76);
-      color: #fff;
-      font-size: 14px;
-      display: grid;
-      place-items: center;
-      cursor: pointer;
-    }
-
     .chat-images-grid {
       display: flex;
       flex-wrap: wrap;
@@ -927,131 +923,6 @@
       width: auto;
     }
 
-    /* Full-screen Gallery Screen */
-    .gallery-screen {
-      position: fixed;
-      inset: 0;
-      background: var(--bg);
-      display: none;
-      flex-direction: column;
-      z-index: 80;
-      height: 100dvh;
-      width: 100vw;
-      overflow: hidden;
-    }
-
-    .gallery-screen.active {
-      display: flex;
-    }
-
-    .gallery-topbar {
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
-      padding: calc(10px + var(--sat)) 12px 10px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-
-    .gallery-controls {
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
-      padding: 8px 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      flex-shrink: 0;
-    }
-
-    .gallery-body {
-      flex: 1;
-      overflow-y: auto;
-      padding: 12px 12px calc(18px + var(--sab));
-      min-height: 0;
-    }
-
-    .gallery-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 8px;
-    }
-
-    .gallery-tile {
-      position: relative;
-      aspect-ratio: 1 / 1;
-      border-radius: 10px;
-      overflow: hidden;
-      border: 1px solid var(--border);
-      background: var(--surface-2);
-      cursor: pointer;
-    }
-
-    .gallery-tile img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-
-    .gallery-tile.selected {
-      outline: 3px solid var(--accent);
-    }
-
-    .gallery-tile-check {
-      position: absolute;
-      top: 6px;
-      right: 6px;
-      width: 22px;
-      height: 22px;
-      border-radius: 999px;
-      background: rgba(11, 15, 23, 0.72);
-      border: 1.5px solid rgba(255, 255, 255, 0.65);
-      color: #fff;
-      font-size: 12px;
-      font-weight: 700;
-      display: grid;
-      place-items: center;
-    }
-
-    .gallery-tile.selected .gallery-tile-check {
-      background: var(--accent);
-      border-color: var(--accent);
-    }
-
-    .gallery-tile-meta {
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      padding: 4px 6px;
-      background: linear-gradient(transparent, rgba(0, 0, 0, 0.78));
-      font-size: 10px;
-      color: #e2e8f0;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .gallery-album-chip {
-      font-size: 12px;
-      padding: 6px 12px;
-      border-radius: 999px;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      color: var(--text);
-      cursor: pointer;
-      white-space: nowrap;
-    }
-
-    .gallery-album-chip.active {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: #9ec0ff;
-      font-weight: 700;
-    }
-
     .image-viewer {
       position: fixed;
       inset: 0;
@@ -1178,6 +1049,8 @@
                 style="display:none;"></span></button>
           </div>
 
+          <div class="typing-bar" id="typingBar" aria-live="polite"></div>
+
           <div class="staged-media-bar" id="stagedMediaBar">
             <div class="between">
               <span style="font-weight:700;color:#9ec0ff;font-size:12px;" id="stagedMediaLabel">Attached photos</span>
@@ -1288,8 +1161,6 @@
         <div class="card">
           <div class="between" style="margin-bottom:6px;">
             <h3 style="margin:0;">Your Profile</h3>
-            <button class="btn secondary" id="openGalleryBtn" type="button" title="Private Gallery"
-              aria-label="Private Gallery" style="padding:6px 10px;">🖼 Gallery</button>
           </div>
           <label for="nameInput">Display Name (Required)</label>
           <div class="row" style="margin-bottom:10px;">
@@ -1317,7 +1188,7 @@
 
         <div class="card">
           <h3>Account Data Transfer</h3>
-          <p class="small-note" style="margin:0 0 8px;">Transfer gallery, chats, friends, and lock PINs from another
+          <p class="small-note" style="margin:0 0 8px;">Transfer chats, friends, and lock PINs from another
             account by ID (groups are not transferred). The source account must accept.</p>
           <div class="row">
             <input id="transferSourceIdInput" placeholder="Source ID e.g. CHT-8F42A1" autocomplete="off" />
@@ -1329,77 +1200,6 @@
     </main>
   </div>
 
-  <!-- Full-Screen Locked Gallery Screen -->
-  <div class="gallery-screen" id="galleryScreen">
-    <div class="gallery-topbar">
-      <div class="row" style="gap:8px;min-width:0;">
-        <button class="btn secondary" id="closeGalleryBtn" type="button" style="padding:6px 10px;">←</button>
-        <div style="min-width:0;">
-          <div id="galleryScreenTitle" style="font-weight:700;font-size:15px;">Locked Gallery</div>
-          <div class="small-note" id="galleryScreenSub">30-day recycle bin enabled</div>
-        </div>
-      </div>
-      <div class="row" style="gap:6px;">
-        <button class="btn secondary" id="galleryToggleBinBtn" type="button" style="padding:6px 10px;">🗑 Bin <span
-            class="red-badge" id="galleryBinBadge" style="display:none;">0</span></button>
-        <button class="btn secondary" id="galleryUploadBtn" type="button" style="padding:6px 10px;">+ Upload</button>
-        <button class="btn secondary" id="galleryPinSettingsBtn" type="button" style="padding:6px 10px;">PIN</button>
-      </div>
-    </div>
-
-    <input type="file" id="galleryFileInput" accept="image/*" multiple style="display:none;" />
-
-    <div class="gallery-controls" id="galleryAlbumsControls">
-      <div class="row" style="gap:6px;">
-        <input id="newAlbumInput" placeholder="New album name..." style="padding:8px 10px;font-size:13px;" />
-        <button class="btn secondary" id="createAlbumBtn" type="button" style="padding:8px 10px;">Add Album</button>
-      </div>
-      <div id="galleryAlbumsBar" style="display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;"></div>
-    </div>
-
-    <div class="gallery-controls" id="gallerySelectionBar" style="display:none;">
-      <div class="between">
-        <div class="row" style="gap:6px;">
-          <span class="small-note" id="gallerySelectedCount" style="color:#9ec0ff;font-weight:700;">0 selected</span>
-          <button class="btn secondary" id="gallerySelectAllBtn" type="button"
-            style="padding:4px 8px;font-size:12px;">Select All</button>
-          <button class="btn secondary" id="galleryClearSelectBtn" type="button"
-            style="padding:4px 8px;font-size:12px;">Clear</button>
-        </div>
-        <div class="row" style="gap:6px;flex-wrap:wrap;justify-content:flex-end;">
-          <select id="galleryMoveAlbumSelect" style="width:auto;padding:5px 8px;font-size:12px;"></select>
-          <button class="btn secondary" id="galleryMoveAlbumBtn" type="button"
-            style="padding:5px 9px;font-size:12px;">Move</button>
-          <button class="btn ok" id="galleryShareBtn" type="button"
-            style="padding:5px 9px;font-size:12px;">Share</button>
-          <button class="btn danger" id="galleryDeleteBtn" type="button"
-            style="padding:5px 9px;font-size:12px;">Delete</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="gallery-controls" id="galleryBinSelectionBar" style="display:none;">
-      <div class="between">
-        <div class="row" style="gap:6px;">
-          <span class="small-note" id="galleryBinSelectedCount" style="color:#fcd34d;font-weight:700;">0 selected</span>
-          <button class="btn secondary" id="galleryBinSelectAllBtn" type="button"
-            style="padding:4px 8px;font-size:12px;">Select All</button>
-          <button class="btn secondary" id="galleryBinClearSelectBtn" type="button"
-            style="padding:4px 8px;font-size:12px;">Clear</button>
-        </div>
-        <div class="row" style="gap:6px;">
-          <button class="btn ok" id="galleryRestoreBtn" type="button"
-            style="padding:5px 10px;font-size:12px;">Restore</button>
-          <button class="btn danger" id="galleryPurgeBtn" type="button" style="padding:5px 10px;font-size:12px;">Delete
-            Forever</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="gallery-body">
-      <div id="galleryGrid" class="gallery-grid"></div>
-    </div>
-  </div>
 
   <!-- PIN Modal with Eye Toggle -->
   <div class="modal-backdrop" id="pinModal">
@@ -1574,6 +1374,12 @@
     }
 
     function teardownBeforeDocumentWrite() {
+      clearLocalTypingState(false);
+      for (const entry of peerTypingState.values()) {
+        if (entry?.timer) clearTimeout(entry.timer);
+      }
+      peerTypingState.clear();
+      lastTypingChatKey = null;
       if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
       while (backgroundIntervals.length) clearInterval(backgroundIntervals.pop());
       if (toastTimeout) { clearTimeout(toastTimeout); toastTimeout = null; }
@@ -1627,20 +1433,13 @@
         lockedChats: {},
         unreadCounts: {},
         mutedUntil: {},
-        seenUpTo: {},
-        galleryPinHash: "",
-        chatPinHash: "",
-        galleryAlbums: ["All"],
-        galleryItems: [],
-        galleryRecycleBin: []
+        seenUpTo: {}
       };
     }
 
     function normalizeAccountState(raw, fallbackId) {
       const id = normalizeId(raw?.me?.id || fallbackId || randomId());
-      const cleanName = (raw?.me?.name || "").trim();
-      const albums = Array.isArray(raw?.galleryAlbums) && raw.galleryAlbums.length ? Array.from(new Set(["All", ...raw.galleryAlbums])) : ["All"];
-      return {
+      const cleanName = (raw?.me?.name || "").trim(); return {
         me: { id, name: cleanName },
         hasSetName: Boolean(cleanName),
         relayUrl: raw?.relayUrl || DEFAULT_RELAY_URL,
@@ -1662,12 +1461,7 @@
         lockedChats: raw?.lockedChats || {},
         unreadCounts: raw?.unreadCounts || {},
         mutedUntil: raw?.mutedUntil || {},
-        seenUpTo: raw?.seenUpTo || {},
-        galleryPinHash: String(raw?.galleryPinHash || ""),
-        chatPinHash: String(raw?.chatPinHash || ""),
-        galleryAlbums: albums,
-        galleryItems: Array.isArray(raw?.galleryItems) ? raw.galleryItems : [],
-        galleryRecycleBin: Array.isArray(raw?.galleryRecycleBin) ? raw.galleryRecycleBin : []
+        seenUpTo: raw?.seenUpTo || {}
       };
     }
 
@@ -1701,20 +1495,6 @@
         else changed = true;
       }
       return { bin: next, changed };
-    }
-
-    function pruneGalleryRecycleBin(acc) {
-      if (!acc || !Array.isArray(acc.galleryRecycleBin)) return [];
-      const now = Date.now();
-      const kept = [];
-      const expired = [];
-      for (const item of acc.galleryRecycleBin) {
-        const deletedAt = Number(item?.deletedAt || 0);
-        if (deletedAt > 0 && (now - deletedAt) >= RECYCLE_BIN_TTL_MS) expired.push(item);
-        else kept.push(item);
-      }
-      acc.galleryRecycleBin = kept;
-      return expired;
     }
 
     const mediaCache = new Map();
@@ -1912,19 +1692,6 @@
       }
     };
 
-    function slimGalleryList(accId, list) {
-      return (list || []).map(item => {
-        const copy = { ...item };
-        if (typeof copy.image === "string" && copy.image.startsWith("data:")) {
-          mediaCache.set(mediaKey(accId, copy.id, "gallery"), copy.image);
-          copy.hasImage = true;
-          copy.imageRef = copy.imageRef || `media/${safeFilePart(accId)}/${safeFilePart(copy.id)}_gallery.b64`;
-          delete copy.image;
-        }
-        return copy;
-      });
-    }
-
     function buildSlimAccountForStorage(acc) {
       const normalized = normalizeAccountState(acc, acc?.me?.id);
       const slimMessages = {};
@@ -1959,9 +1726,7 @@
       }
       return {
         ...normalized,
-        messages: slimMessages,
-        galleryItems: slimGalleryList(normalized.me.id, normalized.galleryItems),
-        galleryRecycleBin: slimGalleryList(normalized.me.id, normalized.galleryRecycleBin)
+        messages: slimMessages
       };
     }
 
@@ -2134,8 +1899,8 @@
 
     async function ensurePinConfiguredOrVerify(scope, { allowSet = true, forceSet = false } = {}) {
       if (!state) return false;
-      const hashKey = scope === "gallery" ? "galleryPinHash" : "chatPinHash";
-      const label = scope === "gallery" ? "Gallery" : "Chat";
+      const hashKey = "chatPinHash";
+      const label = "Chat";
       if (!state[hashKey] || forceSet) {
         if (!allowSet) return false;
         const p1 = await promptPinModal({ title: `Set ${label} PIN`, subtitle: `Create a 6-digit password for ${label.toLowerCase()} lock.`, confirmText: "Next" });
@@ -2152,217 +1917,6 @@
       const digest = await sha256Hex(`${state.me.id}:${scope}:${entered}`);
       if (digest !== state[hashKey]) { alert(`Incorrect 6-digit ${label.toLowerCase()} PIN.`); return false; }
       return true;
-    }
-
-    let galleryUnlockedForSession = false;
-    let galleryScreenOpen = false;
-    let galleryBinMode = false;
-    let galleryActiveAlbum = "All";
-    const gallerySelectedIds = new Set();
-    const galleryBinSelectedIds = new Set();
-
-    function syncGalleryShellMode() {
-      const shell = document.getElementById("appShell");
-      if (shell) shell.classList.toggle("in-gallery", Boolean(state && galleryScreenOpen));
-    }
-
-    async function getGalleryItemDataUrl(item) {
-      if (!item || !state) return null;
-      if (item.image) return item.image;
-      const d = await chatlyStorage.readMedia(state.me.id, item.id, "gallery", item.imageRef);
-      if (d) item.image = d;
-      return d;
-    }
-
-    async function saveImageToGallery(dataUrl, album = "Saved") {
-      if (!state || !dataUrl) return;
-      const id = `GAL-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
-      const cleanAlbum = (album || "Saved").trim() || "Saved";
-      if (!state.galleryAlbums.includes(cleanAlbum)) state.galleryAlbums.push(cleanAlbum);
-      const ref = await chatlyStorage.writeMedia(state.me.id, id, "gallery", dataUrl);
-      state.galleryItems.unshift({ id, album: cleanAlbum, hasImage: true, imageRef: ref, ts: Date.now() });
-      saveState();
-      showToast("Saved to Gallery", `Added to "${cleanAlbum}" album.`);
-    }
-
-    function renderGalleryScreen() {
-      if (!state) {
-        galleryScreenOpen = false;
-        document.getElementById("galleryScreen").classList.remove("active");
-        syncGalleryShellMode();
-        return;
-      }
-      const expired = pruneGalleryRecycleBin(state);
-      if (expired.length) {
-        expired.forEach(it => { void chatlyStorage.deleteMedia(state.me.id, it.id, "gallery", it.imageRef); });
-        saveState();
-      }
-
-      const binItems = state.galleryRecycleBin || [];
-      const binBadge = document.getElementById("galleryBinBadge");
-      binBadge.style.display = binItems.length > 0 ? "inline-grid" : "none";
-      if (binItems.length > 0) binBadge.textContent = String(binItems.length);
-
-      const titleEl = document.getElementById("galleryScreenTitle");
-      const subEl = document.getElementById("galleryScreenSub");
-      const toggleBinBtn = document.getElementById("galleryToggleBinBtn");
-      const albumsControls = document.getElementById("galleryAlbumsControls");
-      const selBar = document.getElementById("gallerySelectionBar");
-      const binSelBar = document.getElementById("galleryBinSelectionBar");
-      const grid = document.getElementById("galleryGrid");
-
-      if (galleryBinMode) {
-        titleEl.textContent = "Gallery Recycle Bin";
-        subEl.textContent = "Items are permanently deleted after 30 days";
-        toggleBinBtn.textContent = "← Gallery";
-        albumsControls.style.display = "none";
-        selBar.style.display = "none";
-
-        const bCount = galleryBinSelectedIds.size;
-        binSelBar.style.display = bCount > 0 ? "flex" : "none";
-        document.getElementById("galleryBinSelectedCount").textContent = `${bCount} selected`;
-
-        if (!binItems.length) {
-          grid.innerHTML = `<div class="small-note" style="grid-column:1/-1;">Recycle Bin is empty.</div>`;
-          return;
-        }
-        grid.innerHTML = binItems.map(it => {
-          const daysLeft = Math.max(1, Math.ceil((RECYCLE_BIN_TTL_MS - (Date.now() - Number(it.deletedAt || Date.now()))) / (24 * 60 * 60 * 1000)));
-          const checked = galleryBinSelectedIds.has(it.id);
-          return `<div class="gallery-tile ${checked ? "selected" : ""}" data-gal-bin-id="${escapeHtml(it.id)}"><img src="" alt="Deleted photo" /><div class="gallery-tile-check">${checked ? "✓" : ""}</div><div class="gallery-tile-meta">${daysLeft}d left</div></div>`;
-        }).join("");
-        grid.querySelectorAll("[data-gal-bin-id]").forEach(tile => {
-          const id = tile.dataset.galBinId;
-          const item = binItems.find(x => x.id === id);
-          const imgEl = tile.querySelector("img");
-          if (item) {
-            void getGalleryItemDataUrl(item).then(src => {
-              if (!imgEl.isConnected) return;
-              if (src) imgEl.src = src;
-              else {
-                imgEl.remove();
-                const ph = document.createElement("div");
-                ph.className = "gallery-tile-meta";
-                ph.style.inset = "0";
-                ph.style.display = "grid";
-                ph.style.placeItems = "center";
-                ph.textContent = "Media missing";
-                tile.prepend(ph);
-              }
-            });
-          }
-          tile.addEventListener("click", () => {
-            if (galleryBinSelectedIds.has(id)) galleryBinSelectedIds.delete(id);
-            else galleryBinSelectedIds.add(id);
-            renderGalleryScreen();
-          });
-        });
-        return;
-      }
-
-      titleEl.textContent = "Locked Gallery";
-      subEl.textContent = `${(state.galleryItems || []).length} photo(s) · 30-day recycle bin`;
-      toggleBinBtn.innerHTML = `🗑 Bin <span class="red-badge" id="galleryBinBadge" style="display:${binItems.length > 0 ? "inline-grid" : "none"};">${binItems.length}</span>`;
-      albumsControls.style.display = "flex";
-      binSelBar.style.display = "none";
-
-      const albums = Array.from(new Set(["All", ...(state.galleryAlbums || [])]));
-      const albumsBar = document.getElementById("galleryAlbumsBar");
-      albumsBar.innerHTML = albums.map(a => `<button type="button" class="gallery-album-chip ${galleryActiveAlbum === a ? "active" : ""}" data-album="${escapeHtml(a)}">${escapeHtml(a)}</button>`).join("");
-      albumsBar.querySelectorAll("[data-album]").forEach(btn => btn.addEventListener("click", () => {
-        galleryActiveAlbum = btn.dataset.album;
-        renderGalleryScreen();
-      }));
-
-      const moveSel = document.getElementById("galleryMoveAlbumSelect");
-      const targetAlbums = albums.filter(a => a !== "All");
-      moveSel.innerHTML = (targetAlbums.length ? targetAlbums : ["Saved"]).map(a => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join("");
-
-      const count = gallerySelectedIds.size;
-      selBar.style.display = count > 0 ? "flex" : "none";
-      document.getElementById("gallerySelectedCount").textContent = `${count} selected`;
-
-      const items = (state.galleryItems || []).filter(it => galleryActiveAlbum === "All" || (it.album || "All") === galleryActiveAlbum);
-      if (!items.length) {
-        grid.innerHTML = `<div class="small-note" style="grid-column:1/-1;">No photos in this album yet.</div>`;
-        return;
-      }
-      grid.innerHTML = items.map(it => {
-        const checked = gallerySelectedIds.has(it.id);
-        return `<div class="gallery-tile ${checked ? "selected" : ""}" data-gal-id="${escapeHtml(it.id)}"><img src="" alt="Gallery photo" /><div class="gallery-tile-check">${checked ? "✓" : ""}</div></div>`;
-      }).join("");
-      grid.querySelectorAll("[data-gal-id]").forEach(tile => {
-        const id = tile.dataset.galId;
-        const item = items.find(x => x.id === id);
-        const imgEl = tile.querySelector("img");
-        if (item) void getGalleryItemDataUrl(item).then(src => { if (src && imgEl.isConnected) imgEl.src = src; });
-        tile.addEventListener("click", () => {
-          if (gallerySelectedIds.has(id)) gallerySelectedIds.delete(id);
-          else gallerySelectedIds.add(id);
-          renderGalleryScreen();
-        });
-      });
-    }
-
-    async function openGalleryScreen() {
-      if (!state) return;
-      if (!galleryUnlockedForSession) {
-        const ok = await ensurePinConfiguredOrVerify("gallery", { allowSet: true });
-        if (!ok) return;
-        galleryUnlockedForSession = true;
-      }
-      galleryBinMode = false;
-      gallerySelectedIds.clear();
-      galleryBinSelectedIds.clear();
-      galleryScreenOpen = true;
-      syncGalleryShellMode();
-      renderGalleryScreen();
-      document.getElementById("galleryScreen").classList.add("active");
-    }
-
-    function closeGalleryScreen() {
-      galleryScreenOpen = false;
-      galleryBinMode = false;
-      gallerySelectedIds.clear();
-      galleryBinSelectedIds.clear();
-      document.getElementById("galleryScreen").classList.remove("active");
-      syncGalleryShellMode();
-    }
-
-    async function wipeAllGalleriesOnLaunch() {
-      if (!store || !store.accounts) return;
-
-      for (const [rawId, acc] of Object.entries(store.accounts)) {
-        const accId = normalizeId(rawId);
-        if (!acc) continue;
-
-        const items = Array.isArray(acc.galleryItems) ? acc.galleryItems : [];
-        const binItems = Array.isArray(acc.galleryRecycleBin) ? acc.galleryRecycleBin : [];
-
-        for (const it of [...items, ...binItems]) {
-          const key = mediaKey(accId, it.id, "gallery");
-          mediaCache.delete(key);
-          await chatlyStorage.deleteMedia(accId, it.id, "gallery", it.imageRef);
-          if (it.imageRef && it.imageRef !== key) {
-            await chatlyStorage.deleteMedia(accId, it.id, "gallery", key);
-          }
-        }
-
-        acc.galleryItems = [];
-        acc.galleryRecycleBin = [];
-        acc.galleryAlbums = ["All"];
-        store.accounts[accId] = acc;
-        await persistAccountsStore(accId);
-      }
-
-      if (state) {
-        state.galleryItems = [];
-        state.galleryRecycleBin = [];
-        state.galleryAlbums = ["All"];
-      }
-      gallerySelectedIds.clear();
-      galleryBinSelectedIds.clear();
-      galleryActiveAlbum = "All";
     }
 
     let stagedImages = [];
@@ -3013,18 +2567,6 @@
         }
         messages[chatKey] = out;
       }
-      const galleryItems = [];
-      for (const it of (norm.galleryItems || [])) {
-        const copy = { ...it };
-        copy.image = await getGalleryItemDataUrl(copy);
-        galleryItems.push(copy);
-      }
-      const galleryRecycleBin = [];
-      for (const it of (norm.galleryRecycleBin || [])) {
-        const copy = { ...it };
-        copy.image = await getGalleryItemDataUrl(copy);
-        galleryRecycleBin.push(copy);
-      }
       return {
         me: { ...norm.me },
         contacts: norm.contacts,
@@ -3036,11 +2578,7 @@
         unreadCounts: norm.unreadCounts,
         mutedUntil: norm.mutedUntil,
         seenUpTo: norm.seenUpTo,
-        galleryPinHash: norm.galleryPinHash,
         chatPinHash: norm.chatPinHash,
-        galleryAlbums: norm.galleryAlbums,
-        galleryItems,
-        galleryRecycleBin
       };
     }
 
@@ -3052,26 +2590,12 @@
 
       dstAcc.me.name = snapshot.me?.name || dstAcc.me.name;
       dstAcc.hasSetName = Boolean(dstAcc.me.name);
-      dstAcc.galleryPinHash = snapshot.galleryPinHash || dstAcc.galleryPinHash;
       dstAcc.chatPinHash = snapshot.chatPinHash || dstAcc.chatPinHash;
-      dstAcc.galleryAlbums = Array.from(new Set(["All", ...(dstAcc.galleryAlbums || []), ...(snapshot.galleryAlbums || [])]));
       dstAcc.hiddenChats = { ...(dstAcc.hiddenChats || {}), ...(snapshot.hiddenChats || {}) };
       dstAcc.lockedChats = { ...(dstAcc.lockedChats || {}), ...(snapshot.lockedChats || {}) };
       dstAcc.unreadCounts = { ...(dstAcc.unreadCounts || {}), ...(snapshot.unreadCounts || {}) };
       dstAcc.mutedUntil = { ...(dstAcc.mutedUntil || {}), ...(snapshot.mutedUntil || {}) };
       dstAcc.seenUpTo = { ...(dstAcc.seenUpTo || {}), ...(snapshot.seenUpTo || {}) };
-
-      for (const it of (snapshot.galleryItems || [])) {
-        if (!it?.image) continue;
-        const ref = await chatlyStorage.writeMedia(dst, it.id, "gallery", it.image);
-        dstAcc.galleryItems.push({ id: it.id, album: it.album || "All", hasImage: true, imageRef: ref, ts: it.ts || Date.now() });
-      }
-      for (const it of (snapshot.galleryRecycleBin || [])) {
-        if (!it?.image) continue;
-        const ref = await chatlyStorage.writeMedia(dst, it.id, "gallery", it.image);
-        dstAcc.galleryRecycleBin.push({ id: it.id, album: it.album || "All", hasImage: true, imageRef: ref, ts: it.ts || Date.now(), deletedAt: it.deletedAt || Date.now() });
-      }
-
       for (const [chatKey, list] of Object.entries(snapshot.messages || {})) {
         if (chatKey.startsWith("group:")) continue;
         const targetList = dstAcc.messages[chatKey] || [];
@@ -3104,15 +2628,6 @@
           }
           delete srcAcc.messages[chatKey];
         }
-        for (const it of (srcAcc.galleryItems || [])) {
-          await chatlyStorage.deleteMedia(src, it.id, "gallery", it.imageRef);
-        }
-        for (const it of (srcAcc.galleryRecycleBin || [])) {
-          await chatlyStorage.deleteMedia(src, it.id, "gallery", it.imageRef);
-        }
-        srcAcc.galleryItems = [];
-        srcAcc.galleryRecycleBin = [];
-        srcAcc.galleryAlbums = ["All"];
         srcAcc.contacts = {};
         srcAcc.outgoingRequests = {};
         srcAcc.incoming = [];
@@ -3121,7 +2636,6 @@
         srcAcc.unreadCounts = {};
         srcAcc.mutedUntil = {};
         srcAcc.seenUpTo = {};
-        srcAcc.galleryPinHash = "";
         srcAcc.chatPinHash = "";
         store.accounts[src] = buildSlimAccountForStorage(srcAcc);
         if (state && normalizeId(state.me.id) === src) state = store.accounts[src];
@@ -3154,7 +2668,7 @@
         const srcAcc = store.accounts[srcId];
         const accepted = await openConfirmModal({
           title: "Accept Account Transfer",
-          message: `Account ${srcAcc.me?.name || srcId} (${srcId}): Accept transferring gallery, chats, friends, and PINs (no groups) to ${state.me.id}? All transferred data on ${srcId} will be deleted upon completion.`,
+          message: `Account ${srcAcc.me?.name || srcId} (${srcId}): Accept transferring chats, friends, and PINs (no groups) to ${state.me.id}? All transferred data on ${srcId} will be deleted upon completion.`,
           confirmText: "Accept Transfer",
           variant: "ok"
         });
@@ -3486,6 +3000,7 @@
     function startEditTarget(msg) {
       if (!activeChat || !msg) return;
       clearReplyTarget();
+      clearLocalTypingState(true);
       editingMsg = { kind: activeChat.kind, chatId: activeChat.id, msgId: msg.id };
       document.getElementById("editBar").classList.add("active");
       const ta = document.getElementById("msgInput"); ta.value = msg.text || ""; autoGrowComposer(); ta.focus();
@@ -3612,9 +3127,24 @@
           gotNew = true;
           showToast("Account Transfer Request", `${pkt.from_name || fromId} requested to transfer your account data`, () => switchToTab("requestsTab"));
         }
-      } else if (pkt.type === "chat_data_request") handleIncomingChatDataRequest(pkt);
-      else if (pkt.type === "chat_data_response") await handleIncomingChatDataResponse(pkt);
-      else if (pkt.type === "friend_req_probe") {
+      } else if (pkt.type === "typing") {
+        const chatKey = pkt.group_id ? getChatKey("group", pkt.group_id) : getChatKey("friend", fromId);
+        let allowed = false;
+        if (pkt.group_id) {
+          const g = state.groups[pkt.group_id];
+          allowed = Boolean(g && !(g.banned || []).map(normalizeId).includes(state.me.id) && (g.members || []).map(normalizeId).includes(fromId));
+        } else {
+          const c = state.contacts[fromId];
+          allowed = Boolean(!c?.blockedByMe && !c?.blockedByThem);
+        }
+        if (allowed) {
+          setPeerTyping(chatKey, fromId, pkt.from_name || getDisplayName(fromId), Boolean(pkt.is_typing));
+        }
+      } else if (pkt.type === "chat_data_request") {
+        await handleIncomingChatDataRequest(pkt);
+      } else if (pkt.type === "chat_data_response") {
+        await handleIncomingChatDataResponse(pkt);
+      } else if (pkt.type === "friend_req_probe") {
         const out = state.outgoingRequests[fromId];
         if (out && out.status === "pending") await postSignal({ type: "friend_req_reply", from: state.me.id, from_name: getDisplayName(state.me.id), to: fromId, status: "pending", req_id: out.reqId });
       } else if (pkt.type === "friend_req_reply" || pkt.type === "friend_req") {
@@ -3657,7 +3187,7 @@
         const c = state.contacts[fromId];
         if (c?.blockedByMe || c?.blockedByThem) return { gotNew: false, newForActiveChat: 0 };
         if (!c) state.contacts[fromId] = { id: fromId, name: pkt.from_name || fromId, state: "accepted" };
-        const chatKey = getChatKey("friend", fromId); delete state.hiddenChats[chatKey];
+        const chatKey = getChatKey("friend", fromId); clearPeerTypingForSender(chatKey, fromId); delete state.hiddenChats[chatKey];
         const msgs = getMessages("friend", fromId), msgId = pkt.msg_id || pkt.id;
         if (isTombstoned(state, "msg", msgId, pktSerial)) return { gotNew: false, newForActiveChat: 0 };
         const newMsg = {
@@ -3751,7 +3281,7 @@
       } else if (pkt.type === "group_chat") {
         const g = state.groups[pkt.group_id];
         if (g && !(g.banned || []).includes(state.me.id) && (g.members || []).includes(state.me.id)) {
-          const chatKey = getChatKey("group", pkt.group_id); delete state.hiddenChats[chatKey];
+          const chatKey = getChatKey("group", pkt.group_id); clearPeerTypingForSender(chatKey, fromId); delete state.hiddenChats[chatKey];
           const msgs = getMessages("group", pkt.group_id), msgId = pkt.msg_id || pkt.id;
           if (isTombstoned(state, "msg", msgId, pktSerial)) return { gotNew: false, newForActiveChat: 0 };
           const newMsg = {
@@ -3772,6 +3302,142 @@
         }
       }
       return { gotNew, newForActiveChat };
+    }
+
+    const TYPING_IDLE_MS = 5000;
+    const TYPING_SEND_THROTTLE_MS = 2500;
+    const TYPING_EXPIRE_MS = 9000;
+    const peerTypingState = new Map(); // `${chatKey}:${userId}` -> { name, timer }
+    let localTypingTimer = null;
+    let localTypingSentAt = 0;
+    let localIsTyping = false;
+    let lastTypingChatKey = null;
+
+    function getTypingTargetsForActiveChat() {
+      if (!state || !activeChat) return [];
+      if (activeChat.kind === "friend") {
+        const peerId = normalizeId(activeChat.id);
+        const c = state.contacts[peerId];
+        if (!peerId || peerId === state.me.id || !c || c.blockedByMe || c.blockedByThem || c.unfriended) return [];
+        return [peerId];
+      }
+      const g = state.groups[activeChat.id];
+      if (!g || (g.banned || []).map(normalizeId).includes(state.me.id)) return [];
+      const banned = new Set((g.banned || []).map(normalizeId));
+      return Array.from(new Set((g.members || []).map(normalizeId))).filter(
+        id => id && id !== state.me.id && !banned.has(id)
+      );
+    }
+
+    async function sendTypingSignal(isTyping, chatOverride = null) {
+      const chat = chatOverride || activeChat;
+      if (!state || !chat) return;
+      const targets = chatOverride
+        ? (chat.kind === "friend"
+          ? [normalizeId(chat.id)].filter(id => id && id !== state.me.id)
+          : (state.groups[chat.id]?.members || []).map(normalizeId).filter(
+            id => id && id !== state.me.id && !(state.groups[chat.id]?.banned || []).map(normalizeId).includes(id)
+          ))
+        : getTypingTargetsForActiveChat();
+      if (!targets.length) return;
+      const payloadBase = {
+        type: "typing",
+        from: state.me.id,
+        from_name: getDisplayName(state.me.id),
+        group_id: chat.kind === "group" ? chat.id : undefined,
+        is_typing: Boolean(isTyping),
+        ts: Date.now()
+      };
+      for (const to of targets) {
+        void postSignal({ ...payloadBase, to });
+      }
+    }
+
+    function clearLocalTypingState(sendStopSignal = true, chatOverride = null) {
+      if (localTypingTimer) { clearTimeout(localTypingTimer); localTypingTimer = null; }
+      const wasTyping = localIsTyping;
+      localIsTyping = false;
+      localTypingSentAt = 0;
+      if (sendStopSignal && wasTyping) {
+        void sendTypingSignal(false, chatOverride);
+      }
+    }
+
+    function notifyLocalTypingActivity() {
+      if (!state || !activeChat || editingMsg) return;
+      const hasText = Boolean(document.getElementById("msgInput").value.trim());
+      if (!hasText) {
+        clearLocalTypingState(true);
+        return;
+      }
+      const now = Date.now();
+      if (!localIsTyping || (now - localTypingSentAt) >= TYPING_SEND_THROTTLE_MS) {
+        localIsTyping = true;
+        localTypingSentAt = now;
+        void sendTypingSignal(true);
+      }
+      if (localTypingTimer) clearTimeout(localTypingTimer);
+      localTypingTimer = setTimeout(() => {
+        clearLocalTypingState(true);
+      }, TYPING_IDLE_MS);
+    }
+
+    function setPeerTyping(chatKey, userId, displayName, isTyping) {
+      const uid = normalizeId(userId);
+      if (!chatKey || !uid || (state && uid === state.me.id)) return;
+      const mapKey = `${chatKey}:${uid}`;
+      const prev = peerTypingState.get(mapKey);
+      if (prev?.timer) clearTimeout(prev.timer);
+
+      if (!isTyping) {
+        peerTypingState.delete(mapKey);
+        renderTypingBar();
+        return;
+      }
+
+      const timer = setTimeout(() => {
+        peerTypingState.delete(mapKey);
+        renderTypingBar();
+      }, TYPING_EXPIRE_MS);
+
+      peerTypingState.set(mapKey, {
+        chatKey,
+        userId: uid,
+        name: (displayName || "").trim() || getDisplayName(uid),
+        timer
+      });
+      renderTypingBar();
+    }
+
+    function clearPeerTypingForSender(chatKey, userId) {
+      setPeerTyping(chatKey, userId, "", false);
+    }
+
+    function renderTypingBar() {
+      const bar = document.getElementById("typingBar");
+      if (!bar) return;
+      if (!state || !activeChat) {
+        bar.classList.remove("active");
+        bar.textContent = "";
+        return;
+      }
+      const chatKey = getChatKey(activeChat.kind, activeChat.id);
+      const activeTypers = [];
+      for (const entry of peerTypingState.values()) {
+        if (entry.chatKey === chatKey) activeTypers.push(entry.name || getDisplayName(entry.userId));
+      }
+      if (!activeTypers.length) {
+        bar.classList.remove("active");
+        bar.textContent = "";
+        return;
+      }
+      const label = activeTypers.length === 1
+        ? `${activeTypers[0]} is typing...`
+        : activeTypers.length === 2
+          ? `${activeTypers[0]} and ${activeTypers[1]} are typing...`
+          : `${activeTypers.slice(0, -1).join(", ")}, and ${activeTypers[activeTypers.length - 1]} are typing...`;
+      bar.textContent = label;
+      bar.classList.add("active");
     }
 
     async function pollRelay() {
@@ -3968,16 +3634,6 @@
         { label: "Reply", variant: "secondary", onClick: () => setReplyTarget(msg) },
         { label: "Delete for me", variant: "secondary", onClick: async () => { msg.deletedForMe = true; await chatlyStorage.deleteMedia(state.me.id, msg.id, "image", msg.imageRef); await chatlyStorage.deleteMedia(state.me.id, msg.id, "audio", msg.audioRef); saveState(); renderChat(); } }
       ];
-      if (hasImgs && !msg.deletedForAll) {
-        buttons.push({
-          label: "Save to Gallery",
-          variant: "ok",
-          onClick: async () => {
-            const imgs = await getMessageImages(state.me.id, msg);
-            for (const src of imgs) await saveImageToGallery(src, "Saved");
-          }
-        });
-      }
       if (msg.fromMe) {
         if ((!hasImgs && !msg.audio && !msg.hasAudio) || msg.text) buttons.push({ label: within10Min ? "Edit" : "Edit (10m limit passed)", variant: "secondary", disabled: !canEditOrDeleteAll, onClick: () => startEditTarget(msg) });
         buttons.push({
@@ -4007,8 +3663,25 @@
     function renderChat() {
       syncChatShellMode();
       const listView = document.getElementById("chatsListView"), view = document.getElementById("activeChatView");
-      if (!state || !activeChat) { view.classList.remove("active"); listView.style.display = "block"; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); lastRenderedChatKey = null; syncChatShellMode(); return; }
+      if (!state || !activeChat) {
+        view.classList.remove("active");
+        listView.style.display = "block";
+        clearReplyTarget();
+        cancelEditTarget(false);
+        cleanupRecorder();
+        stagedImages = [];
+        renderStagedMediaBar();
+        lastRenderedChatKey = null;
+        syncChatShellMode();
+        return;
+      }
       const currentKey = getChatKey(activeChat.kind, activeChat.id), isSwitchingChat = lastRenderedChatKey !== currentKey;
+      if (lastTypingChatKey && lastTypingChatKey !== currentKey) {
+        const [prevKind, ...prevRest] = lastTypingChatKey.split(":");
+        clearLocalTypingState(true, { kind: prevKind, id: prevRest.join(":") });
+      }
+      lastTypingChatKey = currentKey;
+      renderTypingBar();
       lastRenderedChatKey = currentKey; listView.style.display = "none"; view.classList.add("active");
       const banner = document.getElementById("blockBanner"), composer = document.getElementById("composerRow"), groupMenuBtn = document.getElementById("groupMenuBtn");
       document.getElementById("muteChatBtn").textContent = isChatMuted(currentKey) ? "🔇" : "🔕";
@@ -4053,9 +3726,7 @@
                 const imgWrap = document.createElement("div"); imgWrap.className = "chat-img-wrap";
                 const imgEl = document.createElement("img"); imgEl.className = "chat-image"; imgEl.alt = "Sent photo"; imgEl.src = src;
                 imgEl.addEventListener("click", e => { e.stopPropagation(); openImageViewer(src); });
-                const saveBtn = document.createElement("button"); saveBtn.type = "button"; saveBtn.className = "save-gallery-btn"; saveBtn.title = "Save to Gallery"; saveBtn.textContent = "⬇";
-                saveBtn.addEventListener("click", async e => { e.stopPropagation(); await saveImageToGallery(src, "Saved"); });
-                imgWrap.appendChild(imgEl); imgWrap.appendChild(saveBtn); grid.appendChild(imgWrap);
+                imgWrap.appendChild(imgEl); grid.appendChild(imgWrap);
               });
             };
             if (Array.isArray(m.images) && m.images.length) renderImgs(m.images);
@@ -4089,13 +3760,15 @@
       updateRefeedCooldownUi();
     }
 
-    function renderAll() { renderChatsList(); renderFriends(); renderPendingRequests(); renderGroupPickerAndList(); renderChat(); renderProfile(); updatePollBadge(); if (galleryScreenOpen) renderGalleryScreen(); }
+    function renderAll() { renderChatsList(); renderFriends(); renderPendingRequests(); renderGroupPickerAndList(); renderChat(); renderProfile(); updatePollBadge(); }
 
     function switchToTab(tabId) {
-      closeGalleryScreen();
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabId));
       document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === tabId));
-      if (tabId !== "chatsTab") { activeChat = null; cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); renderChat(); }
+      if (tabId !== "chatsTab") {
+        clearLocalTypingState(true);
+        lastTypingChatKey = null; activeChat = null; cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); renderChat();
+      }
       renderAll();
     }
 
@@ -4124,7 +3797,7 @@
       store.recycleBin[id] = { account: buildSlimAccountForStorage(acc), deletedAt: Date.now() };
       delete store.accounts[id]; void chatlyStorage.deleteAccount(id);
       if (state && state.me.id === id) {
-        activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); closeGalleryScreen();
+        activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
         const remainingIds = Object.keys(store.accounts);
         if (remainingIds.length) { store.activeId = remainingIds[0]; state = normalizeAccountState(store.accounts[store.activeId], store.activeId); }
         else { store.activeId = null; state = null; }
@@ -4164,7 +3837,7 @@
       const id = normalizeId(accId), entry = store.recycleBin[id]; if (!entry?.account) return;
       store.accounts[id] = normalizeAccountState(entry.account, id); delete store.recycleBin[id];
       store.activeId = id; state = store.accounts[id];
-      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false; closeGalleryScreen();
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
       void persistAccountsStore(id);
       document.getElementById("recycleBinModal").classList.remove("active"); document.getElementById("accountModal").classList.remove("active");
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
@@ -4172,7 +3845,7 @@
 
     function switchToAccount(accId) {
       const id = normalizeId(accId); if (!store.accounts[id]) return;
-      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false; closeGalleryScreen();
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
       store.activeId = id; state = normalizeAccountState(store.accounts[id], id);
       void persistAccountsStore(id); document.getElementById("accountModal").classList.remove("active");
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
@@ -4184,14 +3857,14 @@
       while (store.accounts[id] || store.recycleBin[id]) id = randomId();
       const newAcc = createEmptyAccountState(id, cleaned, true);
       store.accounts[id] = newAcc; store.activeId = id; state = newAcc;
-      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false; closeGalleryScreen();
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
       void persistAccountsStore(id); document.getElementById("accountModal").classList.remove("active"); document.getElementById("newAccountNameInput").value = "";
       renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
     }
 
     function logoutCurrentAccount() {
       if (state) saveState(); if (pollTimer) clearTimeout(pollTimer);
-      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder(); galleryUnlockedForSession = false; closeGalleryScreen();
+      activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
       state = null; store.activeId = null; void persistAccountsStore(); renderAll(); openAccountModal(false);
     }
 
@@ -4245,7 +3918,8 @@
       };
       await persistMessageMedia(state.me.id, msgObj); appendMessageUnique(msgs, msgObj);
       stagedImages = []; renderStagedMediaBar();
-      clearReplyTarget(); unreadBelowCount = 0; isUserScrolledUp = false; markActive(); renderChat(); resetCapsAndKeepFocused();
+      clearReplyTarget(); stagedImages = []; renderStagedMediaBar();
+      clearReplyTarget(); clearLocalTypingState(true); unreadBelowCount = 0; isUserScrolledUp = false; markActive(); renderChat(); resetCapsAndKeepFocused(); unreadBelowCount = 0; isUserScrolledUp = false; markActive(); renderChat(); resetCapsAndKeepFocused();
 
       const plaintextObj = { text, image: primaryImage, images: imgs.length ? imgs : null, audio, reply_to: currentReply };
       if (activeChat.kind === "friend") {
@@ -4280,7 +3954,7 @@
     document.getElementById("refreshRequestsBtn").addEventListener("click", refreshIncomingRequests);
 
     const msgInputEl = document.getElementById("msgInput");
-    msgInputEl.addEventListener("input", autoGrowComposer);
+    msgInputEl.addEventListener("input", () => { autoGrowComposer(); notifyLocalTypingActivity(); });
     msgInputEl.addEventListener("keydown", async e => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault(); const text = msgInputEl.value.trim(); if (!activeChat) return;
@@ -4340,207 +4014,6 @@
       }
     });
 
-    // Gallery screen listeners
-    document.getElementById("openGalleryBtn").addEventListener("click", openGalleryScreen);
-    document.getElementById("closeGalleryBtn").addEventListener("click", closeGalleryScreen);
-    document.getElementById("galleryToggleBinBtn").addEventListener("click", () => {
-      galleryBinMode = !galleryBinMode;
-      gallerySelectedIds.clear();
-      galleryBinSelectedIds.clear();
-      renderGalleryScreen();
-    });
-    document.getElementById("galleryPinSettingsBtn").addEventListener("click", async () => { await ensurePinConfiguredOrVerify("gallery", { allowSet: true, forceSet: true }); });
-    document.getElementById("galleryUploadBtn").addEventListener("click", () => document.getElementById("galleryFileInput").click());
-    document.getElementById("galleryFileInput").addEventListener("change", async e => {
-      const files = Array.from(e.target.files || []); e.target.value = "";
-      if (!files.length || !state) return;
-      const album = galleryActiveAlbum === "All" ? "Uploads" : galleryActiveAlbum;
-      for (const file of files) {
-        try { const dataUrl = await compressImageFile(file); await saveImageToGallery(dataUrl, album); }
-        catch (_) { alert("Could not upload one of the gallery photos."); }
-      }
-      galleryBinMode = false;
-      renderGalleryScreen();
-    });
-    document.getElementById("createAlbumBtn").addEventListener("click", () => {
-      if (!state) return;
-      const name = document.getElementById("newAlbumInput").value.trim();
-      if (!name) return;
-      if (!state.galleryAlbums.includes(name)) state.galleryAlbums.push(name);
-      galleryActiveAlbum = name;
-      document.getElementById("newAlbumInput").value = "";
-      saveState(); renderGalleryScreen();
-    });
-    document.getElementById("gallerySelectAllBtn").addEventListener("click", () => {
-      if (!state) return;
-      const items = (state.galleryItems || []).filter(it => galleryActiveAlbum === "All" || (it.album || "All") === galleryActiveAlbum);
-      items.forEach(it => gallerySelectedIds.add(it.id));
-      renderGalleryScreen();
-    });
-    document.getElementById("galleryClearSelectBtn").addEventListener("click", () => {
-      gallerySelectedIds.clear();
-      renderGalleryScreen();
-    });
-    document.getElementById("galleryMoveAlbumBtn").addEventListener("click", () => {
-      if (!state || !gallerySelectedIds.size) return;
-      const targetAlbum = document.getElementById("galleryMoveAlbumSelect").value || "Saved";
-      for (const it of state.galleryItems || []) {
-        if (gallerySelectedIds.has(it.id)) it.album = targetAlbum;
-      }
-      gallerySelectedIds.clear();
-      saveState(); renderGalleryScreen();
-    });
-    document.getElementById("galleryDeleteBtn").addEventListener("click", async () => {
-      if (!state || !gallerySelectedIds.size) return;
-      const count = gallerySelectedIds.size;
-      const ok = await openConfirmModal({
-        title: "Move to Gallery Recycle Bin",
-        message: `Move ${count} selected photo(s) to the 30-day Gallery Recycle Bin?`,
-        confirmText: "Move to Bin",
-        variant: "danger"
-      });
-      if (!ok) return;
-      if (!Array.isArray(state.galleryRecycleBin)) state.galleryRecycleBin = [];
-      const remaining = [];
-      const recycled = [];
-      const now = Date.now();
-      for (const it of state.galleryItems || []) {
-        if (gallerySelectedIds.has(it.id)) {
-          const src = await getGalleryItemDataUrl(it);
-          const ref = src ? await chatlyStorage.writeMedia(state.me.id, it.id, "gallery", src) : it.imageRef;
-          recycled.push({ ...it, image: src || it.image, imageRef: ref, hasImage: Boolean(src || it.imageRef), deletedAt: now });
-        } else remaining.push(it);
-      }
-      const prevItems = state.galleryItems;
-      const prevBin = state.galleryRecycleBin;
-      state.galleryRecycleBin = [...recycled, ...prevBin];
-      state.galleryItems = remaining;
-      gallerySelectedIds.clear();
-      saveState();
-      try {
-        await persistAccountsStore(normalizeId(state.me.id));
-      } catch (_) {
-        state.galleryItems = prevItems;
-        state.galleryRecycleBin = prevBin;
-        renderGalleryScreen();
-        showToast("Save Failed", "Could not persist Recycle Bin changes.");
-        return;
-      }
-      renderGalleryScreen();
-      showToast("Moved to Recycle Bin", `${count} photo(s) can be restored for 30 days.`);
-    });
-    document.getElementById("galleryBinSelectAllBtn").addEventListener("click", () => {
-      if (!state) return;
-      (state.galleryRecycleBin || []).forEach(it => galleryBinSelectedIds.add(it.id));
-      renderGalleryScreen();
-    });
-    document.getElementById("galleryBinClearSelectBtn").addEventListener("click", () => {
-      galleryBinSelectedIds.clear();
-      renderGalleryScreen();
-    });
-    document.getElementById("galleryRestoreBtn").addEventListener("click", async () => {
-      if (!state || !galleryBinSelectedIds.size) return;
-      const count = galleryBinSelectedIds.size;
-      const remainingBin = [];
-      const restoredList = [];
-      for (const it of state.galleryRecycleBin || []) {
-        if (galleryBinSelectedIds.has(it.id)) {
-          const restored = { ...it };
-          delete restored.deletedAt;
-          restoredList.push(restored);
-        } else remainingBin.push(it);
-      }
-      const prevItems = state.galleryItems;
-      const prevBin = state.galleryRecycleBin;
-      state.galleryItems = [...restoredList, ...(prevItems || [])];
-      state.galleryRecycleBin = remainingBin;
-      galleryBinSelectedIds.clear();
-      saveState();
-      try {
-        await persistAccountsStore(normalizeId(state.me.id));
-      } catch (_) {
-        state.galleryItems = prevItems;
-        state.galleryRecycleBin = prevBin;
-        renderGalleryScreen();
-        showToast("Restore Failed", "Could not persist restored photos.");
-        return;
-      }
-      renderGalleryScreen();
-      showToast("Restored", `${count} photo(s) restored to gallery.`);
-    });
-    document.getElementById("galleryPurgeBtn").addEventListener("click", async () => {
-      if (!state || !galleryBinSelectedIds.size) return;
-      const selectedIds = new Set(galleryBinSelectedIds);
-      const count = selectedIds.size;
-      const ok = await openConfirmModal({
-        title: "Permanently Delete Photos",
-        message: `Permanently delete ${count} selected photo(s)? This cannot be undone.`,
-        confirmText: "Delete Forever",
-        variant: "danger"
-      });
-      if (!ok) return;
-
-      const prevBin = Array.isArray(state.galleryRecycleBin) ? [...state.galleryRecycleBin] : [];
-      const purgedItems = prevBin.filter(it => selectedIds.has(it.id));
-      const remainingBin = prevBin.filter(it => !selectedIds.has(it.id));
-      if (!purgedItems.length) return;
-
-      const accId = normalizeId(state.me.id);
-      state.galleryRecycleBin = remainingBin;
-      store.accounts[accId] = state;
-      store.activeId = accId;
-
-      try {
-        await persistAccountsStore(accId);
-      } catch (_) {
-        state.galleryRecycleBin = prevBin;
-        store.accounts[accId] = state;
-        renderGalleryScreen();
-        showToast("Delete Failed", "Could not persist permanent deletion.");
-        return;
-      }
-
-      for (const it of purgedItems) {
-        const key = mediaKey(accId, it.id, "gallery");
-        mediaCache.delete(key);
-        delete it.image;
-        await chatlyStorage.deleteMedia(accId, it.id, "gallery", it.imageRef);
-        if (it.imageRef && it.imageRef !== key) {
-          await chatlyStorage.deleteMedia(accId, it.id, "gallery", key);
-        }
-      }
-
-      for (const id of selectedIds) galleryBinSelectedIds.delete(id);
-      renderGalleryScreen();
-      showToast("Deleted Forever", `${purgedItems.length} photo(s) permanently removed.`);
-    });
-    document.getElementById("galleryShareBtn").addEventListener("click", async () => {
-      if (!state || !gallerySelectedIds.size) return;
-      const ok = await ensurePinConfiguredOrVerify("gallery", { allowSet: false });
-      if (!ok) return;
-      const chosen = [];
-      for (const it of state.galleryItems || []) {
-        if (!gallerySelectedIds.has(it.id)) continue;
-        const src = await getGalleryItemDataUrl(it);
-        if (src) chosen.push(src);
-        if (chosen.length >= MAX_IMAGES_PER_MESSAGE) break;
-      }
-      gallerySelectedIds.clear();
-      closeGalleryScreen();
-      if (!chosen.length) return;
-      stagedImages = chosen;
-      switchToTab("chatsTab");
-      const firstFriend = Object.values(state.contacts).find(c => c.state === "accepted" && !c.unfriended && !c.blockedByMe);
-      const firstGroup = Object.values(state.groups).find(g => !(g.banned || []).includes(state.me.id) && (g.members || []).includes(state.me.id));
-      if (!activeChat) {
-        if (firstFriend) await openChat("friend", firstFriend.id);
-        else if (firstGroup) await openChat("group", firstGroup.id);
-      }
-      renderStagedMediaBar();
-      updateComposerIcon();
-      showToast("Ready to Share", "Add a caption or tap Send.");
-    });
-
     document.getElementById("requestAccountTransferBtn").addEventListener("click", requestAccountTransfer);
 
     document.getElementById("requestHistoryBtn").addEventListener("click", requestChatDataForActiveChat);
@@ -4589,7 +4062,10 @@
       for (const memberId of targets) await postSignal({ type: isOwner ? "group_delete" : "group_leave", from: state.me.id, to: memberId, group_id: gid, sync_serial: serial });
     }
 
-    document.getElementById("backToChatsBtn").addEventListener("click", () => { activeChat = null; cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); renderChat(); renderChatsList(); });
+    document.getElementById("backToChatsBtn").addEventListener("click", () => {
+      clearLocalTypingState(true);
+      lastTypingChatKey = null; activeChat = null; cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); renderChat(); renderChatsList();
+    });
     document.getElementById("clearChatBtn").addEventListener("click", async () => {
       if (!activeChat) return;
       const confirmed = await openConfirmModal({
@@ -4674,14 +4150,6 @@
     registerBackgroundInterval(() => {
       const pruned = pruneRecycleBin(store.recycleBin);
       if (pruned.changed) { store.recycleBin = pruned.bin; void persistAccountsStore(); if (document.getElementById("recycleBinModal").classList.contains("active")) openRecycleBinModal(); }
-      if (state) {
-        const exp = pruneGalleryRecycleBin(state);
-        if (exp.length) {
-          exp.forEach(it => { void chatlyStorage.deleteMedia(state.me.id, it.id, "gallery", it.imageRef); });
-          saveState();
-          if (galleryScreenOpen) renderGalleryScreen();
-        }
-      }
       updateRefeedCooldownUi(); updateChatSyncUi();
     }, 1000);
 
@@ -4689,7 +4157,6 @@
       store = await loadAccountsStoreFromPrivateDb();
       if (store.activeId && store.accounts[store.activeId]) state = normalizeAccountState(store.accounts[store.activeId], store.activeId);
       else state = null;
-      await wipeAllGalleriesOnLaunch();
       renderAll(); syncVisualViewport();
       if (!state) { openAccountModal(false); return; }
       maybeOpenFirstTimeModal();
