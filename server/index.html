@@ -1714,6 +1714,58 @@
       acc.tombstones[key] = { deletedAt: Date.now(), serial: Math.max(prev, Number(s || 0)) };
     }
 
+
+    async function purgeMessageMediaFromStorage(accountId, msg) {
+      if (!accountId || !msg) return;
+      const tasks = [];
+      if (Array.isArray(msg.imageRefs)) {
+        for (let i = 0; i < msg.imageRefs.length; i++) {
+          tasks.push(chatlyStorage.deleteMedia(accountId, `${msg.id}_img_${i}`, "image", msg.imageRefs[i]));
+        }
+      }
+      if (Array.isArray(msg.images)) {
+        for (let i = 0; i < msg.images.length; i++) {
+          tasks.push(chatlyStorage.deleteMedia(accountId, `${msg.id}_img_${i}`, "image", null));
+        }
+      }
+      tasks.push(chatlyStorage.deleteMedia(accountId, msg.id, "image", msg.imageRef));
+      tasks.push(chatlyStorage.deleteMedia(accountId, msg.id, "audio", msg.audioRef));
+      await Promise.allSettled(tasks);
+      msg.text = "";
+      msg.image = null;
+      msg.images = null;
+      msg.imageRefs = null;
+      msg.audio = null;
+      msg.audioRef = null;
+      msg.hasImage = false;
+      msg.hasAudio = false;
+    }
+
+    async function sendRemoteDeleteForMe(chatKind, chatId, msg) {
+      if (!state || !msg || !msg.id) return;
+      const serial = bumpSyncSerial(state);
+      recordTombstone(state, "msg", msg.id, serial);
+      const targets = chatKind === "friend"
+        ? [normalizeId(chatId)]
+        : (state.groups[chatId]?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(state.groups[chatId]?.banned || []).map(normalizeId).includes(id));
+      for (const targetId of targets) {
+        if (!targetId || targetId === state.me.id) continue;
+        const payload = {
+          type: "msg_del_for_peer",
+          from: state.me.id,
+          to: targetId,
+          group_id: chatKind === "group" ? chatId : undefined,
+          msg_id: msg.id,
+          sync_serial: serial
+        };
+        const res = await postSignal(payload);
+        if (!res.ok) {
+          state.outboxRetries.push({ payload, attempts: 0 });
+        }
+      }
+      saveState();
+    }
+
     function isTombstoned(acc, scope, entityId, incomingSerial = 0) {
       const t = acc?.tombstones?.[`${scope}:${String(entityId)}`];
       if (!t) return false;
@@ -2810,7 +2862,7 @@
     async function sendGroupHistorySync(group, targetIds, prevOwnerId = null) {
       if (!state || !group?.id) return;
       const chatKey = getChatKey("group", group.id);
-      const msgs = (state.messages[chatKey] || []).filter(m => !m.deletedForMe);
+      const msgs = (state.messages[chatKey] || []).filter(m => !m.deletedForMe && !isTombstoned(state, 'msg', m.id, 0));
       const snapshot = [];
       for (const m of msgs) {
         const hasImg = Boolean(m.hasImage || m.image || (m.imageRefs && m.imageRefs.length) || (m.images && m.images.length));
@@ -2968,7 +3020,7 @@
       const chatId = kind === "friend" ? requesterId : req.chatId;
       const chatKey = getChatKey(kind, chatId);
       const haveSet = new Set((req.haveMessageIds || []).map(String));
-      const localMsgs = state.messages[chatKey] || [];
+      const localMsgs = (state.messages[chatKey] || []).filter(m => !m.deletedForMe && !isTombstoned(state, 'msg', m.id, 0));
       const grp = kind === "group" ? state.groups?.[chatId] : null;
       const missing = [];
       for (const m of localMsgs) {
@@ -4267,14 +4319,27 @@
           target.text = pkt.text; target.edited = true; target.editSerial = pktSerial; gotNew = true;
           if (activeChat?.kind === kind && String(activeChat.id) === String(chatId)) activeChatMutated = true;
         }
+      } else if (pkt.type === "msg_del_for_peer") {
+        const chatId = pkt.group_id || fromId, kind = pkt.group_id ? "group" : "friend";
+        recordTombstone(state, "msg", pkt.msg_id, pktSerial);
+        const msgs = getMessages(kind, chatId);
+        const idx = msgs.findIndex(m => String(m.id) === String(pkt.msg_id));
+        if (idx !== -1) {
+          const target = msgs[idx];
+          await purgeMessageMediaFromStorage(state.me.id, target);
+          target.deletedForMe = true;
+          target.deletedForAll = true;
+          msgs.splice(idx, 1);
+          gotNew = true;
+          if (activeChat?.kind === kind && String(activeChat.id) === String(chatId)) activeChatMutated = true;
+        }
       } else if (pkt.type === "msg_del_all") {
         const chatId = pkt.group_id || fromId, kind = pkt.group_id ? "group" : "friend";
         recordTombstone(state, "msg", pkt.msg_id, pktSerial);
         const target = getMessages(kind, chatId).find(m => String(m.id) === String(pkt.msg_id));
         if (target) {
-          await chatlyStorage.deleteMedia(state.me.id, target.id, "image", target.imageRef);
-          await chatlyStorage.deleteMedia(state.me.id, target.id, "audio", target.audioRef);
-          target.deletedForAll = true; target.text = "This message was deleted"; target.image = null; target.images = null; target.audio = null; target.hasImage = false; target.hasAudio = false; gotNew = true;
+          await purgeMessageMediaFromStorage(state.me.id, target);
+          target.deletedForAll = true; target.text = "This message was deleted"; gotNew = true;
           if (activeChat?.kind === kind && String(activeChat.id) === String(chatId)) activeChatMutated = true;
         }
       } else if (pkt.type === "group_create") {
@@ -4884,7 +4949,22 @@
             });
           }
         },
-        { label: "Delete for me", variant: "secondary", onClick: async () => { msg.deletedForMe = true; await chatlyStorage.deleteMedia(state.me.id, msg.id, "image", msg.imageRef); await chatlyStorage.deleteMedia(state.me.id, msg.id, "audio", msg.audioRef); saveState(); renderChat(); } }
+        {
+          label: "Delete for me", variant: "secondary",
+          onClick: async () => {
+            const chatKind = activeChat?.kind;
+            const chatId = activeChat?.id;
+            const msgs = chatKind && chatId ? getMessages(chatKind, chatId) : [];
+            const idx = msgs.findIndex(m => String(m.id) === String(msg.id));
+            await purgeMessageMediaFromStorage(state.me.id, msg);
+            msg.deletedForMe = true;
+            msg.deletedForAll = true;
+            if (idx !== -1) msgs.splice(idx, 1);
+            saveState();
+            renderChat();
+            if (chatKind && chatId) await sendRemoteDeleteForMe(chatKind, chatId, msg);
+          }
+        }
       );
       if (msg.fromMe) {
         if ((!hasImgs && !msg.audio && !msg.hasAudio) || msg.text) buttons.push({ label: within10Min ? "Edit" : "Edit (10m limit passed)", variant: "secondary", disabled: !canEditOrDeleteAll, onClick: () => startEditTarget(msg) });
@@ -4892,8 +4972,8 @@
           label: within10Min ? "Delete for everyone" : "Delete for everyone (10m limit passed)", variant: "danger", disabled: !canEditOrDeleteAll,
           onClick: async () => {
             const serial = bumpSyncSerial(state); recordTombstone(state, "msg", msg.id, serial);
-            await chatlyStorage.deleteMedia(state.me.id, msg.id, "image", msg.imageRef); await chatlyStorage.deleteMedia(state.me.id, msg.id, "audio", msg.audioRef);
-            msg.deletedForAll = true; msg.text = "This message was deleted"; msg.image = null; msg.images = null; msg.audio = null; msg.hasImage = false; msg.hasAudio = false;
+            await purgeMessageMediaFromStorage(state.me.id, msg);
+            msg.deletedForAll = true; msg.text = "This message was deleted";
             saveState(); renderChat();
             const delTargets = activeChat.kind === "friend" ? [normalizeId(activeChat.id)] : (state.groups[activeChat.id]?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(state.groups[activeChat.id]?.banned || []).map(normalizeId).includes(id));
             for (const targetId of delTargets) await postSignal({ type: "msg_del_all", from: state.me.id, to: targetId, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id, sync_serial: serial });
