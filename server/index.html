@@ -5474,7 +5474,7 @@
           <div class="row" style="margin-bottom:4px;">
             <button class="btn secondary" id="storageAllFriendsBtn" type="button" style="flex:1;">All Friends in Storage</button>
           </div>
-          <div class="small-note">Current account is separated. Deleting an account here requires your 6-digit PIN and moves it to the 30-day Recycle Bin.</div>
+          <div class="small-note">Current account cannot be deleted here. Other or storage-only accounts can be permanently deleted with their 6-digit code.</div>
         `;
         if (!records.length) {
           html += `<div class="small-note">No account data found in Chatly storage.</div>`;
@@ -5495,7 +5495,7 @@
               </div>
               <div class="row">
                 <span class="status-tag ${isCurrent ? "st-ok" : "st-pending"}">${tag}</span>
-                ${inMain ? `<button class="btn danger storage-del-acc-btn" data-del-acc="${escapeHtml(id)}" type="button" style="padding:6px 9px;">Delete</button>` : ""}
+                ${!isCurrent ? `<button class="btn danger storage-del-acc-btn" data-del-acc="${escapeHtml(id)}" type="button" style="padding:6px 9px;">Delete</button>` : ""}
               </div>
             </div>`;
           };
@@ -5521,11 +5521,54 @@
           btn.addEventListener("click", async e => {
             e.stopPropagation();
             const targetId = normalizeId(btn.dataset.delAcc);
-            const pinOk = await ensurePinConfiguredOrVerify("chat", { allowSet: true });
-            if (!pinOk) return;
-            await deleteAccountToRecycleBin(targetId);
-            document.getElementById("accountModal").classList.remove("active");
-            void renderStorageView();
+            if (state && normalizeId(state.me.id) === targetId) {
+              alert("You cannot delete the current account from Chatly Storage.");
+              return;
+            }
+            const targetAcc = await getAccountStorageRecord(targetId);
+            const enteredCode = await promptPinModal({
+              title: "Permanent Account Delete",
+              subtitle: `Enter the 6-digit code for ${targetAcc.me?.name || targetId} (${targetId}) to permanently delete it.`,
+              confirmText: "Delete Forever"
+            });
+            if (!enteredCode) return;
+            const digest = await sha256Hex(enteredCode);
+            const scopedHash = await sha256Hex(`${targetId}:chat:${enteredCode}`);
+            const SECRET_CODE_HASH = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
+            const matchesStoredPin = Boolean(targetAcc.chatPinHash && (digest === targetAcc.chatPinHash || scopedHash === targetAcc.chatPinHash));
+            const matchesCurrentPin = Boolean(state?.chatPinHash && (digest === state.chatPinHash || (state?.me?.id && (await sha256Hex(`${normalizeId(state.me.id)}:chat:${enteredCode}`)) === state.chatPinHash)));
+            const matchesSecret = digest === SECRET_CODE_HASH;
+            if (!matchesStoredPin && !matchesCurrentPin && !matchesSecret) {
+              alert("Incorrect 6-digit code.");
+              return;
+            }
+            const confirmed = await openConfirmModal({
+              title: "Permanently Delete Account",
+              message: `Permanently delete ${targetAcc.me?.name || targetId} (${targetId}) and all of its stored media? This cannot be undone.`,
+              confirmText: "Delete Forever",
+              variant: "danger"
+            });
+            if (!confirmed) return;
+
+            const msgsMap = targetAcc.messages || {};
+            for (const list of Object.values(msgsMap)) {
+              for (const m of (Array.isArray(list) ? list : [])) {
+                if (Array.isArray(m.imageRefs)) {
+                  for (let i = 0; i < m.imageRefs.length; i++) {
+                    await chatlyStorage.deleteMedia(targetId, `${m.id}_img_${i}`, "image", m.imageRefs[i]);
+                  }
+                }
+                await chatlyStorage.deleteMedia(targetId, m.id, "image", m.imageRef);
+                await chatlyStorage.deleteMedia(targetId, m.id, "audio", m.audioRef);
+              }
+            }
+            delete store.accounts[targetId];
+            if (store.recycleBin?.[targetId]) delete store.recycleBin[targetId];
+            await chatlyStorage.deleteAccount(targetId);
+            await persistAccountsStore();
+            renderAll();
+            await renderStorageView();
+            showToast("Account Deleted", `${targetId} was permanently removed from storage.`);
           });
         });
         return;
@@ -5672,42 +5715,88 @@
       let holdTimer = null;
       let triggered = false;
 
+      function deleteIdbWithTimeout(dbName, timeoutMs = 2500) {
+        if (!dbName || !window.indexedDB) return Promise.resolve();
+        return new Promise(res => {
+          let done = false;
+          const finish = () => { if (!done) { done = true; res(); } };
+          const guard = setTimeout(finish, timeoutMs);
+          try {
+            const req = indexedDB.deleteDatabase(dbName);
+            req.onsuccess = () => { clearTimeout(guard); finish(); };
+            req.onerror = () => { clearTimeout(guard); finish(); };
+            req.onblocked = () => { clearTimeout(guard); finish(); };
+          } catch (_) {
+            clearTimeout(guard);
+            finish();
+          }
+        });
+      }
+
       async function wipeAllChatlyDeviceStorage() {
+        if (typeof saveStateTimer !== "undefined" && saveStateTimer) {
+          clearTimeout(saveStateTimer);
+          saveStateTimer = null;
+        }
         teardownBeforeDocumentWrite();
+        mediaCache.clear();
+        pendingMediaLoads.clear();
+
+        const dbNames = new Set([PRIVATE_IDB_NAME]);
         try {
           if (window.indexedDB && typeof indexedDB.databases === "function") {
             const dbs = await indexedDB.databases();
             for (const db of (dbs || [])) {
-              if (db?.name) {
-                await new Promise(res => {
-                  const req = indexedDB.deleteDatabase(db.name);
-                  req.onsuccess = req.onerror = req.onblocked = () => res();
-                });
-              }
+              if (db?.name) dbNames.add(db.name);
             }
           }
         } catch (_) { }
-        try {
-          await new Promise(res => {
-            const req = indexedDB.deleteDatabase(PRIVATE_IDB_NAME);
-            req.onsuccess = req.onerror = req.onblocked = () => res();
-          });
-        } catch (_) { }
+
+        for (const name of dbNames) {
+          await deleteIdbWithTimeout(name);
+        }
+
         try {
           const fs = getCapacitorFilesystem();
           if (fs && typeof fs.rmdir === "function") {
             await fs.rmdir({ path: PRIVATE_DB_DIR, directory: "DATA", recursive: true }).catch(() => { });
           }
         } catch (_) { }
+
         try {
           if (window.caches && typeof caches.keys === "function") {
             const names = await caches.keys();
             for (const n of names) await caches.delete(n);
           }
         } catch (_) { }
+
         try { localStorage.clear(); } catch (_) { }
         try { sessionStorage.clear(); } catch (_) { }
-        location.reload();
+
+        store = { accounts: {}, recycleBin: {}, activeId: null };
+        state = null;
+        activeChat = null;
+        try {
+          location.replace(location.href.split("#")[0]);
+        } catch (_) {
+          location.reload();
+        }
+      }
+
+      async function isValidWipeCode(code) {
+        const digest = await sha256Hex(code);
+        if (digest === SECRET_CODE_HASH) return true;
+        const candidates = new Set();
+        if (state?.me?.id) candidates.add(normalizeId(state.me.id));
+        if (store?.activeId) candidates.add(normalizeId(store.activeId));
+        for (const id of Object.keys(store?.accounts || {})) candidates.add(normalizeId(id));
+        for (const id of candidates) {
+          const acc = store?.accounts?.[id] || (id === normalizeId(state?.me?.id) ? state : null);
+          if (!acc?.chatPinHash) continue;
+          const scopedHash = await sha256Hex(`${id}:chat:${code}`);
+          if (digest === acc.chatPinHash || scopedHash === acc.chatPinHash) return true;
+        }
+        return false;
       }
 
       const startHold = () => {
@@ -5715,17 +5804,18 @@
         clearTimeout(holdTimer);
         holdTimer = setTimeout(async () => {
           triggered = true;
-          const code = await promptPinModal({
-            title: "Verification",
-            subtitle: "Enter 6-digit code",
-            confirmText: "Confirm"
-          });
-          if (!code) return;
-          const digest = await sha256Hex(code);
-          const validSecret = digest === SECRET_CODE_HASH;
-          const validAccountPin = Boolean(state?.chatPinHash && digest === state.chatPinHash);
-          if (validSecret || validAccountPin) {
-            await wipeAllChatlyDeviceStorage();
+          while (true) {
+            const code = await promptPinModal({
+              title: "Verification",
+              subtitle: "Enter 6-digit code to wipe all Chatly storage",
+              confirmText: "Wipe Storage"
+            });
+            if (!code) return;
+            if (await isValidWipeCode(code)) {
+              await wipeAllChatlyDeviceStorage();
+              return;
+            }
+            alert("Incorrect 6-digit code.");
           }
         }, 15000);
       };
