@@ -969,19 +969,18 @@
       inset: 0;
       background: #000;
       display: none;
-      align-items: center;
-      justify-content: center;
       z-index: 100;
       overflow: hidden;
       touch-action: none;
     }
 
-    .image-viewer.active { display: flex; }
+    .image-viewer.active { display: block; }
 
     .viewer-track {
       position: relative;
-      width: 100vw;
+      width: 300vw;
       height: 100dvh;
+      margin-left: -100vw;
       display: flex;
       align-items: center;
       will-change: transform;
@@ -998,10 +997,12 @@
       position: relative;
     }
     .viewer-slide img {
-      width: 100%;
-      height: 100%;
+      max-width: 100%;
+      max-height: 100%;
+      width: auto;
+      height: auto;
       object-fit: contain;
-      transform-origin: 0 0;
+      transform-origin: center center;
       will-change: transform;
       user-select: none;
       -webkit-user-drag: none;
@@ -1514,9 +1515,9 @@
     </button>
     <button class="image-viewer-close" id="closeImageViewerBtn" type="button" aria-label="Close preview">✕</button>
     <div class="viewer-track" id="viewerTrack">
-      <div class="viewer-slide" id="viewerSlidePrev"><img src="" alt="Previous preview" /></div>
+      <div class="viewer-slide" id="viewerSlidePrev"><img id="viewerPrevImg" src="" alt="Previous preview" /></div>
       <div class="viewer-slide" id="viewerSlideCurr"><img id="imageViewerImg" src="" alt="Full screen preview" /></div>
-      <div class="viewer-slide" id="viewerSlideNext"><img src="" alt="Next preview" /></div>
+      <div class="viewer-slide" id="viewerSlideNext"><img id="viewerNextImg" src="" alt="Next preview" /></div>
     </div>
     <div class="viewer-counter" id="viewerCounter"></div>
   </div>
@@ -3403,69 +3404,56 @@
 
     const imageViewer = document.getElementById("imageViewer");
     const viewerTrack = document.getElementById("viewerTrack");
-    const viewerSlidePrev = document.getElementById("viewerSlidePrev").querySelector("img");
+    const viewerSlidePrev = document.getElementById("viewerPrevImg");
     const imageViewerImg = document.getElementById("imageViewerImg");
-    const viewerSlideNext = document.getElementById("viewerSlideNext").querySelector("img");
+    const viewerSlideNext = document.getElementById("viewerNextImg");
     const closeImageViewerBtn = document.getElementById("closeImageViewerBtn");
     const forwardImageViewerBtn = document.getElementById("forwardImageViewerBtn");
     const viewerCounter = document.getElementById("viewerCounter");
 
-    let viewerImageSrc = "";
     let viewerGallery = [];
     let viewerIndex = -1;
+    let viewerImageSrc = "";
+    let viewerOpenSeq = 0;
 
     let imgScale = 1, imgTx = 0, imgTy = 0;
     let trackOffsetX = 0;
     let pinchStartDist = 0, pinchStartScale = 1;
-    let pinchAnchorImgX = 0, pinchAnchorImgY = 0;
+    let pinchMidStartX = 0, pinchMidStartY = 0;
+    let pinchOriginTx = 0, pinchOriginTy = 0;
     let panStartX = 0, panStartY = 0, panOriginX = 0, panOriginY = 0;
     let lastPanX = 0, lastPanY = 0, lastPanTime = 0, velX = 0, velY = 0;
     let panRafId = null;
     let isPanning = false, isSwipingGallery = false, gallerySwipeLocked = false;
     let swipeStartX = 0, swipeStartY = 0, swipeLastX = 0, swipeLastTime = 0, swipeVelX = 0;
     let lastTapTime = 0, lastTapX = 0, lastTapY = 0;
+    let galleryAnimTimer = null;
 
     function stopPanMomentum() {
       if (panRafId) { cancelAnimationFrame(panRafId); panRafId = null; }
     }
 
-    function getBaseImageRect() {
-      const vw = imageViewer.clientWidth || window.innerWidth || 1;
-      const vh = imageViewer.clientHeight || window.innerHeight || 1;
-      const natW = imageViewerImg.naturalWidth || vw;
-      const natH = imageViewerImg.naturalHeight || vh;
-      const ratio = Math.min(vw / natW, vh / natH);
-      const w = natW * ratio;
-      const h = natH * ratio;
-      const left = (vw - w) / 2;
-      const top = (vh - h) / 2;
-      return { vw, vh, w, h, left, top };
+    function clearGalleryAnimTimer() {
+      if (galleryAnimTimer) { clearTimeout(galleryAnimTimer); galleryAnimTimer = null; }
     }
 
     function clampPan() {
-      const { vw, vh, w, h, left, top } = getBaseImageRect();
-      const sw = w * imgScale;
-      const sh = h * imgScale;
-      if (sw <= vw) {
-        imgTx = 0;
+      const vw = imageViewer.clientWidth || window.innerWidth || 1;
+      const vh = imageViewer.clientHeight || window.innerHeight || 1;
+      const maxTx = Math.max(0, (vw * (imgScale - 1)) / 2);
+      const maxTy = Math.max(0, (vh * (imgScale - 1)) / 2);
+      if (imgScale <= 1.01) {
+        imgTx = 0; imgTy = 0;
       } else {
-        const minTx = (vw - sw) / 2 - left;
-        const maxTx = left - (sw - vw) / 2;
-        if (imgTx < minTx) imgTx = minTx;
+        if (imgTx < -maxTx) imgTx = -maxTx;
         if (imgTx > maxTx) imgTx = maxTx;
-      }
-      if (sh <= vh) {
-        imgTy = 0;
-      } else {
-        const minTy = (vh - sh) / 2 - top;
-        const maxTy = top - (sh - vh) / 2;
-        if (imgTy < minTy) imgTy = minTy;
+        if (imgTy < -maxTy) imgTy = -maxTy;
         if (imgTy > maxTy) imgTy = maxTy;
       }
     }
 
     function applyImageTransform(animated = false) {
-      imageViewerImg.style.transition = animated ? "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
+      imageViewerImg.style.transition = animated ? "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
       imageViewerImg.style.transform = `translate3d(${imgTx}px, ${imgTy}px, 0) scale(${imgScale})`;
     }
 
@@ -3477,66 +3465,73 @@
 
     function setTrackOffset(px, animated = false) {
       trackOffsetX = px;
-      viewerTrack.style.transition = animated ? "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
+      viewerTrack.style.transition = animated ? "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
       viewerTrack.style.transform = `translate3d(${px}px, 0, 0)`;
     }
 
-    function syncViewerSlides() {
-      const hasMulti = viewerGallery.length > 1 && viewerIndex >= 0;
-      viewerSlidePrev.src = (hasMulti && viewerIndex > 0) ? (viewerGallery[viewerIndex - 1] || "") : "";
-      viewerSlideNext.src = (hasMulti && viewerIndex < viewerGallery.length - 1) ? (viewerGallery[viewerIndex + 1] || "") : "";
-      viewerCounter.classList.toggle("visible", hasMulti);
-      if (hasMulti) viewerCounter.textContent = `${viewerIndex + 1} / ${viewerGallery.length}`;
-      setTrackOffset(0, false);
+    function applySlideImage(imgEl, src, seq) {
+      if (!imgEl) return;
+      imgEl.removeAttribute("src");
+      imgEl.src = "";
+      if (!src) return;
+      requestAnimationFrame(() => {
+        if (seq !== viewerOpenSeq) return;
+        imgEl.src = src;
+      });
     }
 
-    let galleryAnimTimer = null;
+    function renderViewerSlides(idx, seq) {
+      const hasMulti = viewerGallery.length > 1 && idx >= 0;
+      const prevSrc = (hasMulti && idx > 0) ? (viewerGallery[idx - 1] || "") : "";
+      const currSrc = viewerGallery[idx] || "";
+      const nextSrc = (hasMulti && idx < viewerGallery.length - 1) ? (viewerGallery[idx + 1] || "") : "";
+      viewerImageSrc = currSrc;
+      resetImageTransform(false);
+      setTrackOffset(0, false);
+      applySlideImage(viewerSlidePrev, prevSrc, seq);
+      applySlideImage(imageViewerImg, currSrc, seq);
+      applySlideImage(viewerSlideNext, nextSrc, seq);
+      viewerCounter.classList.toggle("visible", hasMulti);
+      if (hasMulti) viewerCounter.textContent = `${idx + 1} / ${viewerGallery.length}`;
+    }
+
     function showViewerIndex(idx) {
-      if (galleryAnimTimer) { clearTimeout(galleryAnimTimer); galleryAnimTimer = null; }
+      clearGalleryAnimTimer();
       if (!viewerGallery.length || idx < 0 || idx >= viewerGallery.length) return;
       viewerIndex = idx;
-      viewerImageSrc = viewerGallery[idx] || "";
-      resetImageTransform(false);
-      viewerTrack.style.transition = "none";
-      viewerTrack.style.transform = "translate3d(0px, 0, 0)";
-      trackOffsetX = 0;
-      imageViewerImg.src = viewerImageSrc;
-      const hasMulti = viewerGallery.length > 1;
-      viewerSlidePrev.src = (hasMulti && viewerIndex > 0) ? (viewerGallery[viewerIndex - 1] || "") : "";
-      viewerSlideNext.src = (hasMulti && viewerIndex < viewerGallery.length - 1) ? (viewerGallery[viewerIndex + 1] || "") : "";
-      viewerCounter.classList.toggle("visible", hasMulti);
-      if (hasMulti) viewerCounter.textContent = `${viewerIndex + 1} / ${viewerGallery.length}`;
+      renderViewerSlides(idx, viewerOpenSeq);
     }
 
     function openImageViewer(src, gallery = null) {
-      if (galleryAnimTimer) { clearTimeout(galleryAnimTimer); galleryAnimTimer = null; }
+      clearGalleryAnimTimer();
+      viewerOpenSeq += 1;
+      const seq = viewerOpenSeq;
       if (Array.isArray(gallery) && gallery.length) {
         viewerGallery = gallery.filter(Boolean);
         let found = -1;
         if (typeof src === "number" && src >= 0 && src < viewerGallery.length) {
           found = src;
-        } else {
+        } else if (typeof src === "string") {
           found = viewerGallery.indexOf(src);
         }
         viewerIndex = found >= 0 ? found : 0;
-        viewerImageSrc = viewerGallery[viewerIndex] || src || "";
       } else {
         viewerGallery = src ? [src] : [];
         viewerIndex = viewerGallery.length ? 0 : -1;
-        viewerImageSrc = src || "";
       }
-      imageViewerImg.src = viewerImageSrc;
-      resetImageTransform(false);
-      syncViewerSlides();
+      if (viewerIndex < 0) return;
       imageViewer.classList.add("active");
+      renderViewerSlides(viewerIndex, seq);
     }
 
     function closeImageViewer() {
+      clearGalleryAnimTimer();
       stopPanMomentum();
+      viewerOpenSeq += 1;
       imageViewer.classList.remove("active");
-      imageViewerImg.src = "";
-      viewerSlidePrev.src = "";
-      viewerSlideNext.src = "";
+      viewerSlidePrev.removeAttribute("src");
+      imageViewerImg.removeAttribute("src");
+      viewerSlideNext.removeAttribute("src");
       viewerImageSrc = "";
       viewerGallery = [];
       viewerIndex = -1;
@@ -3562,7 +3557,8 @@
 
     function zoomAroundPoint(targetScale, clientX, clientY, animated = true) {
       const clampedScale = Math.min(5, Math.max(1, targetScale));
-      const { vw, vh } = getBaseImageRect();
+      const vw = imageViewer.clientWidth || window.innerWidth || 1;
+      const vh = imageViewer.clientHeight || window.innerHeight || 1;
       const cx = vw / 2, cy = vh / 2;
       const relX = (clientX - cx - imgTx) / imgScale;
       const relY = (clientY - cy - imgTy) / imgScale;
@@ -3580,9 +3576,9 @@
     function startPanMomentum() {
       stopPanMomentum();
       const step = () => {
-        velX *= 0.91;
-        velY *= 0.91;
-        if (Math.abs(velX) < 0.25 && Math.abs(velY) < 0.25) {
+        velX *= 0.9;
+        velY *= 0.9;
+        if (Math.abs(velX) < 0.3 && Math.abs(velY) < 0.3) {
           panRafId = null;
           return;
         }
@@ -3601,22 +3597,22 @@
     imageViewer.addEventListener("touchstart", e => {
       if (e.target === closeImageViewerBtn || e.target === forwardImageViewerBtn) return;
       stopPanMomentum();
-      if (e.touches.length === 2) {
+      clearGalleryAnimTimer();
+      if (e.touches.length >= 2) {
         isPanning = false; isSwipingGallery = false; gallerySwipeLocked = false;
+        setTrackOffset(0, false);
         const t0 = e.touches[0], t1 = e.touches[1];
-        pinchStartDist = getTouchDistance(t0, t1);
+        pinchStartDist = Math.max(1, getTouchDistance(t0, t1));
         pinchStartScale = imgScale;
         const mid = getTouchMidpoint(t0, t1);
-        const { left, top } = getBaseImageRect();
-        pinchAnchorImgX = (mid.x - left - imgTx) / imgScale;
-        pinchAnchorImgY = (mid.y - top - imgTy) / imgScale;
-        viewerTrack.style.transition = "none";
+        pinchMidStartX = mid.x; pinchMidStartY = mid.y;
+        pinchOriginTx = imgTx; pinchOriginTy = imgTy;
       } else if (e.touches.length === 1) {
         const t = e.touches[0];
         const now = Date.now();
         const distTap = Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY);
         if (now - lastTapTime < 280 && distTap < 48) {
-          const nextScale = imgScale > 1.15 ? 1 : 2.6;
+          const nextScale = imgScale > 1.15 ? 1 : 2.5;
           zoomAroundPoint(nextScale, t.clientX, t.clientY, true);
           lastTapTime = 0;
           return;
@@ -3642,20 +3638,30 @@
     }, { passive: false });
 
     imageViewer.addEventListener("touchmove", e => {
-      if (e.touches.length === 2 && pinchStartDist > 0) {
+      if (e.touches.length >= 2) {
         e.preventDefault();
         const t0 = e.touches[0], t1 = e.touches[1];
         const dist = getTouchDistance(t0, t1);
+        if (pinchStartDist <= 0) {
+          pinchStartDist = Math.max(1, dist);
+          pinchStartScale = imgScale;
+          const mid = getTouchMidpoint(t0, t1);
+          pinchMidStartX = mid.x; pinchMidStartY = mid.y;
+          pinchOriginTx = imgTx; pinchOriginTy = imgTy;
+          return;
+        }
         const mid = getTouchMidpoint(t0, t1);
         const nextScale = Math.min(5, Math.max(1, pinchStartScale * (dist / pinchStartDist)));
-        const { vw, vh } = getBaseImageRect();
+        const vw = imageViewer.clientWidth || window.innerWidth || 1;
+        const vh = imageViewer.clientHeight || window.innerHeight || 1;
         const cx = vw / 2, cy = vh / 2;
+        const ratio = nextScale / pinchStartScale;
         imgScale = nextScale;
         if (imgScale <= 1.01) {
           imgScale = 1; imgTx = 0; imgTy = 0;
         } else {
-          imgTx = (mid.x - cx) - pinchAnchorImgX * imgScale;
-          imgTy = (mid.y - cy) - pinchAnchorImgY * imgScale;
+          imgTx = (mid.x - cx) - ((pinchMidStartX - cx) - pinchOriginTx) * ratio;
+          imgTy = (mid.y - cy) - ((pinchMidStartY - cy) - pinchOriginTy) * ratio;
           clampPan();
         }
         applyImageTransform(false);
@@ -3675,8 +3681,8 @@
         } else if (isSwipingGallery) {
           const dx = t.clientX - swipeStartX;
           const dy = t.clientY - swipeStartY;
-          if (!gallerySwipeLocked && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
-            gallerySwipeLocked = Math.abs(dx) > Math.abs(dy) * 1.15;
+          if (!gallerySwipeLocked && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+            gallerySwipeLocked = Math.abs(dx) >= Math.abs(dy);
             if (!gallerySwipeLocked) isSwipingGallery = false;
           }
           if (gallerySwipeLocked) {
@@ -3687,7 +3693,7 @@
             let offset = dx;
             const atStart = viewerIndex <= 0 && dx > 0;
             const atEnd = viewerIndex >= viewerGallery.length - 1 && dx < 0;
-            if (atStart || atEnd) offset = dx * 0.32;
+            if (atStart || atEnd) offset = dx * 0.25;
             setTrackOffset(offset, false);
           }
         }
@@ -3704,18 +3710,18 @@
       if (isSwipingGallery && e.touches.length === 0) {
         const vw = imageViewer.clientWidth || window.innerWidth || 360;
         const dx = trackOffsetX;
-        const shouldPrev = viewerIndex > 0 && (dx > vw * 0.25 || (dx > 36 && swipeVelX > 0.45));
-        const shouldNext = viewerIndex < viewerGallery.length - 1 && (dx < -vw * 0.25 || (dx < -36 && swipeVelX < -0.45));
+        const shouldPrev = viewerIndex > 0 && (dx > vw * 0.22 || (dx > 30 && swipeVelX > 0.35));
+        const shouldNext = viewerIndex < viewerGallery.length - 1 && (dx < -vw * 0.22 || (dx < -30 && swipeVelX < -0.35));
         isSwipingGallery = false;
         gallerySwipeLocked = false;
         if (shouldNext) {
           const targetIdx = viewerIndex + 1;
           setTrackOffset(-vw, true);
-          galleryAnimTimer = setTimeout(() => showViewerIndex(targetIdx), 240);
+          galleryAnimTimer = setTimeout(() => showViewerIndex(targetIdx), 220);
         } else if (shouldPrev) {
           const targetIdx = viewerIndex - 1;
           setTrackOffset(vw, true);
-          galleryAnimTimer = setTimeout(() => showViewerIndex(targetIdx), 240);
+          galleryAnimTimer = setTimeout(() => showViewerIndex(targetIdx), 220);
         } else {
           setTrackOffset(0, true);
         }
@@ -3965,7 +3971,7 @@
               scrollToMessage(msgId);
             },
             () => {
-              if (item?.src) openImageViewer(item.src, gallerySrcs);
+              if (gallerySrcs[idx]) openImageViewer(idx, gallerySrcs);
             }
           );
         });
@@ -4934,9 +4940,10 @@
                 imgEl.addEventListener("click", e => {
                   e.stopPropagation();
                   const allEls = Array.from(document.querySelectorAll("#messagesBox .chat-image"));
-                  const allImgs = allEls.map(el => el.getAttribute("src")).filter(Boolean);
+                  const allImgs = allEls.map(el => el.currentSrc || el.getAttribute("src")).filter(Boolean);
+                  const clickedSrc = imgEl.currentSrc || imgEl.getAttribute("src") || src;
                   const clickedIdx = allEls.indexOf(imgEl);
-                  openImageViewer(clickedIdx >= 0 ? clickedIdx : src, allImgs.length ? allImgs : [src]);
+                  openImageViewer(clickedIdx >= 0 ? clickedIdx : clickedSrc, allImgs.length ? allImgs : [clickedSrc]);
                 });
                 imgWrap.appendChild(imgEl); grid.appendChild(imgWrap);
               });
