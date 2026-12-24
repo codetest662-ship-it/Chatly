@@ -1567,8 +1567,8 @@
     const DEFAULT_RELAY_URL = (location.hostname === "127.0.0.1" || location.hostname === "localhost") && location.port
       ? `${location.protocol}//${location.hostname}:${location.port}`
       : REMOTE_RELAY_URL;
-    const ACTIVE_POLL_MS = 1000;
-    const IDLE_POLL_MS = 30000;
+    const ACTIVE_POLL_MS = 3000;
+    const IDLE_POLL_MS = 60000;
     const ACTIVE_WINDOW_MS = 3 * 60 * 1000;
     const EDIT_DELETE_ALL_WINDOW_MS = 10 * 60 * 1000;
     const LONG_PRESS_MS = 600;
@@ -2655,7 +2655,7 @@
     }
     function updatePollBadge() {
       const ms = currentPollInterval();
-      document.getElementById("pollBadge").textContent = `Poll: ${ms === ACTIVE_POLL_MS ? "3s" : "30s"}`;
+      document.getElementById("pollBadge").textContent = `Poll: ${ms === ACTIVE_POLL_MS ? "3s" : "60s"}`;
     }
     function schedulePoll() {
       if (pollTimer) clearTimeout(pollTimer);
