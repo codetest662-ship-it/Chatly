@@ -163,19 +163,27 @@ def signal():
 def poll():
     user_id = norm_id(request.args.get("user_id"))
     since_id = _safe_int(request.args.get("since_id"), 0)
+    wait_sec = min(20, max(0, _safe_int(request.args.get("wait"), 20)))
     if not user_id:
         return jsonify({"error": "user_id required"}), 400
 
-    now = time.time()
-    with LOCK:
-        _prune_cooldowns_and_peers(now)
-        PEERS[user_id] = now
-        queue = INBOX.get(user_id, [])
-        cursor_reset = False
-        if since_id > 0 and (not queue or since_id > queue[-1]["id"]):
-            since_id = 0
-            cursor_reset = True
-        items = [p for p in queue if p["id"] > since_id]
+    deadline = time.time() + wait_sec
+    cursor_reset = False
+    items = []
+
+    while True:
+        now = time.time()
+        with LOCK:
+            _prune_cooldowns_and_peers(now)
+            PEERS[user_id] = now
+            queue = INBOX.get(user_id, [])
+            if since_id > 0 and (not queue or since_id > queue[-1]["id"]):
+                since_id = 0
+                cursor_reset = True
+            items = [p for p in queue if p["id"] > since_id]
+        if items or cursor_reset or now >= deadline:
+            break
+        time.sleep(0.5)
 
     return jsonify({
         "ok": True,
@@ -325,4 +333,4 @@ def ui_bundle():
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5000"))
-    app.run(host="0.0.0.0", port=port)
+    app.run(host="0.0.0.0", port=port, threaded=True)
