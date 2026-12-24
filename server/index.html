@@ -1720,6 +1720,42 @@
       return Number(t.serial || 0) >= Number(incomingSerial || 0);
     }
 
+    async function wipeGroupStorageForAccount(acc, gid, serial = null) {
+      if (!acc || !gid) return;
+      const accountId = normalizeId(acc.me?.id);
+      const chatKey = getChatKey("group", gid);
+      const s = serial ?? bumpSyncSerial(acc);
+      recordTombstone(acc, "group", gid, s);
+
+      const removedMsgs = Array.isArray(acc.messages?.[chatKey]) ? acc.messages[chatKey] : [];
+      if (accountId) {
+        for (const rm of removedMsgs) {
+          if (!rm) continue;
+          if (Array.isArray(rm.imageRefs)) {
+            for (let i = 0; i < rm.imageRefs.length; i++) {
+              await chatlyStorage.deleteMedia(accountId, `${rm.id}_img_${i}`, "image", rm.imageRefs[i]);
+            }
+          }
+          if (rm.imageRef || rm.hasImage) await chatlyStorage.deleteMedia(accountId, rm.id, "image", rm.imageRef);
+          if (rm.audioRef || rm.hasAudio) await chatlyStorage.deleteMedia(accountId, rm.id, "audio", rm.audioRef);
+        }
+      }
+
+      if (acc.groups) delete acc.groups[gid];
+      if (acc.messages) delete acc.messages[chatKey];
+      if (acc.hiddenChats) delete acc.hiddenChats[chatKey];
+      if (acc.unreadCounts) delete acc.unreadCounts[chatKey];
+      if (acc.mutedUntil) delete acc.mutedUntil[chatKey];
+      if (acc.seenUpTo) delete acc.seenUpTo[chatKey];
+      if (acc.chatSyncRequests) delete acc.chatSyncRequests[chatKey];
+      if (Array.isArray(acc.outboxRetries)) {
+        acc.outboxRetries = acc.outboxRetries.filter(item => item?.payload?.group_id !== gid);
+      }
+      if (state && normalizeId(state.me?.id) === accountId && activeChat?.kind === "group" && activeChat.id === gid) {
+        activeChat = null;
+      }
+    }
+
     function pruneRecycleBin(bin) {
       const now = Date.now();
       let changed = false;
@@ -2970,7 +3006,10 @@
       const kind = pkt.chat_kind === "group" ? "group" : "friend";
       const chatId = kind === "friend" ? fromId : pkt.chat_id;
       if (!chatId) return;
-      if (kind === "group" && isTombstoned(state, "group", chatId, Number(pkt.sync_serial || 0))) return;
+      if (kind === "group" && isTombstoned(state, "group", chatId, Number(pkt.sync_serial || 0))) {
+        await wipeGroupStorageForAccount(state, chatId, Number(pkt.sync_serial || 0));
+        return;
+      }
       const msgs = getMessages(kind, chatId);
       const incomingList = Array.isArray(pkt.missing_messages) ? pkt.missing_messages : [];
       let added = 0;
@@ -4156,31 +4195,24 @@
       } else if (pkt.type === "group_update") {
         const gid = pkt.group_id;
         const kickedUser = normalizeId(pkt.kicked_user || "");
+        const kickedUsers = Array.isArray(pkt.kicked_users) ? pkt.kicked_users.map(normalizeId) : [];
         const nextMembers = Array.isArray(pkt.members) ? pkt.members.map(normalizeId) : null;
         const nextBanned = Array.isArray(pkt.banned) ? pkt.banned.map(normalizeId) : null;
         const wasKickedOrBanned =
           (kickedUser && kickedUser === state.me.id) ||
+          kickedUsers.includes(state.me.id) ||
           (nextBanned && nextBanned.includes(state.me.id)) ||
           (nextMembers && !nextMembers.includes(state.me.id));
 
-        if (wasKickedOrBanned && state.groups[gid]) {
-          // FIX: Record tombstone so stale group_create / group_history_sync packets cannot resurrect the kicked group.
-          recordTombstone(state, "group", gid, Math.max(pktSerial, Number(state.syncSerial || 0) + 1));
-          const removedMsgs = state.messages[getChatKey("group", gid)] || [];
-          for (const rm of removedMsgs) {
-            if (Array.isArray(rm.imageRefs)) {
-              for (let i = 0; i < rm.imageRefs.length; i++) {
-                await chatlyStorage.deleteMedia(state.me.id, `${rm.id}_img_${i}`, "image", rm.imageRefs[i]);
-              }
-            }
-            if (rm.imageRef || rm.hasImage) await chatlyStorage.deleteMedia(state.me.id, rm.id, "image", rm.imageRef);
-            if (rm.audioRef || rm.hasAudio) await chatlyStorage.deleteMedia(state.me.id, rm.id, "audio", rm.audioRef);
+        if (wasKickedOrBanned) {
+          const hadGroup = Boolean(state.groups?.[gid] || state.messages?.[getChatKey("group", gid)]);
+          const wasActive = activeChat?.kind === "group" && activeChat.id === gid;
+          await wipeGroupStorageForAccount(state, gid, Math.max(pktSerial, Number(state.syncSerial || 0) + 1));
+          if (wasActive) activeChatMutated = true;
+          if (hadGroup || wasActive) {
+            gotNew = true;
+            showToast("Removed from Group", `You were removed from ${pkt.name || "a group"}.`);
           }
-          delete state.groups[gid];
-          delete state.messages[getChatKey("group", gid)];
-          if (activeChat?.kind === "group" && activeChat.id === gid) { activeChat = null; activeChatMutated = true; }
-          gotNew = true;
-          showToast("Removed from Group", `You were removed from ${pkt.name || "a group"}.`);
           return { gotNew, newForActiveChat, activeChatMutated };
         }
 
@@ -4195,8 +4227,9 @@
           if (nextBanned) g.banned = nextBanned;
           if (pkt.ownerId) g.ownerId = normalizeId(pkt.ownerId);
           if ((g.banned || []).includes(state.me.id) || !(g.members || []).includes(state.me.id)) {
-            recordTombstone(state, "group", gid, Math.max(pktSerial, Number(state.syncSerial || 0) + 1));
-            delete state.groups[gid]; if (activeChat?.kind === "group" && activeChat.id === gid) { activeChat = null; activeChatMutated = true; }
+            const wasActive = activeChat?.kind === "group" && activeChat.id === gid;
+            await wipeGroupStorageForAccount(state, gid, Math.max(pktSerial, Number(state.syncSerial || 0) + 1));
+            if (wasActive) activeChatMutated = true;
           } else delete state.hiddenChats[getChatKey("group", gid)];
           gotNew = true;
           if (activeChat?.kind === "group" && activeChat.id === gid) activeChatMutated = true;
@@ -4209,7 +4242,8 @@
         const syncMembers = Array.isArray(pkt.members) ? pkt.members.map(normalizeId) : null;
         const syncBanned = Array.isArray(pkt.banned) ? pkt.banned.map(normalizeId) : null;
         if (syncBanned?.includes(state.me.id) || (syncMembers && !syncMembers.includes(state.me.id))) {
-          return { gotNew: false, newForActiveChat: 0, activeChatMutated: false };
+          await wipeGroupStorageForAccount(state, gid, Math.max(pktSerial, Number(state.syncSerial || 0) + 1));
+          return { gotNew: true, newForActiveChat: 0, activeChatMutated: true };
         }
         if (gid && (fromId === ownerId || (prevOwnerId && fromId === prevOwnerId))) {
           if (!g && pkt.name && syncMembers) {
@@ -4244,13 +4278,26 @@
           if (activeChat?.kind === "group" && activeChat.id === gid) activeChatMutated = true;
         }
       } else if (pkt.type === "group_delete") {
-        const gid = pkt.group_id; recordTombstone(state, "group", gid, pktSerial);
-        if (gid && state.groups[gid]) { delete state.groups[gid]; delete state.messages[getChatKey("group", gid)]; if (activeChat?.kind === "group" && activeChat.id === gid) { activeChat = null; activeChatMutated = true; } gotNew = true; }
+        const gid = pkt.group_id;
+        if (gid) {
+          const hadGroup = Boolean(state.groups?.[gid] || state.messages?.[getChatKey("group", gid)]);
+          const wasActive = activeChat?.kind === "group" && activeChat.id === gid;
+          await wipeGroupStorageForAccount(state, gid, pktSerial);
+          if (hadGroup || wasActive) {
+            if (wasActive) activeChatMutated = true;
+            gotNew = true;
+          }
+        }
       } else if (pkt.type === "group_leave") {
         const g = state.groups[pkt.group_id];
         if (g) { g.members = (g.members || []).filter(id => normalizeId(id) !== fromId); gotNew = true; if (activeChat?.kind === "group" && activeChat.id === pkt.group_id) activeChatMutated = true; }
       } else if (pkt.type === "group_chat") {
         const g = state.groups[pkt.group_id];
+        if (g && ((g.banned || []).map(normalizeId).includes(state.me.id) || !(g.members || []).map(normalizeId).includes(state.me.id))) {
+          await wipeGroupStorageForAccount(state, pkt.group_id, Math.max(pktSerial, Number(state.syncSerial || 0) + 1));
+          gotNew = true;
+          return { gotNew, newForActiveChat, activeChatMutated: true };
+        }
         if (g && !(g.banned || []).includes(state.me.id) && (g.members || []).includes(state.me.id)) {
           const chatKey = getChatKey("group", pkt.group_id); clearPeerTypingForSender(chatKey, fromId); delete state.hiddenChats[chatKey];
           const msgs = getMessages("group", pkt.group_id), msgId = pkt.msg_id || pkt.id;
@@ -5209,11 +5256,18 @@
 
     async function broadcastGroupUpdate(g, extraTargets = [], prevOwnerId = null, kickedUserId = null) {
       const serial = bumpSyncSerial(state);
-      const bannedSet = new Set((g.banned || []).map(normalizeId));
-      const targets = Array.from(new Set([...(g.members || []).map(normalizeId), ...extraTargets.map(normalizeId)])).filter(id => id && id !== state.me.id);
+      const bannedIds = (g.banned || []).map(normalizeId);
+      const kickedNorm = kickedUserId ? normalizeId(kickedUserId) : "";
+      const targets = Array.from(new Set([
+        ...(g.members || []).map(normalizeId),
+        ...bannedIds,
+        ...extraTargets.map(normalizeId),
+        ...(kickedNorm ? [kickedNorm] : [])
+      ])).filter(id => id && id !== state.me.id);
+      let queuedRetry = false;
       for (const targetId of targets) {
-        const isKicked = kickedUserId && normalizeId(kickedUserId) === targetId;
-        await postSignal({
+        const isKicked = (kickedNorm && kickedNorm === targetId) || bannedIds.includes(targetId);
+        const payload = {
           type: "group_update",
           from: state.me.id,
           to: targetId,
@@ -5223,10 +5277,16 @@
           banned: g.banned || [],
           ownerId: g.ownerId,
           prevOwnerId: prevOwnerId || g.ownerId,
-          kicked_user: isKicked ? normalizeId(kickedUserId) : undefined,
+          kicked_user: isKicked ? targetId : undefined,
           sync_serial: serial
-        });
+        };
+        const res = await postSignal(payload);
+        if (!res.ok) {
+          state.outboxRetries.push({ payload, attempts: 0 });
+          queuedRetry = true;
+        }
       }
+      if (queuedRetry) saveState();
       // Automatic group data sync on add removed; use manual Sync Chat.
     }
 
@@ -5289,22 +5349,35 @@
     async function leaveOrDeleteGroup() {
       if (!activeChat || activeChat.kind !== "group") return;
       const g = state.groups[activeChat.id]; if (!g) return;
-      const gid = g.id, serial = bumpSyncSerial(state); recordTombstone(state, "group", gid, serial);
+      const gid = g.id, serial = bumpSyncSerial(state);
       if (g.ownerId === state.me.id) {
         const remaining = (g.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
         if (remaining.length) {
           const prevOwnerId = g.ownerId; g.ownerId = remaining[0]; g.members = remaining;
-          delete state.groups[gid]; delete state.messages[getChatKey("group", gid)]; activeChat = null; saveState(); renderAll();
+          await wipeGroupStorageForAccount(state, gid, serial);
+          activeChat = null; saveState(); renderAll();
           await broadcastGroupUpdate(g, [prevOwnerId], prevOwnerId);
         } else {
           const targets = (g.members || []).map(normalizeId).filter(id => id !== state.me.id);
-          delete state.groups[gid]; delete state.messages[getChatKey("group", gid)]; activeChat = null; saveState(); renderAll();
-          for (const targetId of targets) await postSignal({ type: "group_delete", from: state.me.id, to: targetId, group_id: gid, sync_serial: serial });
+          await wipeGroupStorageForAccount(state, gid, serial);
+          activeChat = null; saveState(); renderAll();
+          for (const targetId of targets) {
+            const payload = { type: "group_delete", from: state.me.id, to: targetId, group_id: gid, sync_serial: serial };
+            const res = await postSignal(payload);
+            if (!res.ok) state.outboxRetries.push({ payload, attempts: 0 });
+          }
+          saveState();
         }
       } else {
         const ownerId = normalizeId(g.ownerId);
-        delete state.groups[gid]; delete state.messages[getChatKey("group", gid)]; activeChat = null; saveState(); renderAll();
-        if (ownerId) await postSignal({ type: "group_leave", from: state.me.id, to: ownerId, group_id: gid, sync_serial: serial });
+        await wipeGroupStorageForAccount(state, gid, serial);
+        activeChat = null; saveState(); renderAll();
+        if (ownerId) {
+          const payload = { type: "group_leave", from: state.me.id, to: ownerId, group_id: gid, sync_serial: serial };
+          const res = await postSignal(payload);
+          if (!res.ok) state.outboxRetries.push({ payload, attempts: 0 });
+          saveState();
+        }
       }
     }
 
