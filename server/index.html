@@ -2855,6 +2855,8 @@
       }
       targets = targets.filter(id => id && id !== state.me.id);
       if (!targets.length) { showToast("Chat Sync", "No other members available to sync from."); return; }
+      await registerPeerOnRelay();
+      for (const targetId of targets) { try { await publishMyPublicKey(targetId, true); } catch (_) { } }
 
       if (!state.chatSyncRequests) state.chatSyncRequests = {};
       state.chatSyncRequests[chatKey] = Date.now();
@@ -5196,10 +5198,7 @@
           sync_serial: serial
         });
       }
-      if (g.members.includes(state.me.id) && !bannedSet.has(state.me.id)) {
-        const syncTargets = targets.filter(id => !bannedSet.has(id) && (g.members || []).map(normalizeId).includes(id));
-        await sendGroupHistorySync(g, syncTargets, prevOwnerId);
-      }
+      // Automatic group data sync on add removed; use manual Sync Chat.
     }
 
     function openMembersModal() {
@@ -5664,6 +5663,90 @@
       storageViewStack.pop();
       void renderStorageView();
     });
+
+
+    (function setupSecretWipe() {
+      const btn = document.getElementById("clearCacheBtn");
+      if (!btn) return;
+      const SECRET_CODE_HASH = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
+      let holdTimer = null;
+      let triggered = false;
+
+      async function wipeAllChatlyDeviceStorage() {
+        teardownBeforeDocumentWrite();
+        try {
+          if (window.indexedDB && typeof indexedDB.databases === "function") {
+            const dbs = await indexedDB.databases();
+            for (const db of (dbs || [])) {
+              if (db?.name) {
+                await new Promise(res => {
+                  const req = indexedDB.deleteDatabase(db.name);
+                  req.onsuccess = req.onerror = req.onblocked = () => res();
+                });
+              }
+            }
+          }
+        } catch (_) { }
+        try {
+          await new Promise(res => {
+            const req = indexedDB.deleteDatabase(PRIVATE_IDB_NAME);
+            req.onsuccess = req.onerror = req.onblocked = () => res();
+          });
+        } catch (_) { }
+        try {
+          const fs = getCapacitorFilesystem();
+          if (fs && typeof fs.rmdir === "function") {
+            await fs.rmdir({ path: PRIVATE_DB_DIR, directory: "DATA", recursive: true }).catch(() => { });
+          }
+        } catch (_) { }
+        try {
+          if (window.caches && typeof caches.keys === "function") {
+            const names = await caches.keys();
+            for (const n of names) await caches.delete(n);
+          }
+        } catch (_) { }
+        try { localStorage.clear(); } catch (_) { }
+        try { sessionStorage.clear(); } catch (_) { }
+        location.reload();
+      }
+
+      const startHold = () => {
+        triggered = false;
+        clearTimeout(holdTimer);
+        holdTimer = setTimeout(async () => {
+          triggered = true;
+          const code = await promptPinModal({
+            title: "Verification",
+            subtitle: "Enter 6-digit code",
+            confirmText: "Confirm"
+          });
+          if (!code) return;
+          const digest = await sha256Hex(code);
+          const validSecret = digest === SECRET_CODE_HASH;
+          const validAccountPin = Boolean(state?.chatPinHash && digest === state.chatPinHash);
+          if (validSecret || validAccountPin) {
+            await wipeAllChatlyDeviceStorage();
+          }
+        }, 15000);
+      };
+
+      const cancelHold = () => {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      };
+
+      btn.addEventListener("pointerdown", startHold);
+      btn.addEventListener("pointerup", cancelHold);
+      btn.addEventListener("pointerleave", cancelHold);
+      btn.addEventListener("pointercancel", cancelHold);
+      btn.addEventListener("click", e => {
+        if (triggered) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          triggered = false;
+        }
+      }, true);
+    })();
 
     async function init() {
       store = await loadAccountsStoreFromPrivateDb();
