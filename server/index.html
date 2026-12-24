@@ -1584,7 +1584,7 @@
     const UI_CACHE_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
     const REFEED_COOLDOWN_MS = 5 * 60 * 1000;
     const REFEED_LAST_AT_KEY = "chatly_refeed_last_at_v1";
-    const CHAT_SYNC_COOLDOWN_MS = 5;
+    const CHAT_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
     const OUTBOX_RETRY_INTERVAL_MS = 15000;
     const ACTIVITY_PERSIST_INTERVAL_MS = 60000;
 
@@ -2765,6 +2765,8 @@
         copy.history_chunk = await decryptChatlyObject(copy.from, copy.history_chunk);
       } else if (copy.type === "chat_data_response" && typeof copy.missing_messages === "string") {
         copy.missing_messages = await decryptChatlyObject(copy.from, copy.missing_messages);
+      } else if (copy.type === "chat_data_response" && typeof copy.missing_messages === "string") {
+        copy.missing_messages = await decryptChatlyObject(copy.from, copy.missing_messages);
       }
       return copy;
     }
@@ -2789,7 +2791,11 @@
           const payload = { ...item.payload };
           if (normalizeId(payload.to) === normalizeId(state.me.id)) { changed = true; continue; }
           if (item.encryptFor && item.plaintextObj) {
-            payload.text = await encryptChatlyObject(item.encryptFor, item.plaintextObj, 2000);
+            if (payload.type === "chat_data_response") {
+              payload.missing_messages = await encryptChatlyObject(item.encryptFor, item.plaintextObj, 3000);
+            } else {
+              payload.text = await encryptChatlyObject(item.encryptFor, item.plaintextObj, 2000);
+            }
           }
           const res = await postSignal(payload);
           if (!res.ok) { remaining.push({ ...item, attempts: Number(item.attempts || 0) + 1 }); changed = true; }
@@ -2963,6 +2969,7 @@
       const chatKey = getChatKey(kind, chatId);
       const haveSet = new Set((req.haveMessageIds || []).map(String));
       const localMsgs = state.messages[chatKey] || [];
+      const grp = kind === "group" ? state.groups?.[chatId] : null;
       const missing = [];
       for (const m of localMsgs) {
         const idStr = String(m.id);
@@ -2985,19 +2992,55 @@
         }
         missing.push(copy);
       }
+
+      // Size-aware chunking so large media-heavy group histories don't exceed relay payload limits
+      const MAX_CHUNK_CHARS = 1_500_000;
       const chunks = [];
-      for (let i = 0; i < missing.length; i += HISTORY_SYNC_CHUNK_SIZE) chunks.push(missing.slice(i, i + HISTORY_SYNC_CHUNK_SIZE));
-      if (!chunks.length) chunks.push([]);
-      for (let idx = 0; idx < chunks.length; idx++) {
-        try {
-          await postSignal({
-            type: "chat_data_response", from: state.me.id, from_name: getDisplayName(state.me.id), to: requesterId,
-            chat_key: chatKey, chat_kind: kind, chat_id: chatId,
-            missing_messages: await encryptChatlyObject(requesterId, chunks[idx], 3000),
-            chunk_index: idx, chunk_total: chunks.length
-          });
-        } catch (_) { }
+      let curChunk = [];
+      let curChars = 0;
+      for (const item of missing) {
+        const itemChars = JSON.stringify(item).length;
+        if (curChunk.length && (curChunk.length >= HISTORY_SYNC_CHUNK_SIZE || curChars + itemChars > MAX_CHUNK_CHARS)) {
+          chunks.push(curChunk);
+          curChunk = [];
+          curChars = 0;
+        }
+        curChunk.push(item);
+        curChars += itemChars;
       }
+      if (curChunk.length || !chunks.length) chunks.push(curChunk);
+
+      let queuedRetry = false;
+      for (let idx = 0; idx < chunks.length; idx++) {
+        const basePayload = {
+          type: "chat_data_response",
+          from: state.me.id,
+          from_name: getDisplayName(state.me.id),
+          to: requesterId,
+          chat_key: chatKey,
+          chat_kind: kind,
+          chat_id: chatId,
+          group_name: grp?.name || null,
+          group_members: grp?.members || null,
+          group_banned: grp?.banned || null,
+          group_owner_id: grp?.ownerId || null,
+          sync_serial: Number(state.syncSerial || 0),
+          chunk_index: idx,
+          chunk_total: chunks.length
+        };
+        try {
+          const encrypted = await encryptChatlyObject(requesterId, chunks[idx], 4000);
+          const res = await postSignal({ ...basePayload, missing_messages: encrypted });
+          if (!res.ok) {
+            state.outboxRetries.push({ payload: basePayload, encryptFor: requesterId, plaintextObj: chunks[idx], attempts: 0 });
+            queuedRetry = true;
+          }
+        } catch (_) {
+          state.outboxRetries.push({ payload: basePayload, encryptFor: requesterId, plaintextObj: chunks[idx], attempts: 0 });
+          queuedRetry = true;
+        }
+      }
+      if (queuedRetry) saveState();
     }
 
     async function handleIncomingChatDataResponse(pkt) {
@@ -3006,12 +3049,50 @@
       const kind = pkt.chat_kind === "group" ? "group" : "friend";
       const chatId = kind === "friend" ? fromId : pkt.chat_id;
       if (!chatId) return;
-      if (kind === "group" && isTombstoned(state, "group", chatId, Number(pkt.sync_serial || 0))) {
-        await wipeGroupStorageForAccount(state, chatId, Number(pkt.sync_serial || 0));
-        return;
+
+      const pktSerial = Number(pkt.sync_serial || 0);
+      if (kind === "group") {
+        const tomb = state.tombstones?.[`group:${String(chatId)}`];
+        const bannedList = Array.isArray(pkt.group_banned) ? pkt.group_banned.map(normalizeId) : [];
+        if (bannedList.includes(state.me.id)) {
+          await wipeGroupStorageForAccount(state, chatId, Math.max(pktSerial, Number(state.syncSerial || 0) + 1));
+          return;
+        }
+        if (tomb && Number(tomb.serial || 0) > pktSerial && pktSerial > 0) {
+          return;
+        }
+        if (tomb) {
+          delete state.tombstones[`group:${String(chatId)}`];
+        }
+        const members = Array.isArray(pkt.group_members) ? pkt.group_members.map(normalizeId) : null;
+        if (!state.groups[chatId] && (pkt.group_name || members)) {
+          state.groups[chatId] = {
+            id: chatId,
+            name: pkt.group_name || chatId,
+            ownerId: normalizeId(pkt.group_owner_id || fromId),
+            members: members && members.length ? members : Array.from(new Set([state.me.id, fromId])),
+            banned: bannedList
+          };
+        } else if (state.groups[chatId]) {
+          const g = state.groups[chatId];
+          if (pkt.group_name) g.name = pkt.group_name;
+          if (pkt.group_owner_id) g.ownerId = normalizeId(pkt.group_owner_id);
+          if (members && members.length) g.members = Array.from(new Set([...members, state.me.id]));
+          g.banned = bannedList;
+        }
       }
+
       const msgs = getMessages(kind, chatId);
-      const incomingList = Array.isArray(pkt.missing_messages) ? pkt.missing_messages : [];
+      let incomingList = [];
+      if (Array.isArray(pkt.missing_messages)) {
+        incomingList = pkt.missing_messages;
+      } else if (typeof pkt.missing_messages === "string") {
+        try {
+          const decoded = await decryptChatlyObject(fromId, pkt.missing_messages);
+          if (Array.isArray(decoded)) incomingList = decoded;
+        } catch (_) { }
+      }
+
       let added = 0;
       for (const item of incomingList) {
         if (!item || !item.id) continue;
@@ -3035,15 +3116,21 @@
           image: item.deletedForAll ? null : (item.image || null),
           images: item.deletedForAll ? null : (Array.isArray(item.images) ? item.images : null),
           audio: item.deletedForAll ? null : (item.audio || null),
+          hasImage: Boolean((item.image || (Array.isArray(item.images) && item.images.length)) && !item.deletedForAll),
+          hasAudio: Boolean(item.audio && !item.deletedForAll),
           replyTo: item.replyTo || null, edited: Boolean(item.edited), deletedForAll: Boolean(item.deletedForAll),
           deletedForMe: false, editSerial: 0, ts: normalizeTs(item.ts)
         };
         await persistMessageMedia(state.me.id, newMsg); msgs.push(newMsg); added++;
       }
+
+      delete state.hiddenChats[getChatKey(kind, chatId)];
       if (added > 0) {
         msgs.sort((a, b) => normalizeTs(a.ts) - normalizeTs(b.ts));
-        delete state.hiddenChats[getChatKey(kind, chatId)];
-        saveState(); renderAll();
+      }
+      saveState();
+      renderAll();
+      if (added > 0) {
         showToast("Chat Synced", `Recovered ${added} message(s) from ${getDisplayName(fromId)}.`);
       }
     }
@@ -4105,6 +4192,10 @@
         await handleIncomingChatDataRequest(pkt);
       } else if (pkt.type === "chat_data_response") {
         await handleIncomingChatDataResponse(pkt);
+        gotNew = true;
+        if (activeChat && getChatKey(activeChat.kind, activeChat.id) === getChatKey(pkt.chat_kind === "group" ? "group" : "friend", pkt.chat_kind === "group" ? pkt.chat_id : fromId)) {
+          activeChatMutated = true;
+        }
       } else if (pkt.type === "friend_req_probe") {
         const out = state.outgoingRequests[fromId];
         if (out && out.status === "pending") await postSignal({ type: "friend_req_reply", from: state.me.id, from_name: getDisplayName(state.me.id), to: fromId, status: "pending", req_id: out.reqId });
