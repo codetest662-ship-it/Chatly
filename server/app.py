@@ -10,7 +10,7 @@ app = Flask(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 RELAY_BOOT_ID = str(uuid.uuid4())
-REFEED_COOLDOWN_SEC = 30           # 30s for testing; raise to 180 for production
+REFEED_COOLDOWN_SEC = 1           # 1s 
 CHAT_SYNC_COOLDOWN_SEC = 300       # 5 minutes per chat
 MAX_QUEUE_PER_USER = 500
 PEER_TTL_SEC = 7 * 86400           # 7 days
