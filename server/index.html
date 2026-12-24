@@ -1567,8 +1567,8 @@
     const DEFAULT_RELAY_URL = (location.hostname === "127.0.0.1" || location.hostname === "localhost") && location.port
       ? `${location.protocol}//${location.hostname}:${location.port}`
       : REMOTE_RELAY_URL;
-    const ACTIVE_POLL_MS = 3000;
-    const IDLE_POLL_MS = 15000;
+    const ACTIVE_POLL_MS = 1000;
+    const IDLE_POLL_MS = 30000;
     const ACTIVE_WINDOW_MS = 3 * 60 * 1000;
     const EDIT_DELETE_ALL_WINDOW_MS = 10 * 60 * 1000;
     const LONG_PRESS_MS = 600;
@@ -2651,25 +2651,19 @@
     }
     function currentPollInterval() {
       if (!state) return IDLE_POLL_MS;
-      const elapsed = Math.max(0, Date.now() - (Number(state.lastActivityAt) || 0));
-      if (elapsed <= 30000) return ACTIVE_POLL_MS;
-      if (elapsed >= ACTIVE_WINDOW_MS) return IDLE_POLL_MS;
-      const ratio = (elapsed - 30000) / (ACTIVE_WINDOW_MS - 30000);
-      return Math.round(ACTIVE_POLL_MS + ratio * (IDLE_POLL_MS - ACTIVE_POLL_MS));
+      return (Date.now() - state.lastActivityAt) <= ACTIVE_WINDOW_MS ? ACTIVE_POLL_MS : IDLE_POLL_MS;
     }
     function updatePollBadge() {
       const ms = currentPollInterval();
-      const sec = Math.max(1, Math.round(ms / 1000));
-      document.getElementById("pollBadge").textContent = `Poll: ${sec}s`;
+      document.getElementById("pollBadge").textContent = `Poll: ${ms === ACTIVE_POLL_MS ? "3s" : "30s"}`;
     }
     function schedulePoll() {
-      if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+      if (pollTimer) clearTimeout(pollTimer);
       updatePollBadge();
-      if (!state || document.hidden) return;
+      if (!state) return;
       pollTimer = setTimeout(async () => {
-        if (document.hidden) return;
-        await pollRelay();
-        if (!document.hidden) schedulePoll();
+        if (!document.hidden) await pollRelay();
+        schedulePoll();
       }, currentPollInterval());
     }
     async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
@@ -4580,13 +4574,13 @@
     }
 
     async function pollRelay() {
-      if (!state || pollInFlight || isPinModalOpen() || document.hidden) return;
+      if (!state || pollInFlight || isPinModalOpen()) return;
       const relay = (state.relayUrl || DEFAULT_RELAY_URL).trim();
       if (!relay || !state.me.id) return;
       pollInFlight = true;
       try {
         const base = relay.replace(/\/+$/, "");
-        const res = await fetchWithTimeout(`${base}/poll?user_id=${encodeURIComponent(state.me.id)}&since_id=${state.lastPollId}&wait=20`, {}, 28000);
+        const res = await fetchWithTimeout(`${base}/poll?user_id=${encodeURIComponent(state.me.id)}&since_id=${state.lastPollId}`, {}, 15000);
         if (!res.ok) return;
         const data = await res.json();
         if (data.relay_boot_id && state.relayBootId && state.relayBootId !== data.relay_boot_id) state.lastPollId = 0;
@@ -6129,18 +6123,7 @@
     registerBackgroundInterval(() => { if (state) updateChatSyncUi(); }, 1000);
     registerBackgroundInterval(() => { updateRefeedCooldownUi(); }, 1000);
     registerBackgroundInterval(() => { void pruneOldUiCaches(false); }, UI_CACHE_PRUNE_INTERVAL_MS);
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
-        return;
-      }
-      if (state && !isPinModalOpen()) {
-        markActive();
-        void flushOutboxRetries(true);
-        void pollRelay();
-        schedulePoll();
-      }
-    });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && state && !isPinModalOpen()) { markActive(); void flushOutboxRetries(true); void pollRelay(); } });
     window.addEventListener("beforeunload", () => { clearLocalTypingState(false); });
     void init();
   </script>

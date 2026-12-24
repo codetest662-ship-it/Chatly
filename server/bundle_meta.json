@@ -1,4 +1,0 @@
-{
-  "update_number": 1,
-  "notes": "Initial OTA Re-feed bundle with 20m auto-check, 3m manual cooldown, SHA-256 check, and rollback guard."
-}
