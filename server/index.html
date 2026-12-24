@@ -712,6 +712,16 @@
       margin-bottom: 4px;
     }
 
+    .media-missing-placeholder {
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px dashed rgba(255, 255, 255, 0.28);
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
     .sender-label {
       font-size: 11px;
       font-weight: 700;
@@ -995,6 +1005,102 @@
       cursor: pointer;
       z-index: 101;
     }
+
+    .media-filter-bar {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      margin-bottom: 6px;
+      flex-shrink: 0;
+    }
+    .media-filter-chip {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .media-filter-chip.active {
+      background: var(--accent-soft);
+      color: #cfe0ff;
+      border-color: var(--accent);
+    }
+    .account-section-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin: 10px 0 4px;
+    }
+    .account-section-label:first-child {
+      margin-top: 0;
+    }
+    .storage-stat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .storage-stat-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      text-align: center;
+    }
+    .storage-stat-val {
+      font-size: 16px;
+      font-weight: 800;
+      color: var(--text);
+    }
+    .storage-stat-lbl {
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-top: 2px;
+    }
+    .viewer-nav-btn {
+      position: fixed;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 42px;
+      height: 42px;
+      border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(0,0,0,0.55);
+      color: #fff;
+      font-size: 20px;
+      display: none;
+      place-items: center;
+      cursor: pointer;
+      z-index: 102;
+    }
+    .viewer-nav-btn.visible { display: grid; }
+    .viewer-nav-btn.prev { left: 12px; }
+    .viewer-nav-btn.next { right: 12px; }
+    .viewer-counter {
+      position: fixed;
+      bottom: calc(20px + var(--sab));
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.65);
+      border: 1px solid rgba(255,255,255,0.2);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      z-index: 102;
+      display: none;
+    }
+    .viewer-counter.visible { display: block; }
+
   </style>
 </head>
 
@@ -1018,7 +1124,7 @@
         </div>
       </div>
       <div class="header-actions">
-        <span class="poll-pill" id="pollBadge">Poll: 1s</span>
+        <span class="poll-pill" id="pollBadge">Poll: 3s</span>
         <button class="btn secondary" id="syncNowBtn" style="padding:7px 9px;">Sync</button>
         <button class="btn ok" id="reconnectBtn" style="padding:7px 9px;">Reconnect</button>
       </div>
@@ -1212,9 +1318,12 @@
           </div>
           <div id="refeedStatusNote" class="status-note" style="display:none;margin-bottom:10px;"></div>
 
-          <div class="row">
+          <div class="row" style="margin-bottom:10px;">
             <button class="btn secondary" id="accountsBtn" type="button" style="flex:1;">Accounts</button>
-            <button class="btn danger" id="logoutBtn" type="button">Log Out</button>
+            <button class="btn secondary" id="storageBtn" type="button" style="flex:1;">Chatly Storage</button>
+          </div>
+          <div class="row">
+            <button class="btn danger" id="logoutBtn" type="button" style="flex:1;">Log Out</button>
           </div>
         </div>
 
@@ -1239,7 +1348,8 @@
         <h3>Chat Media</h3>
         <button class="btn secondary" id="closeChatMediaModalBtn" type="button" style="padding:5px 10px;">✕</button>
       </div>
-      <div class="small-note">Tap to view · Hold (~0.6s) to jump to message</div>
+      <div class="media-filter-bar" id="chatMediaFilterBar"></div>
+      <div class="small-note">Tap to view &amp; swipe · Hold (~0.6s) to jump to message</div>
       <div id="chatMediaGrid" class="media-grid-3"></div>
     </div>
   </div>
@@ -1383,7 +1493,25 @@
       </svg>
     </button>
     <button class="image-viewer-close" id="closeImageViewerBtn" type="button" aria-label="Close preview">✕</button>
+    <button class="viewer-nav-btn prev" id="viewerPrevBtn" type="button" aria-label="Previous image">‹</button>
+    <button class="viewer-nav-btn next" id="viewerNextBtn" type="button" aria-label="Next image">›</button>
     <img id="imageViewerImg" src="" alt="Full screen preview" />
+    <div class="viewer-counter" id="viewerCounter"></div>
+  </div>
+
+
+  <!-- Chatly Storage Inspector Modal -->
+  <div class="modal-backdrop" id="storageModal" style="z-index:110;">
+    <div class="modal-card" style="max-width:480px;">
+      <div class="between">
+        <h3 id="storageModalTitle">Chatly Storage</h3>
+        <div class="row">
+          <button class="btn secondary" id="storageBackBtn" type="button" style="display:none;padding:5px 10px;">←</button>
+          <button class="btn secondary" id="closeStorageModalBtn" type="button" style="padding:5px 10px;">✕</button>
+        </div>
+      </div>
+      <div id="storageModalBody" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
   </div>
 
   <div class="modal-backdrop" id="forwardModal" style="z-index:130;">
@@ -1906,23 +2034,39 @@
     async function persistMessageMedia(accountId, msg) {
       if (!msg) return;
       if (Array.isArray(msg.images) && msg.images.length) {
-        msg.imageRefs = [];
+        const refs = [];
         for (let i = 0; i < msg.images.length; i++) {
           const img = msg.images[i];
           if (typeof img === "string" && img.startsWith("data:")) {
             const subId = `${msg.id}_img_${i}`;
-            msg.hasImage = true;
-            msg.imageRefs.push(await chatlyStorage.writeMedia(accountId, subId, "image", img));
+            try {
+              const ref = await chatlyStorage.writeMedia(accountId, subId, "image", img);
+              if (ref) refs.push(ref);
+            } catch (_) { }
           }
+        }
+        if (refs.length) {
+          msg.imageRefs = refs;
+          msg.hasImage = true;
         }
       }
       if (typeof msg.image === "string" && msg.image.startsWith("data:")) {
-        msg.hasImage = true;
-        msg.imageRef = await chatlyStorage.writeMedia(accountId, msg.id, "image", msg.image);
+        try {
+          const ref = await chatlyStorage.writeMedia(accountId, msg.id, "image", msg.image);
+          if (ref) {
+            msg.imageRef = ref;
+            msg.hasImage = true;
+          }
+        } catch (_) { }
       }
       if (typeof msg.audio === "string" && msg.audio.startsWith("data:")) {
-        msg.hasAudio = true;
-        msg.audioRef = await chatlyStorage.writeMedia(accountId, msg.id, "audio", msg.audio);
+        try {
+          const ref = await chatlyStorage.writeMedia(accountId, msg.id, "audio", msg.audio);
+          if (ref) {
+            msg.audioRef = ref;
+            msg.hasAudio = true;
+          }
+        } catch (_) { }
       }
     }
 
@@ -2347,13 +2491,18 @@
       }
     }
 
+    let saveStateTimer = null;
     function saveState() {
       if (!state) return;
       const id = normalizeId(state.me.id);
       store.accounts[id] = state;
       store.activeId = id;
       lastActivityPersistAt = Date.now();
-      void persistAccountsStore(id);
+      if (saveStateTimer) clearTimeout(saveStateTimer);
+      saveStateTimer = setTimeout(() => {
+        saveStateTimer = null;
+        void persistAccountsStore(id);
+      }, 400);
     }
 
     function setFriendStatusNote(msg, isErr = false) {
@@ -2395,13 +2544,16 @@
     }
     function updatePollBadge() {
       const ms = currentPollInterval();
-      document.getElementById("pollBadge").textContent = `Poll: ${ms === ACTIVE_POLL_MS ? "1s" : "30s"}`;
+      document.getElementById("pollBadge").textContent = `Poll: ${ms === ACTIVE_POLL_MS ? "3s" : "30s"}`;
     }
     function schedulePoll() {
       if (pollTimer) clearTimeout(pollTimer);
       updatePollBadge();
       if (!state) return;
-      pollTimer = setTimeout(async () => { await pollRelay(); schedulePoll(); }, currentPollInterval());
+      pollTimer = setTimeout(async () => {
+        if (!document.hidden) await pollRelay();
+        schedulePoll();
+      }, currentPollInterval());
     }
     async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
       const controller = new AbortController();
@@ -3054,12 +3206,34 @@
       const timeEl = el.querySelector(".voice-time");
       if (timeEl) timeEl.textContent = `${formatAudioClock(cur)}/${formatAudioClock(dur)}`;
     }
+    function dataUrlToBlobUrl(src) {
+      if (typeof src !== "string" || !src.startsWith("data:")) return src;
+      try {
+        const parts = src.split(",");
+        if (parts.length < 2) return src;
+        const mimeMatch = parts[0].match(/data:([^;]+);base64/i);
+        const mime = mimeMatch ? mimeMatch[1] : "audio/webm";
+        const binary = atob(parts[1]);
+        const len = binary.length;
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+        const blob = new Blob([bytes], { type: mime });
+        return URL.createObjectURL(blob);
+      } catch (_) {
+        return src;
+      }
+    }
     function getOrCreateAudioEntry(msgId, src) {
       let entry = audioPlayers.get(msgId);
+      const playSrc = dataUrlToBlobUrl(src);
       if (!entry) {
-        const audio = new Audio(); audio.preload = "metadata"; audio.src = src;
-        entry = { audio, src, duration: 0, rafId: null };
+        const audio = new Audio();
+        audio.preload = "auto";
+        audio.playsInline = true;
+        audio.src = playSrc;
+        entry = { audio, src, playSrc, duration: 0, rafId: null };
         audio.addEventListener("loadedmetadata", () => { if (Number.isFinite(audio.duration) && audio.duration > 0) entry.duration = audio.duration; syncVoicePlayerUi(msgId); });
+        audio.addEventListener("durationchange", () => { if (Number.isFinite(audio.duration) && audio.duration > 0) entry.duration = audio.duration; syncVoicePlayerUi(msgId); });
         audio.addEventListener("timeupdate", () => syncVoicePlayerUi(msgId));
         audio.addEventListener("play", () => {
           if (activeAudioMsgId && activeAudioMsgId !== msgId) {
@@ -3072,8 +3246,20 @@
         });
         audio.addEventListener("pause", () => { stopAudioRaf(entry); syncVoicePlayerUi(msgId); });
         audio.addEventListener("ended", () => { stopAudioRaf(entry); audio.currentTime = 0; syncVoicePlayerUi(msgId); });
+        audio.addEventListener("error", () => {
+          if (entry.playSrc !== entry.src && typeof entry.src === "string" && entry.src.startsWith("data:")) {
+            try { URL.revokeObjectURL(entry.playSrc); } catch (_) { }
+            entry.playSrc = entry.src;
+            audio.src = entry.src;
+            audio.load();
+          }
+        });
         audioPlayers.set(msgId, entry);
-      } else if (entry.src !== src) { entry.audio.pause(); stopAudioRaf(entry); entry.src = src; entry.audio.src = src; entry.duration = 0; }
+      } else if (entry.src !== src) {
+        entry.audio.pause(); stopAudioRaf(entry);
+        if (entry.playSrc && entry.playSrc.startsWith("blob:")) { try { URL.revokeObjectURL(entry.playSrc); } catch (_) { } }
+        entry.src = src; entry.playSrc = playSrc; entry.audio.src = playSrc; entry.duration = 0; entry.audio.load();
+      }
       return entry;
     }
     function buildVoicePlayerElement(msg) {
@@ -3087,15 +3273,31 @@
       top.appendChild(playBtn); top.appendChild(barsEl); wrap.appendChild(top); wrap.appendChild(timeEl);
       const ensureSrc = async () => {
         if (msg.audio) return msg.audio;
-        const loaded = await chatlyStorage.readMedia(state.me.id, msg.id, "audio", msg.audioRef);
+        const accId = state?.me?.id || store?.activeId;
+        if (!accId) return null;
+        const loaded = await chatlyStorage.readMedia(accId, msg.id, "audio", msg.audioRef);
         if (loaded) msg.audio = loaded;
         return loaded;
       };
       playBtn.addEventListener("click", async e => {
         e.stopPropagation();
-        const src = await ensureSrc(); if (!src) return;
+        const src = await ensureSrc();
+        if (!src) {
+          showToast("Voice Unavailable", "Voice audio is not cached locally yet. Use Sync Chat.");
+          return;
+        }
         const entry = getOrCreateAudioEntry(msgId, src);
-        if (entry.audio.paused || entry.audio.ended) entry.audio.play().catch(() => { }); else entry.audio.pause();
+        if (entry.audio.paused || entry.audio.ended) {
+          try {
+            await entry.audio.play();
+          } catch (_) {
+            entry.audio.src = src;
+            entry.audio.load();
+            entry.audio.play().catch(() => showToast("Playback Error", "Could not play this voice message."));
+          }
+        } else {
+          entry.audio.pause();
+        }
       });
       const seekToClientX = async clientX => {
         const src = await ensureSrc(); if (!src) return;
@@ -3163,22 +3365,57 @@
     const closeImageViewerBtn = document.getElementById("closeImageViewerBtn");
     const forwardImageViewerBtn = document.getElementById("forwardImageViewerBtn");
     let viewerImageSrc = "";
-    let imgScale = 1, imgTx = 0, imgTy = 0, pinchStartDist = 0, pinchStartScale = 1, panStartX = 0, panStartY = 0, panOriginX = 0, panOriginY = 0, isPanning = false, lastTapTime = 0;
+    let viewerGallery = [];
+    let viewerIndex = -1;
+    const viewerPrevBtn = document.getElementById("viewerPrevBtn");
+    const viewerNextBtn = document.getElementById("viewerNextBtn");
+    const viewerCounter = document.getElementById("viewerCounter");
+    let imgScale = 1, imgTx = 0, imgTy = 0, pinchStartDist = 0, pinchStartScale = 1, panStartX = 0, panStartY = 0, panOriginX = 0, panOriginY = 0, isPanning = false, lastTapTime = 0, swipeStartX = 0, swipeStartY = 0, isSwipingGallery = false;
 
     function applyImageTransform() { imageViewerImg.style.transform = `translate(${imgTx}px, ${imgTy}px) scale(${imgScale})`; }
     function resetImageTransform() { imgScale = 1; imgTx = 0; imgTy = 0; applyImageTransform(); }
-    function openImageViewer(src) {
-      viewerImageSrc = src || "";
+    function syncViewerNavUi() {
+      const hasMulti = viewerGallery.length > 1 && viewerIndex >= 0;
+      viewerPrevBtn.classList.toggle("visible", hasMulti && viewerIndex > 0);
+      viewerNextBtn.classList.toggle("visible", hasMulti && viewerIndex < viewerGallery.length - 1);
+      viewerCounter.classList.toggle("visible", hasMulti);
+      if (hasMulti) viewerCounter.textContent = `${viewerIndex + 1} / ${viewerGallery.length}`;
+    }
+    function showViewerIndex(idx) {
+      if (!viewerGallery.length || idx < 0 || idx >= viewerGallery.length) return;
+      viewerIndex = idx;
+      viewerImageSrc = viewerGallery[idx] || "";
       imageViewerImg.src = viewerImageSrc;
       resetImageTransform();
+      syncViewerNavUi();
+    }
+    function openImageViewer(src, gallery = null) {
+      if (Array.isArray(gallery) && gallery.length) {
+        viewerGallery = gallery.filter(Boolean);
+        const found = viewerGallery.indexOf(src);
+        viewerIndex = found >= 0 ? found : 0;
+        viewerImageSrc = viewerGallery[viewerIndex] || src || "";
+      } else {
+        viewerGallery = src ? [src] : [];
+        viewerIndex = viewerGallery.length ? 0 : -1;
+        viewerImageSrc = src || "";
+      }
+      imageViewerImg.src = viewerImageSrc;
+      resetImageTransform();
+      syncViewerNavUi();
       imageViewer.classList.add("active");
     }
     function closeImageViewer() {
       imageViewer.classList.remove("active");
       imageViewerImg.src = "";
       viewerImageSrc = "";
+      viewerGallery = [];
+      viewerIndex = -1;
+      syncViewerNavUi();
       resetImageTransform();
     }
+    viewerPrevBtn.addEventListener("click", e => { e.stopPropagation(); if (viewerIndex > 0) showViewerIndex(viewerIndex - 1); });
+    viewerNextBtn.addEventListener("click", e => { e.stopPropagation(); if (viewerIndex < viewerGallery.length - 1) showViewerIndex(viewerIndex + 1); });
     closeImageViewerBtn.addEventListener("click", closeImageViewer);
     forwardImageViewerBtn.addEventListener("click", e => {
       e.stopPropagation();
@@ -3192,13 +3429,14 @@
     });
     function getTouchDistance(t1, t2) { return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY); }
     imageViewer.addEventListener("touchstart", e => {
-      if (e.target === closeImageViewerBtn || e.target === forwardImageViewerBtn) return;
-      if (e.touches.length === 2) { isPanning = false; pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]); pinchStartScale = imgScale; }
+      if (e.target === closeImageViewerBtn || e.target === forwardImageViewerBtn || e.target === viewerPrevBtn || e.target === viewerNextBtn) return;
+      if (e.touches.length === 2) { isPanning = false; isSwipingGallery = false; pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]); pinchStartScale = imgScale; }
       else if (e.touches.length === 1) {
         const now = Date.now();
         if (now - lastTapTime < 280) { imgScale = imgScale > 1.1 ? 1 : 2.5; imgTx = 0; imgTy = 0; applyImageTransform(); lastTapTime = 0; return; }
         lastTapTime = now;
         if (imgScale > 1) { isPanning = true; panStartX = e.touches[0].clientX; panStartY = e.touches[0].clientY; panOriginX = imgTx; panOriginY = imgTy; }
+        else if (viewerGallery.length > 1) { isSwipingGallery = true; swipeStartX = e.touches[0].clientX; swipeStartY = e.touches[0].clientY; }
       }
     }, { passive: false });
     imageViewer.addEventListener("touchmove", e => {
@@ -3214,7 +3452,18 @@
         applyImageTransform();
       }
     }, { passive: false });
-    imageViewer.addEventListener("touchend", e => { if (e.touches.length < 2) pinchStartDist = 0; if (e.touches.length === 0) { isPanning = false; if (imgScale <= 1.02) resetImageTransform(); } });
+    imageViewer.addEventListener("touchend", e => {
+      if (e.touches.length < 2) pinchStartDist = 0;
+      if (isSwipingGallery && e.changedTouches.length && viewerGallery.length > 1 && imgScale <= 1.02) {
+        const dx = e.changedTouches[0].clientX - swipeStartX;
+        const dy = e.changedTouches[0].clientY - swipeStartY;
+        if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+          if (dx < 0 && viewerIndex < viewerGallery.length - 1) showViewerIndex(viewerIndex + 1);
+          else if (dx > 0 && viewerIndex > 0) showViewerIndex(viewerIndex - 1);
+        }
+      }
+      if (e.touches.length === 0) { isPanning = false; isSwipingGallery = false; if (imgScale <= 1.02) resetImageTransform(); }
+    });
 
     function openActionSheet(title, buttons) {
       document.getElementById("actionSheetTitle").textContent = title;
@@ -3384,7 +3633,7 @@
     document.getElementById("clearSearchBtn").addEventListener("click", () => setChatSearchOpen(false));
     document.getElementById("chatSearchInput").addEventListener("input", e => renderChatSearchResults(e.target.value));
 
-    /* Media gallery for active chat (latest -> oldest, 3 columns, tap = viewer, hold = jump to msg) */
+    /* Media gallery for active chat (All + sorted by people, latest -> oldest, 3 columns, tap = swipe viewer, hold = jump to msg) */
     async function openChatMediaModal() {
       if (!state || !activeChat) return;
       const msgs = getMessages(activeChat.kind, activeChat.id).filter(m => !m.deletedForMe && !m.deletedForAll);
@@ -3393,28 +3642,57 @@
         const hasImgs = Boolean(m.image || m.hasImage || (m.imageRefs && m.imageRefs.length) || (m.images && m.images.length));
         if (!hasImgs) continue;
         const imgs = await getMessageImages(state.me.id, m);
+        const senderId = normalizeId(m.fromMe ? state.me.id : m.from);
+        const senderName = m.fromMe ? `${getDisplayName(state.me.id)} (You)` : (m.fromName || getDisplayName(senderId));
         imgs.forEach((src, idx) => {
           if (!src) return;
-          entries.push({ msgId: String(m.id), ts: normalizeTs(m.ts), idx, src });
+          entries.push({ msgId: String(m.id), ts: normalizeTs(m.ts), idx, src, senderId, senderName });
         });
       }
       entries.sort((a, b) => (b.ts - a.ts) || (b.idx - a.idx));
 
+      const peopleMap = new Map();
+      entries.forEach(e => {
+        if (!peopleMap.has(e.senderId)) peopleMap.set(e.senderId, e.senderName);
+      });
+      const people = Array.from(peopleMap.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+      let selectedFilter = "ALL";
+
+      const filterBar = document.getElementById("chatMediaFilterBar");
       const grid = document.getElementById("chatMediaGrid");
-      if (!entries.length) {
-        grid.style.display = "block";
-        grid.innerHTML = `<div class="small-note">No photos in this chat yet.</div>`;
-      } else {
+
+      const renderFilteredMedia = () => {
+        const filtered = selectedFilter === "ALL" ? entries : entries.filter(e => e.senderId === selectedFilter);
+        filterBar.innerHTML = [
+          `<button type="button" class="media-filter-chip ${selectedFilter === "ALL" ? "active" : ""}" data-person="ALL">All (${entries.length})</button>`,
+          ...people.map(([pid, pname]) => {
+            const cnt = entries.filter(e => e.senderId === pid).length;
+            return `<button type="button" class="media-filter-chip ${selectedFilter === pid ? "active" : ""}" data-person="${escapeHtml(pid)}">${escapeHtml(pname)} (${cnt})</button>`;
+          })
+        ].join("");
+        filterBar.querySelectorAll(".media-filter-chip").forEach(chip => {
+          chip.addEventListener("click", () => {
+            selectedFilter = chip.dataset.person;
+            renderFilteredMedia();
+          });
+        });
+
+        if (!filtered.length) {
+          grid.style.display = "block";
+          grid.innerHTML = `<div class="small-note">No photos in this chat yet.</div>`;
+          return;
+        }
+        const gallerySrcs = filtered.map(e => e.src);
         grid.style.display = "grid";
-        grid.innerHTML = entries.map((e, i) => `
+        grid.innerHTML = filtered.map((e, i) => `
           <div class="media-tile" data-media-idx="${i}" data-msg-id="${escapeHtml(e.msgId)}">
             <img src="${e.src}" alt="Chat photo" />
-            <div class="media-tile-date">${formatDateMMDDYYYY(e.ts)}</div>
+            <div class="media-tile-date">${escapeHtml(e.senderName)} · ${formatDateMMDDYYYY(e.ts)}</div>
           </div>
         `).join("");
         grid.querySelectorAll(".media-tile").forEach(tile => {
           const idx = Number(tile.dataset.mediaIdx);
-          const item = entries[idx];
+          const item = filtered[idx];
           const msgId = tile.dataset.msgId;
           attachLongPress(
             tile,
@@ -3424,11 +3702,13 @@
               scrollToMessage(msgId);
             },
             () => {
-              if (item?.src) openImageViewer(item.src);
+              if (item?.src) openImageViewer(item.src, gallerySrcs);
             }
           );
         });
-      }
+      };
+
+      renderFilteredMedia();
       document.getElementById("chatMediaModal").classList.add("active");
     }
     document.getElementById("closeChatMediaModalBtn").addEventListener("click", () => {
@@ -3569,7 +3849,7 @@
         if (isTombstoned(state, "msg", msgId, pktSerial)) return { gotNew: false, newForActiveChat: 0, activeChatMutated: false };
         const newMsg = {
           id: msgId, from: fromId, fromMe: false, text: pkt.text || "", image: pkt.image || null, images: pkt.images || null, audio: pkt.audio || null,
-          replyTo: pkt.reply_to || null, edited: false, deletedForAll: false, deletedForMe: false, editSerial: pktSerial, ts: normalizeTs(pkt.ts)
+          replyTo: pkt.reply_to || null, forwarded: Boolean(pkt.forwarded), edited: false, deletedForAll: false, deletedForMe: false, editSerial: pktSerial, ts: normalizeTs(pkt.ts)
         };
         await persistMessageMedia(state.me.id, newMsg);
         if (appendMessageUnique(msgs, newMsg)) {
@@ -3617,6 +3897,16 @@
         if (wasKickedOrBanned && state.groups[gid]) {
           // FIX: Record tombstone so stale group_create / group_history_sync packets cannot resurrect the kicked group.
           recordTombstone(state, "group", gid, Math.max(pktSerial, Number(state.syncSerial || 0) + 1));
+          const removedMsgs = state.messages[getChatKey("group", gid)] || [];
+          for (const rm of removedMsgs) {
+            if (Array.isArray(rm.imageRefs)) {
+              for (let i = 0; i < rm.imageRefs.length; i++) {
+                await chatlyStorage.deleteMedia(state.me.id, `${rm.id}_img_${i}`, "image", rm.imageRefs[i]);
+              }
+            }
+            if (rm.imageRef || rm.hasImage) await chatlyStorage.deleteMedia(state.me.id, rm.id, "image", rm.imageRef);
+            if (rm.audioRef || rm.hasAudio) await chatlyStorage.deleteMedia(state.me.id, rm.id, "audio", rm.audioRef);
+          }
           delete state.groups[gid];
           delete state.messages[getChatKey("group", gid)];
           if (activeChat?.kind === "group" && activeChat.id === gid) { activeChat = null; activeChatMutated = true; }
@@ -3693,7 +3983,7 @@
           const newMsg = {
             id: msgId, from: fromId, fromName: pkt.from_name || getDisplayName(fromId), fromMe: fromId === state.me.id,
             text: pkt.text || "", image: pkt.image || null, images: pkt.images || null, audio: pkt.audio || null, replyTo: pkt.reply_to || null,
-            edited: false, deletedForAll: false, deletedForMe: false, editSerial: pktSerial, ts: normalizeTs(pkt.ts)
+            forwarded: Boolean(pkt.forwarded), edited: false, deletedForAll: false, deletedForMe: false, editSerial: pktSerial, ts: normalizeTs(pkt.ts)
           };
           await persistMessageMedia(state.me.id, newMsg);
           if (appendMessageUnique(msgs, newMsg)) {
@@ -4093,11 +4383,11 @@
       appendMessageUnique(msgs, msgObj);
       delete state.hiddenChats[getChatKey(target.kind, target.id)];
 
-      const plaintextObj = { text: msgObj.text, image: primaryImage, images: imgs.length ? imgs : null, audio: msgObj.audio, reply_to: null };
+      const plaintextObj = { text: msgObj.text, image: primaryImage, images: imgs.length ? imgs : null, audio: msgObj.audio, reply_to: null, forwarded: true };
 
       if (target.kind === "friend") {
         const peerId = normalizeId(target.id);
-        const basePayload = { type: "chat", msg_id: msgId, from: state.me.id, from_name: getDisplayName(state.me.id), to: peerId, sync_serial: Number(state.syncSerial || 0), ts };
+        const basePayload = { type: "chat", msg_id: msgId, from: state.me.id, from_name: getDisplayName(state.me.id), to: peerId, forwarded: true, sync_serial: Number(state.syncSerial || 0), ts };
         try {
           const encrypted = await encryptChatlyObject(peerId, plaintextObj, 3500);
           const res = await postSignal({ ...basePayload, text: encrypted });
@@ -4107,7 +4397,7 @@
         const g = state.groups[target.id];
         const memberTargets = (g?.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
         for (const memberId of memberTargets) {
-          const basePayload = { type: "group_chat", msg_id: msgId, group_id: target.id, from: state.me.id, from_name: getDisplayName(state.me.id), to: memberId, sync_serial: Number(state.syncSerial || 0), ts };
+          const basePayload = { type: "group_chat", msg_id: msgId, group_id: target.id, from: state.me.id, from_name: getDisplayName(state.me.id), to: memberId, forwarded: true, sync_serial: Number(state.syncSerial || 0), ts };
           try {
             const encrypted = await encryptChatlyObject(memberId, plaintextObj, 2500);
             const res = await postSignal({ ...basePayload, text: encrypted });
@@ -4266,7 +4556,8 @@
       if (!activeChat || activeChat.kind !== "group") return;
       const g = state.groups[activeChat.id]; if (!g) return;
       const buttons = [{ label: "Members", variant: "secondary", onClick: openMembersModal }];
-      if (g.ownerId === state.me.id) buttons.push({ label: "Add Members", variant: "secondary", onClick: openAddMembersModal }, { label: "Rename Group", variant: "secondary", onClick: renameCurrentGroup }, { label: "Delete Group", variant: "danger", onClick: leaveOrDeleteGroup });
+      buttons.push({ label: "Add Members", variant: "secondary", onClick: openAddMembersModal });
+      if (g.ownerId === state.me.id) buttons.push({ label: "Rename Group", variant: "secondary", onClick: renameCurrentGroup }, { label: "Delete Group", variant: "danger", onClick: leaveOrDeleteGroup });
       else buttons.push({ label: "Leave Group", variant: "secondary", onClick: leaveOrDeleteGroup });
       openActionSheet(g.name, buttons);
     }
@@ -4371,13 +4662,26 @@
                 if (!src) return;
                 const imgWrap = document.createElement("div"); imgWrap.className = "chat-img-wrap";
                 const imgEl = document.createElement("img"); imgEl.className = "chat-image"; imgEl.alt = "Sent photo"; imgEl.src = src;
-                imgEl.addEventListener("click", e => { e.stopPropagation(); openImageViewer(src); });
+                imgEl.addEventListener("click", e => {
+                  e.stopPropagation();
+                  const allImgs = Array.from(document.querySelectorAll("#messagesBox .chat-image")).map(el => el.getAttribute("src")).filter(Boolean);
+                  openImageViewer(src, allImgs.length ? allImgs : [src]);
+                });
                 imgWrap.appendChild(imgEl); grid.appendChild(imgWrap);
               });
             };
             if (Array.isArray(m.images) && m.images.length) renderImgs(m.images);
             else if (m.image) renderImgs([m.image]);
-            void getMessageImages(state.me.id, m).then(imgs => { if (imgs.length && grid.isConnected) renderImgs(imgs); });
+            void getMessageImages(state.me.id, m).then(imgs => {
+              if (!grid.isConnected) return;
+              if (imgs.length) renderImgs(imgs);
+              else if (!grid.children.length) {
+                const ph = document.createElement("div");
+                ph.className = "media-missing-placeholder";
+                ph.textContent = "📷 Media unavailable locally — open menu → Sync Chat to request";
+                grid.appendChild(ph);
+              }
+            });
             bubble.appendChild(grid);
           }
           if (m.audio || m.hasAudio) bubble.appendChild(buildVoicePlayerElement(m));
@@ -4434,11 +4738,35 @@
     function setAccountModalError(msg) { const el = document.getElementById("accountModalError"); if (!msg) { el.style.display = "none"; el.textContent = ""; return; } el.style.display = "block"; el.textContent = msg; }
     function openAccountModal(allowClose = true) {
       const pruned = pruneRecycleBin(store.recycleBin); if (pruned.changed) { store.recycleBin = pruned.bin; void persistAccountsStore(); }
-      setAccountModalError(""); const listEl = document.getElementById("savedAccountsList"), ids = Object.keys(store.accounts);
-      listEl.innerHTML = ids.length ? ids.map(id => {
-        const acc = store.accounts[id], isCurrent = state && state.me.id === id;
-        return `<div class="req-item" data-acc-row="${escapeHtml(id)}"><div style="min-width:0;flex:1;cursor:pointer;" data-acc-switch="${escapeHtml(id)}"><div style="font-weight:700;font-size:14px;">${escapeHtml(acc.me?.name || id)}</div><div class="small-note" style="font-family:monospace;">${escapeHtml(id)}</div></div><div class="row"><span class="status-tag ${isCurrent ? "st-ok" : "st-exists"}">${isCurrent ? "Active" : "Switch"}</span><button class="btn danger acc-delete-btn" data-acc-delete="${escapeHtml(id)}" type="button" style="padding:6px 9px;">Delete</button></div></div>`;
-      }).join("") : `<div class="small-note">No saved accounts yet. Create one below.</div>`;
+      setAccountModalError("");
+      const listEl = document.getElementById("savedAccountsList");
+      const ids = Object.keys(store.accounts);
+      const currentId = state ? normalizeId(state.me.id) : null;
+      const otherIds = ids.filter(id => normalizeId(id) !== currentId);
+
+      const renderRow = (id, isCurrent) => {
+        const acc = store.accounts[id];
+        return `<div class="req-item" data-acc-row="${escapeHtml(id)}">
+          <div style="min-width:0;flex:1;cursor:${isCurrent ? "default" : "pointer"};" ${isCurrent ? "" : `data-acc-switch="${escapeHtml(id)}"`}>
+            <div style="font-weight:700;font-size:14px;">${escapeHtml(acc.me?.name || id)}</div>
+            <div class="small-note" style="font-family:monospace;">${escapeHtml(id)}</div>
+          </div>
+          <div class="row">
+            <span class="status-tag ${isCurrent ? "st-ok" : "st-exists"}">${isCurrent ? "Active" : "Switch"}</span>
+            ${isCurrent ? "" : `<button class="btn danger acc-delete-btn" data-acc-delete="${escapeHtml(id)}" type="button" style="padding:6px 9px;">Delete</button>`}
+          </div>
+        </div>`;
+      };
+
+      let html = "";
+      if (currentId && store.accounts[currentId]) {
+        html += `<div class="account-section-label">Current Account</div>` + renderRow(currentId, true);
+      }
+      html += `<div class="account-section-label">Other Accounts</div>`;
+      if (otherIds.length) html += otherIds.map(id => renderRow(id, false)).join("");
+      else html += `<div class="small-note">No other accounts.</div>`;
+
+      listEl.innerHTML = html;
       listEl.querySelectorAll("[data-acc-switch]").forEach(el => el.addEventListener("click", () => switchToAccount(el.dataset.accSwitch)));
       listEl.querySelectorAll("[data-acc-delete]").forEach(btn => btn.addEventListener("click", e => { e.stopPropagation(); deleteAccountToRecycleBin(btn.dataset.accDelete); }));
       document.getElementById("closeAccountModalBtn").style.display = allowClose && state ? "inline-block" : "none";
@@ -4479,6 +4807,8 @@
     async function permanentlyDeleteFromRecycleBin(accId) {
       const id = normalizeId(accId);
       if (!store.recycleBin?.[id]) return;
+      const pinOk = await ensurePinConfiguredOrVerify("chat", { allowSet: true });
+      if (!pinOk) return;
       const ok = await openConfirmModal({
         title: "Permanently Delete Account",
         message: `Permanently delete ${id} from the Recycle Bin? This cannot be undone.`,
@@ -4667,7 +4997,7 @@
 
     function openAddMembersModal() {
       if (!activeChat || activeChat.kind !== "group") return;
-      const g = state.groups[activeChat.id]; if (!g || g.ownerId !== state.me.id) return;
+      const g = state.groups[activeChat.id]; if (!g) return;
       const existing = new Set((g.members || []).map(normalizeId)), banned = new Set((g.banned || []).map(normalizeId));
       const candidates = Object.values(state.contacts).filter(c => c.state === "accepted" && !c.unfriended && !c.blockedByMe && !existing.has(normalizeId(c.id)) && !banned.has(normalizeId(c.id)));
       document.getElementById("addMembersPicker").innerHTML = candidates.length ? candidates.map(c => `<label class="checkbox-row"><input type="checkbox" class="add-member-chk" value="${escapeHtml(c.id)}" /><span>${escapeHtml(getDisplayName(c.id))} (${escapeHtml(c.id)})</span></label>`).join("") : `<div class="small-note">No eligible friends to add.</div>`;
@@ -4713,11 +5043,13 @@
     document.getElementById("closeAddMembersModalBtn").addEventListener("click", () => document.getElementById("addMembersModal").classList.remove("active"));
     document.getElementById("confirmAddMembersBtn").addEventListener("click", async () => {
       if (!activeChat || activeChat.kind !== "group") return;
-      const g = state.groups[activeChat.id]; if (!g || g.ownerId !== state.me.id) return;
+      const g = state.groups[activeChat.id]; if (!g) return;
       const picked = Array.from(document.querySelectorAll(".add-member-chk:checked")).map(el => normalizeId(el.value));
       if (!picked.length) return;
       g.members = Array.from(new Set([...(g.members || []).map(normalizeId), ...picked]));
-      g.banned = (g.banned || []).map(normalizeId).filter(id => !picked.includes(id));
+      if (g.ownerId === state.me.id) {
+        g.banned = (g.banned || []).map(normalizeId).filter(id => !picked.includes(id));
+      }
       document.getElementById("addMembersModal").classList.remove("active");
       saveState(); renderAll(); await broadcastGroupUpdate(g, picked);
     });
@@ -4823,6 +5155,247 @@
     document.getElementById("cancelRecBtn").addEventListener("click", () => stopVoiceRecording("cancel"));
     document.getElementById("sendRecBtn").addEventListener("click", () => stopVoiceRecording("send"));
 
+
+    let storageViewStack = [];
+    let storageSelectedAccountId = null;
+
+    async function collectStorageAccountIds() {
+      const ids = new Set();
+      Object.keys(store.accounts || {}).forEach(id => ids.add(normalizeId(id)));
+      Object.keys(store.recycleBin || {}).forEach(id => ids.add(normalizeId(id)));
+      if (state?.me?.id) ids.add(normalizeId(state.me.id));
+      try {
+        const diskAccs = await chatlyStorage.loadAllAccounts();
+        Object.keys(diskAccs || {}).forEach(id => ids.add(normalizeId(id)));
+      } catch (_) { }
+      try {
+        if (chatlyStorage.mode === "idb") {
+          const mediaEntries = await idbGetAllEntries("media");
+          for (const k of Object.keys(mediaEntries || {})) {
+            const accId = normalizeId(String(k).split(":")[0]);
+            if (accId) ids.add(accId);
+          }
+        }
+      } catch (_) { }
+      return Array.from(ids).filter(Boolean).sort();
+    }
+
+    async function getAccountStorageRecord(accId) {
+      const id = normalizeId(accId);
+      if (store.accounts?.[id]) return normalizeAccountState(store.accounts[id], id);
+      if (store.recycleBin?.[id]?.account) return normalizeAccountState(store.recycleBin[id].account, id);
+      try {
+        const diskAccs = await chatlyStorage.loadAllAccounts();
+        if (diskAccs?.[id]) return normalizeAccountState(diskAccs[id], id);
+      } catch (_) { }
+      return createEmptyAccountState(id, id, false);
+    }
+
+    function countAccountStorageStats(acc) {
+      let chatCount = 0, groupCount = 0, msgCount = 0, mediaCount = 0, voiceCount = 0;
+      const msgsMap = acc.messages || {};
+      for (const [chatKey, list] of Object.entries(msgsMap)) {
+        const arr = Array.isArray(list) ? list : [];
+        if (chatKey.startsWith("group:")) groupCount++; else chatCount++;
+        for (const m of arr) {
+          msgCount++;
+          if (m.hasImage || m.image || (Array.isArray(m.imageRefs) && m.imageRefs.length) || (Array.isArray(m.images) && m.images.length)) mediaCount++;
+          if (m.hasAudio || m.audio || m.audioRef) voiceCount++;
+        }
+      }
+      return { chatCount, groupCount, msgCount, mediaCount, voiceCount };
+    }
+
+    function renderStorageHeader() {
+      const backBtn = document.getElementById("storageBackBtn");
+      const titleEl = document.getElementById("storageModalTitle");
+      backBtn.style.display = storageViewStack.length > 0 ? "inline-block" : "none";
+      const top = storageViewStack[storageViewStack.length - 1];
+      if (!top) titleEl.textContent = "Chatly Storage (Accounts)";
+      else if (top === "friends") titleEl.textContent = "Storage · All Friends";
+      else if (top === "account") titleEl.textContent = `Storage · ${storageSelectedAccountId}`;
+    }
+
+    async function renderStorageView() {
+      renderStorageHeader();
+      const body = document.getElementById("storageModalBody");
+      const top = storageViewStack[storageViewStack.length - 1];
+
+      if (!top) {
+        const ids = await collectStorageAccountIds();
+        const records = await Promise.all(ids.map(id => getAccountStorageRecord(id)));
+        let html = `
+          <div class="row" style="margin-bottom:4px;">
+            <button class="btn secondary" id="storageAllFriendsBtn" type="button" style="flex:1;">All Friends in Storage</button>
+          </div>
+          <div class="small-note">Sorted by accounts first (includes accounts in storage not shown in Accounts). Whole accounts cannot be deleted here.</div>
+        `;
+        if (!records.length) {
+          html += `<div class="small-note">No account data found in Chatly storage.</div>`;
+        } else {
+          html += records.map(acc => {
+            const id = normalizeId(acc.me?.id);
+            const inMain = Boolean(store.accounts?.[id]);
+            const inBin = Boolean(store.recycleBin?.[id]);
+            const tag = inMain ? (state?.me?.id === id ? "Current" : "Accounts") : (inBin ? "Recycle Bin" : "Storage Only");
+            const st = countAccountStorageStats(acc);
+            return `<div class="req-item" data-storage-acc="${escapeHtml(id)}">
+              <div style="min-width:0;flex:1;">
+                <div style="font-weight:700;font-size:14px;">${escapeHtml(acc.me?.name || id)}</div>
+                <div class="small-note" style="font-family:monospace;">${escapeHtml(id)} · ${st.chatCount} chats · ${st.groupCount} groups · ${st.msgCount} msgs</div>
+              </div>
+              <span class="status-tag ${inMain ? "st-ok" : "st-pending"}">${tag}</span>
+            </div>`;
+          }).join("");
+        }
+        body.innerHTML = html;
+        document.getElementById("storageAllFriendsBtn")?.addEventListener("click", () => {
+          storageViewStack.push("friends");
+          void renderStorageView();
+        });
+        body.querySelectorAll("[data-storage-acc]").forEach(el => {
+          el.addEventListener("click", () => {
+            storageSelectedAccountId = normalizeId(el.dataset.storageAcc);
+            storageViewStack.push("account");
+            void renderStorageView();
+          });
+        });
+        return;
+      }
+
+      if (top === "friends") {
+        const ids = await collectStorageAccountIds();
+        const records = await Promise.all(ids.map(id => getAccountStorageRecord(id)));
+        const friendMap = new Map();
+        for (const acc of records) {
+          const ownerId = normalizeId(acc.me?.id);
+          for (const [pid, c] of Object.entries(acc.contacts || {})) {
+            const normPid = normalizeId(pid);
+            if (!normPid) continue;
+            const entry = friendMap.get(normPid) || { id: normPid, name: c?.name || normPid, accounts: new Set() };
+            if (c?.name) entry.name = c.name;
+            entry.accounts.add(ownerId);
+            friendMap.set(normPid, entry);
+          }
+        }
+        const list = Array.from(friendMap.values()).sort((a, b) => a.name.localeCompare(b.name));
+        body.innerHTML = list.length ? list.map(f => `
+          <div class="req-item" style="cursor:default;">
+            <div style="min-width:0;">
+              <div style="font-weight:700;font-size:14px;">${escapeHtml(f.name)}</div>
+              <div class="small-note" style="font-family:monospace;">${escapeHtml(f.id)}</div>
+              <div class="small-note">Listed under: ${escapeHtml(Array.from(f.accounts).join(", "))}</div>
+            </div>
+          </div>
+        `).join("") : `<div class="small-note">No friends listed in Chatly storage.</div>`;
+        return;
+      }
+
+      if (top === "account" && storageSelectedAccountId) {
+        const acc = await getAccountStorageRecord(storageSelectedAccountId);
+        const st = countAccountStorageStats(acc);
+        const msgsMap = acc.messages || {};
+        const chatKeys = Object.keys(msgsMap);
+        const dmKeys = chatKeys.filter(k => !k.startsWith("group:"));
+        const grpKeys = chatKeys.filter(k => k.startsWith("group:"));
+
+        const renderEntryList = (keys, isGroup) => {
+          if (!keys.length) return `<div class="small-note">None</div>`;
+          return keys.map(chatKey => {
+            const arr = Array.isArray(msgsMap[chatKey]) ? msgsMap[chatKey] : [];
+            const rawId = isGroup ? chatKey.slice("group:".length) : chatKey.slice("friend:".length);
+            const label = isGroup
+              ? (acc.groups?.[rawId]?.name || rawId)
+              : (acc.contacts?.[normalizeId(rawId)]?.name || rawId);
+            const hidden = Boolean(acc.hiddenChats?.[chatKey]);
+            return `<div class="req-item" style="cursor:default;">
+              <div style="min-width:0;flex:1;">
+                <div style="font-weight:700;font-size:13px;">${escapeHtml(label)} ${hidden ? `<span class="status-tag st-pending">Hidden</span>` : ""}</div>
+                <div class="small-note" style="font-family:monospace;">${escapeHtml(chatKey)} · ${arr.length} items</div>
+              </div>
+              <button class="btn danger storage-wipe-chat-btn" data-chat-key="${escapeHtml(chatKey)}" type="button" style="padding:6px 10px;">Delete</button>
+            </div>`;
+          }).join("");
+        };
+
+        body.innerHTML = `
+          <div class="storage-stat-grid">
+            <div class="storage-stat-box"><div class="storage-stat-val">${st.msgCount}</div><div class="storage-stat-lbl">Messages</div></div>
+            <div class="storage-stat-box"><div class="storage-stat-val">${st.mediaCount}</div><div class="storage-stat-lbl">Media</div></div>
+            <div class="storage-stat-box"><div class="storage-stat-val">${st.voiceCount}</div><div class="storage-stat-lbl">Voice</div></div>
+          </div>
+          <div class="small-note">Message text, media, and voice messages are hidden in Storage view.</div>
+          <div class="account-section-label">Chats (${dmKeys.length})</div>
+          ${renderEntryList(dmKeys, false)}
+          <div class="account-section-label">Groups (${grpKeys.length})</div>
+          ${renderEntryList(grpKeys, true)}
+        `;
+
+        body.querySelectorAll(".storage-wipe-chat-btn").forEach(btn => {
+          btn.addEventListener("click", async () => {
+            const chatKey = btn.dataset.chatKey;
+            const pinOk = await ensurePinConfiguredOrVerify("chat", { allowSet: true });
+            if (!pinOk) return;
+            const confirmed = await openConfirmModal({
+              title: "Wipe Chat Permanently",
+              message: `Permanently wipe all storage data for ${chatKey} under ${storageSelectedAccountId}?`,
+              confirmText: "Wipe Forever", variant: "danger"
+            });
+            if (!confirmed) return;
+
+            const targetAcc = await getAccountStorageRecord(storageSelectedAccountId);
+            const list = Array.isArray(targetAcc.messages?.[chatKey]) ? targetAcc.messages[chatKey] : [];
+            for (const m of list) {
+              if (Array.isArray(m.imageRefs)) {
+                for (let i = 0; i < m.imageRefs.length; i++) {
+                  await chatlyStorage.deleteMedia(storageSelectedAccountId, `${m.id}_img_${i}`, "image", m.imageRefs[i]);
+                }
+              }
+              await chatlyStorage.deleteMedia(storageSelectedAccountId, m.id, "image", m.imageRef);
+              await chatlyStorage.deleteMedia(storageSelectedAccountId, m.id, "audio", m.audioRef);
+            }
+            delete targetAcc.messages[chatKey];
+            delete targetAcc.hiddenChats?.[chatKey];
+            delete targetAcc.unreadCounts?.[chatKey];
+            delete targetAcc.seenUpTo?.[chatKey];
+            delete targetAcc.mutedUntil?.[chatKey];
+            if (chatKey.startsWith("group:")) {
+              const gid = chatKey.slice("group:".length);
+              delete targetAcc.groups?.[gid];
+            }
+            const slim = buildSlimAccountForStorage(targetAcc);
+            await chatlyStorage.saveAccount(storageSelectedAccountId, slim);
+            if (store.accounts?.[storageSelectedAccountId]) store.accounts[storageSelectedAccountId] = slim;
+            if (store.recycleBin?.[storageSelectedAccountId]?.account) store.recycleBin[storageSelectedAccountId].account = slim;
+            if (state && normalizeId(state.me.id) === storageSelectedAccountId) {
+              state = slim;
+              if (activeChat && getChatKey(activeChat.kind, activeChat.id) === chatKey) activeChat = null;
+            }
+            await persistAccountsStore(storageSelectedAccountId);
+            renderAll();
+            await renderStorageView();
+            showToast("Chat Wiped", `${chatKey} permanently removed from storage.`);
+          });
+        });
+      }
+    }
+
+    function openStorageModal() {
+      storageViewStack = [];
+      storageSelectedAccountId = null;
+      document.getElementById("storageModal").classList.add("active");
+      void renderStorageView();
+    }
+
+    document.getElementById("storageBtn")?.addEventListener("click", openStorageModal);
+    document.getElementById("closeStorageModalBtn")?.addEventListener("click", () => {
+      document.getElementById("storageModal").classList.remove("active");
+    });
+    document.getElementById("storageBackBtn")?.addEventListener("click", () => {
+      storageViewStack.pop();
+      void renderStorageView();
+    });
+
     async function init() {
       store = await loadAccountsStoreFromPrivateDb();
       if (store.activeId && store.accounts[store.activeId]) state = normalizeAccountState(store.accounts[store.activeId], store.activeId);
@@ -4831,7 +5404,7 @@
       if (!state.hasSetName || !(state.me.name || "").trim()) { openFirstTimeNameModal(); return; }
       await registerPeerOnRelay(); await flushOutboxRetries(true); await pollRelay(); schedulePoll();
     }
-    registerBackgroundInterval(() => { if (state && !isPinModalOpen()) { void flushOutboxRetries(false); void pollRelay(); } }, IDLE_POLL_MS);
+    registerBackgroundInterval(() => { if (state && !document.hidden && !isPinModalOpen()) { void flushOutboxRetries(false); void pollRelay(); } }, IDLE_POLL_MS);
     registerBackgroundInterval(() => { if (state) updateChatSyncUi(); }, 1000);
     registerBackgroundInterval(() => { updateRefeedCooldownUi(); }, 1000);
     registerBackgroundInterval(() => { void pruneOldUiCaches(false); }, UI_CACHE_PRUNE_INTERVAL_MS);
