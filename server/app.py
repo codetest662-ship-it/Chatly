@@ -10,7 +10,7 @@ app = Flask(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 RELAY_BOOT_ID = str(uuid.uuid4())
-REFEED_COOLDOWN_SEC = 1           # 1s 
+REFEED_COOLDOWN_SEC = 3           # 30s for testing; raise to 180 for production
 CHAT_SYNC_COOLDOWN_SEC = 300       # 5 minutes per chat
 MAX_QUEUE_PER_USER = 500
 PEER_TTL_SEC = 7 * 86400           # 7 days
@@ -21,6 +21,8 @@ INBOX = {}               # user_id -> list of packets
 NEXT_PACKET_ID = 1
 REFEED_LAST_AT = {}      # client_key -> last_ts
 CHAT_SYNC_LAST_AT = {}   # (user_id, chat_key) -> last_ts
+MAX_LONG_POLL_SEC = 25
+WAITERS = {}             # user_id -> list of threading.Event
 
 
 def norm_id(val: str) -> str:
@@ -55,6 +57,20 @@ def _prune_cooldowns_and_peers(now: float) -> None:
         del PEERS[pid]
         INBOX.pop(pid, None)
 
+def _notify_poll_waiters(user_id: str) -> None:
+    uid = norm_id(user_id)
+    if not uid:
+        return
+    waiters = WAITERS.get(uid)
+    if waiters:
+        for ev in list(waiters):
+            ev.set()
+
+def _has_items_since(user_id: str, since_id: int) -> bool:
+    queue = INBOX.get(user_id, [])
+    if since_id > 0 and (not queue or since_id > queue[-1]["id"]):
+        return True
+    return any(p["id"] > since_id for p in queue)
 
 def _load_ui_bundle():
     candidates = [
@@ -155,6 +171,7 @@ def signal():
         if len(queue) > MAX_QUEUE_PER_USER:
             del queue[:-MAX_QUEUE_PER_USER]
         packet_id = pkt["id"]
+        _notify_poll_waiters(to_id)
 
     return jsonify({"ok": True, "packet_id": packet_id, "relay_boot_id": RELAY_BOOT_ID})
 
@@ -163,8 +180,30 @@ def signal():
 def poll():
     user_id = norm_id(request.args.get("user_id"))
     since_id = _safe_int(request.args.get("since_id"), 0)
+    wait_sec = max(0, min(MAX_LONG_POLL_SEC, _safe_int(request.args.get("wait"), 0)))
     if not user_id:
         return jsonify({"error": "user_id required"}), 400
+
+    wait_ev = threading.Event() if wait_sec > 0 else None
+    registered = False
+
+    now = time.time()
+    with LOCK:
+        _prune_cooldowns_and_peers(now)
+        PEERS[user_id] = now
+        has_now = _has_items_since(user_id, since_id)
+        if wait_ev is not None and not has_now:
+            WAITERS.setdefault(user_id, []).append(wait_ev)
+            registered = True
+
+    if registered and wait_ev is not None:
+        wait_ev.wait(timeout=wait_sec)
+        with LOCK:
+            bucket = WAITERS.get(user_id)
+            if bucket and wait_ev in bucket:
+                bucket.remove(wait_ev)
+                if not bucket:
+                    WAITERS.pop(user_id, None)
 
     now = time.time()
     with LOCK:
@@ -214,6 +253,7 @@ def refresh_requests():
             NEXT_PACKET_ID += 1
             if len(queue) > MAX_QUEUE_PER_USER:
                 del queue[:-MAX_QUEUE_PER_USER]
+            _notify_poll_waiters(pid)
 
     return jsonify({"ok": True, "probed": len(targets)})
 
@@ -273,6 +313,7 @@ def chat_sync_request():
             NEXT_PACKET_ID += 1
             if len(queue) > MAX_QUEUE_PER_USER:
                 del queue[:-MAX_QUEUE_PER_USER]
+            _notify_poll_waiters(target_id)
             queued += 1
 
     return jsonify({"ok": True, "cooldown_sec": CHAT_SYNC_COOLDOWN_SEC, "queued": queued})
