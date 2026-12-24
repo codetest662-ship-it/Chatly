@@ -997,14 +997,15 @@
       overflow: hidden;
       position: relative;
     }
-    .image-viewer img {
-      max-width: 100vw;
-      max-height: 100dvh;
+    .viewer-slide img {
+      width: 100%;
+      height: 100%;
       object-fit: contain;
       transform-origin: 0 0;
       will-change: transform;
       user-select: none;
       -webkit-user-drag: none;
+      touch-action: none;
     }
 
     .image-viewer-close {
@@ -3446,18 +3447,18 @@
       const sw = w * imgScale;
       const sh = h * imgScale;
       if (sw <= vw) {
-        imgTx = (vw - sw) / 2 - left;
+        imgTx = 0;
       } else {
-        const minTx = (vw - sw) - left;
-        const maxTx = -left;
+        const minTx = (vw - sw) / 2 - left;
+        const maxTx = left - (sw - vw) / 2;
         if (imgTx < minTx) imgTx = minTx;
         if (imgTx > maxTx) imgTx = maxTx;
       }
       if (sh <= vh) {
-        imgTy = (vh - sh) / 2 - top;
+        imgTy = 0;
       } else {
-        const minTy = (vh - sh) - top;
-        const maxTy = -top;
+        const minTy = (vh - sh) / 2 - top;
+        const maxTy = top - (sh - vh) / 2;
         if (imgTy < minTy) imgTy = minTy;
         if (imgTy > maxTy) imgTy = maxTy;
       }
@@ -3476,7 +3477,7 @@
 
     function setTrackOffset(px, animated = false) {
       trackOffsetX = px;
-      viewerTrack.style.transition = animated ? "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
+      viewerTrack.style.transition = animated ? "transform 240ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
       viewerTrack.style.transform = `translate3d(${px}px, 0, 0)`;
     }
 
@@ -3489,19 +3490,34 @@
       setTrackOffset(0, false);
     }
 
+    let galleryAnimTimer = null;
     function showViewerIndex(idx) {
+      if (galleryAnimTimer) { clearTimeout(galleryAnimTimer); galleryAnimTimer = null; }
       if (!viewerGallery.length || idx < 0 || idx >= viewerGallery.length) return;
       viewerIndex = idx;
       viewerImageSrc = viewerGallery[idx] || "";
-      imageViewerImg.src = viewerImageSrc;
       resetImageTransform(false);
-      syncViewerSlides();
+      viewerTrack.style.transition = "none";
+      viewerTrack.style.transform = "translate3d(0px, 0, 0)";
+      trackOffsetX = 0;
+      imageViewerImg.src = viewerImageSrc;
+      const hasMulti = viewerGallery.length > 1;
+      viewerSlidePrev.src = (hasMulti && viewerIndex > 0) ? (viewerGallery[viewerIndex - 1] || "") : "";
+      viewerSlideNext.src = (hasMulti && viewerIndex < viewerGallery.length - 1) ? (viewerGallery[viewerIndex + 1] || "") : "";
+      viewerCounter.classList.toggle("visible", hasMulti);
+      if (hasMulti) viewerCounter.textContent = `${viewerIndex + 1} / ${viewerGallery.length}`;
     }
 
     function openImageViewer(src, gallery = null) {
+      if (galleryAnimTimer) { clearTimeout(galleryAnimTimer); galleryAnimTimer = null; }
       if (Array.isArray(gallery) && gallery.length) {
         viewerGallery = gallery.filter(Boolean);
-        const found = viewerGallery.indexOf(src);
+        let found = -1;
+        if (typeof src === "number" && src >= 0 && src < viewerGallery.length) {
+          found = src;
+        } else {
+          found = viewerGallery.indexOf(src);
+        }
         viewerIndex = found >= 0 ? found : 0;
         viewerImageSrc = viewerGallery[viewerIndex] || src || "";
       } else {
@@ -3546,15 +3562,16 @@
 
     function zoomAroundPoint(targetScale, clientX, clientY, animated = true) {
       const clampedScale = Math.min(5, Math.max(1, targetScale));
-      const { left, top } = getBaseImageRect();
-      const imgX = (clientX - left - imgTx) / imgScale;
-      const imgY = (clientY - top - imgTy) / imgScale;
+      const { vw, vh } = getBaseImageRect();
+      const cx = vw / 2, cy = vh / 2;
+      const relX = (clientX - cx - imgTx) / imgScale;
+      const relY = (clientY - cy - imgTy) / imgScale;
       imgScale = clampedScale;
       if (imgScale <= 1.01) {
         imgScale = 1; imgTx = 0; imgTy = 0;
       } else {
-        imgTx = clientX - left - imgX * imgScale;
-        imgTy = clientY - top - imgY * imgScale;
+        imgTx = (clientX - cx) - relX * imgScale;
+        imgTy = (clientY - cy) - relY * imgScale;
         clampPan();
       }
       applyImageTransform(animated);
@@ -3631,13 +3648,14 @@
         const dist = getTouchDistance(t0, t1);
         const mid = getTouchMidpoint(t0, t1);
         const nextScale = Math.min(5, Math.max(1, pinchStartScale * (dist / pinchStartDist)));
-        const { left, top } = getBaseImageRect();
+        const { vw, vh } = getBaseImageRect();
+        const cx = vw / 2, cy = vh / 2;
         imgScale = nextScale;
         if (imgScale <= 1.01) {
           imgScale = 1; imgTx = 0; imgTy = 0;
         } else {
-          imgTx = mid.x - left - pinchAnchorImgX * imgScale;
-          imgTy = mid.y - top - pinchAnchorImgY * imgScale;
+          imgTx = (mid.x - cx) - pinchAnchorImgX * imgScale;
+          imgTy = (mid.y - cy) - pinchAnchorImgY * imgScale;
           clampPan();
         }
         applyImageTransform(false);
@@ -3691,11 +3709,13 @@
         isSwipingGallery = false;
         gallerySwipeLocked = false;
         if (shouldNext) {
+          const targetIdx = viewerIndex + 1;
           setTrackOffset(-vw, true);
-          setTimeout(() => showViewerIndex(viewerIndex + 1), 240);
+          galleryAnimTimer = setTimeout(() => showViewerIndex(targetIdx), 240);
         } else if (shouldPrev) {
+          const targetIdx = viewerIndex - 1;
           setTrackOffset(vw, true);
-          setTimeout(() => showViewerIndex(viewerIndex - 1), 240);
+          galleryAnimTimer = setTimeout(() => showViewerIndex(targetIdx), 240);
         } else {
           setTrackOffset(0, true);
         }
@@ -4913,8 +4933,10 @@
                 const imgEl = document.createElement("img"); imgEl.className = "chat-image"; imgEl.alt = "Sent photo"; imgEl.src = src;
                 imgEl.addEventListener("click", e => {
                   e.stopPropagation();
-                  const allImgs = Array.from(document.querySelectorAll("#messagesBox .chat-image")).map(el => el.getAttribute("src")).filter(Boolean);
-                  openImageViewer(src, allImgs.length ? allImgs : [src]);
+                  const allEls = Array.from(document.querySelectorAll("#messagesBox .chat-image"));
+                  const allImgs = allEls.map(el => el.getAttribute("src")).filter(Boolean);
+                  const clickedIdx = allEls.indexOf(imgEl);
+                  openImageViewer(clickedIdx >= 0 ? clickedIdx : src, allImgs.length ? allImgs : [src]);
                 });
                 imgWrap.appendChild(imgEl); grid.appendChild(imgWrap);
               });
