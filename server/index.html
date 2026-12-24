@@ -1568,9 +1568,8 @@
       ? `${location.protocol}//${location.hostname}:${location.port}`
       : REMOTE_RELAY_URL;
     const ACTIVE_POLL_MS = 3000;
-    const IDLE_POLL_MS = 15000;
+    const IDLE_POLL_MS = 60000;
     const ACTIVE_WINDOW_MS = 3 * 60 * 1000;
-    const LONG_POLL_TIMEOUT_MS = 25000;
     const EDIT_DELETE_ALL_WINDOW_MS = 10 * 60 * 1000;
     const LONG_PRESS_MS = 600;
     const MAX_IMAGE_CHARS_CLIENT = 3_600_000;
@@ -2655,22 +2654,15 @@
       return (Date.now() - state.lastActivityAt) <= ACTIVE_WINDOW_MS ? ACTIVE_POLL_MS : IDLE_POLL_MS;
     }
     function updatePollBadge() {
-      const el = document.getElementById("pollBadge");
-      if (!el) return;
-      if (document.hidden || !state) {
-        el.textContent = "Poll: Paused";
-        return;
-      }
       const ms = currentPollInterval();
-      el.textContent = `Poll: ${ms === ACTIVE_POLL_MS ? "3s" : "15s"}`;
+      document.getElementById("pollBadge").textContent = `Poll: ${ms === ACTIVE_POLL_MS ? "3s" : "60s"}`;
     }
     function schedulePoll() {
       if (pollTimer) clearTimeout(pollTimer);
       updatePollBadge();
-      if (!state || document.hidden) return;
+      if (!state) return;
       pollTimer = setTimeout(async () => {
-        if (document.hidden) return;
-        await pollRelay();
+        if (!document.hidden) await pollRelay();
         schedulePoll();
       }, currentPollInterval());
     }
@@ -4588,12 +4580,7 @@
       pollInFlight = true;
       try {
         const base = relay.replace(/\/+$/, "");
-        const waitSec = document.hidden ? 0 : 20;
-        const res = await fetchWithTimeout(
-          `${base}/poll?user_id=${encodeURIComponent(state.me.id)}&since_id=${state.lastPollId}&wait=${waitSec}`,
-          {},
-          LONG_POLL_TIMEOUT_MS
-        );
+        const res = await fetchWithTimeout(`${base}/poll?user_id=${encodeURIComponent(state.me.id)}&since_id=${state.lastPollId}`, {}, 15000);
         if (!res.ok) return;
         const data = await res.json();
         if (data.relay_boot_id && state.relayBootId && state.relayBootId !== data.relay_boot_id) state.lastPollId = 0;
@@ -4608,9 +4595,8 @@
         }
 
         const peerKeys = items.filter(p => p && p.type === "peer_key");
-        const typings = items.filter(p => p && p.type === "typing");
-        const others = items.filter(p => p && p.type !== "peer_key" && p.type !== "typing");
-        const ordered = [...peerKeys, ...typings, ...others];
+        const others = items.filter(p => p && p.type !== "peer_key");
+        const ordered = [...peerKeys, ...others];
 
         let gotNew = false, newForActiveChat = 0, activeChatMutated = false, maxProcessedId = state.lastPollId;
         for (const pkt of ordered) {
@@ -4778,7 +4764,7 @@
       cancelEditTarget(true); keepComposerFocused();
       if (!msg) return true;
       const serial = bumpSyncSerial(state); msg.text = trimmed; msg.edited = true; msg.editSerial = serial;
-      state.lastActivityAt = Date.now(); schedulePoll(); saveState(); renderChat();
+      saveState(); renderChat();
       const editTargets = kind === "friend" ? [normalizeId(chatId)] : (state.groups[chatId]?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(state.groups[chatId]?.banned || []).map(normalizeId).includes(id));
       for (const targetId of editTargets) {
         const basePayload = { type: "msg_edit", from: state.me.id, to: targetId, group_id: kind === "group" ? chatId : undefined, msg_id: msg.id, sync_serial: serial };
@@ -6133,25 +6119,11 @@
       if (!state.hasSetName || !(state.me.name || "").trim()) { openFirstTimeNameModal(); return; }
       await registerPeerOnRelay(); await flushOutboxRetries(true); await pollRelay(); schedulePoll();
     }
+    registerBackgroundInterval(() => { if (state && !document.hidden && !isPinModalOpen()) { void flushOutboxRetries(false); void pollRelay(); } }, IDLE_POLL_MS);
     registerBackgroundInterval(() => { if (state) updateChatSyncUi(); }, 1000);
     registerBackgroundInterval(() => { updateRefeedCooldownUi(); }, 1000);
     registerBackgroundInterval(() => { void pruneOldUiCaches(false); }, UI_CACHE_PRUNE_INTERVAL_MS);
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) {
-        clearLocalTypingState(false);
-        if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
-        updatePollBadge();
-        return;
-      }
-      if (state && !isPinModalOpen()) {
-        markActive();
-        void flushOutboxRetries(true);
-        void (async () => {
-          await pollRelay();
-          schedulePoll();
-        })();
-      }
-    });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden && state && !isPinModalOpen()) { markActive(); void flushOutboxRetries(true); void pollRelay(); } });
     window.addEventListener("beforeunload", () => { clearLocalTypingState(false); });
     void init();
   </script>
