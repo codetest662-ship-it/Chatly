@@ -978,11 +978,30 @@
 
     .image-viewer.active { display: flex; }
 
+    .viewer-track {
+      position: relative;
+      width: 100vw;
+      height: 100dvh;
+      display: flex;
+      align-items: center;
+      will-change: transform;
+      touch-action: none;
+    }
+    .viewer-slide {
+      flex: 0 0 100vw;
+      width: 100vw;
+      height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      position: relative;
+    }
     .image-viewer img {
       max-width: 100vw;
       max-height: 100dvh;
       object-fit: contain;
-      transform-origin: center center;
+      transform-origin: 0 0;
       will-change: transform;
       user-select: none;
       -webkit-user-drag: none;
@@ -1493,9 +1512,11 @@
       </svg>
     </button>
     <button class="image-viewer-close" id="closeImageViewerBtn" type="button" aria-label="Close preview">✕</button>
-    <button class="viewer-nav-btn prev" id="viewerPrevBtn" type="button" aria-label="Previous image">‹</button>
-    <button class="viewer-nav-btn next" id="viewerNextBtn" type="button" aria-label="Next image">›</button>
-    <img id="imageViewerImg" src="" alt="Full screen preview" />
+    <div class="viewer-track" id="viewerTrack">
+      <div class="viewer-slide" id="viewerSlidePrev"><img src="" alt="Previous preview" /></div>
+      <div class="viewer-slide" id="viewerSlideCurr"><img id="imageViewerImg" src="" alt="Full screen preview" /></div>
+      <div class="viewer-slide" id="viewerSlideNext"><img src="" alt="Next preview" /></div>
+    </div>
     <div class="viewer-counter" id="viewerCounter"></div>
   </div>
 
@@ -2746,12 +2767,27 @@
       if (!state || !group?.id) return;
       const chatKey = getChatKey("group", group.id);
       const msgs = (state.messages[chatKey] || []).filter(m => !m.deletedForMe);
-      const snapshot = msgs.map(m => ({
-        id: m.id, from: normalizeId(m.from), fromName: m.fromName || getDisplayName(m.from),
-        text: m.deletedForAll ? "This message was deleted" : (m.text || ""),
-        hasImage: Boolean(m.hasImage || m.image || (m.imageRefs && m.imageRefs.length)), hasAudio: Boolean(m.hasAudio || m.audio),
-        replyTo: m.replyTo || null, edited: Boolean(m.edited), deletedForAll: Boolean(m.deletedForAll), ts: normalizeTs(m.ts)
-      }));
+      const snapshot = [];
+      for (const m of msgs) {
+        const hasImg = Boolean(m.hasImage || m.image || (m.imageRefs && m.imageRefs.length) || (m.images && m.images.length));
+        const hasAud = Boolean(m.hasAudio || m.audio || m.audioRef);
+        let imgs = null;
+        let aud = null;
+        if (!m.deletedForAll && hasImg) {
+          const loadedImgs = await getMessageImages(state.me.id, m);
+          if (loadedImgs.length) imgs = loadedImgs.slice(0, MAX_IMAGES_PER_MESSAGE);
+        }
+        if (!m.deletedForAll && hasAud) {
+          aud = m.audio || await chatlyStorage.readMedia(state.me.id, m.id, "audio", m.audioRef) || null;
+        }
+        snapshot.push({
+          id: m.id, from: normalizeId(m.from), fromName: m.fromName || getDisplayName(m.from),
+          text: m.deletedForAll ? "This message was deleted" : (m.text || ""),
+          hasImage: hasImg, hasAudio: hasAud,
+          image: imgs?.[0] || null, images: imgs, audio: aud,
+          replyTo: m.replyTo || null, edited: Boolean(m.edited), deletedForAll: Boolean(m.deletedForAll), ts: normalizeTs(m.ts)
+        });
+      }
       const chunks = [];
       for (let i = 0; i < snapshot.length; i += HISTORY_SYNC_CHUNK_SIZE) chunks.push(snapshot.slice(i, i + HISTORY_SYNC_CHUNK_SIZE));
       if (!chunks.length) chunks.push([]);
@@ -2896,14 +2932,16 @@
           text: m.deletedForAll ? "This message was deleted" : (m.text || ""), replyTo: m.replyTo || null,
           edited: Boolean(m.edited), deletedForAll: Boolean(m.deletedForAll), ts: normalizeTs(m.ts)
         };
-        if (!m.deletedForAll && (m.hasImage || m.image || (m.imageRefs && m.imageRefs.length))) {
+        if (!m.deletedForAll && (m.hasImage || m.image || (m.imageRefs && m.imageRefs.length) || (m.images && m.images.length))) {
           const imgs = await getMessageImages(state.me.id, m);
-          if (imgs.length) copy.images = imgs.slice(0, MAX_IMAGES_PER_MESSAGE);
-          if (imgs[0] && imgs[0].length <= MAX_IMAGE_CHARS_CLIENT) copy.image = imgs[0];
+          if (imgs.length) {
+            copy.images = imgs.slice(0, MAX_IMAGES_PER_MESSAGE);
+            copy.image = imgs[0];
+          }
         }
-        if (!m.deletedForAll && (m.hasAudio || m.audio)) {
+        if (!m.deletedForAll && (m.hasAudio || m.audio || m.audioRef)) {
           const aud = m.audio || await chatlyStorage.readMedia(state.me.id, m.id, "audio", m.audioRef);
-          if (aud && aud.length <= MAX_AUDIO_CHARS_CLIENT) copy.audio = aud;
+          if (aud) copy.audio = aud;
         }
         missing.push(copy);
       }
@@ -3361,34 +3399,103 @@
     function stopVoiceRecording(action) { if (!mediaRecorder || mediaRecorder.state === "inactive") { cleanupRecorder(); return; } recAction = action; mediaRecorder.stop(); }
 
     const imageViewer = document.getElementById("imageViewer");
+    const viewerTrack = document.getElementById("viewerTrack");
+    const viewerSlidePrev = document.getElementById("viewerSlidePrev").querySelector("img");
     const imageViewerImg = document.getElementById("imageViewerImg");
+    const viewerSlideNext = document.getElementById("viewerSlideNext").querySelector("img");
     const closeImageViewerBtn = document.getElementById("closeImageViewerBtn");
     const forwardImageViewerBtn = document.getElementById("forwardImageViewerBtn");
+    const viewerCounter = document.getElementById("viewerCounter");
+
     let viewerImageSrc = "";
     let viewerGallery = [];
     let viewerIndex = -1;
-    const viewerPrevBtn = document.getElementById("viewerPrevBtn");
-    const viewerNextBtn = document.getElementById("viewerNextBtn");
-    const viewerCounter = document.getElementById("viewerCounter");
-    let imgScale = 1, imgTx = 0, imgTy = 0, pinchStartDist = 0, pinchStartScale = 1, panStartX = 0, panStartY = 0, panOriginX = 0, panOriginY = 0, isPanning = false, lastTapTime = 0, swipeStartX = 0, swipeStartY = 0, isSwipingGallery = false;
 
-    function applyImageTransform() { imageViewerImg.style.transform = `translate(${imgTx}px, ${imgTy}px) scale(${imgScale})`; }
-    function resetImageTransform() { imgScale = 1; imgTx = 0; imgTy = 0; applyImageTransform(); }
-    function syncViewerNavUi() {
+    let imgScale = 1, imgTx = 0, imgTy = 0;
+    let trackOffsetX = 0;
+    let pinchStartDist = 0, pinchStartScale = 1;
+    let pinchAnchorImgX = 0, pinchAnchorImgY = 0;
+    let panStartX = 0, panStartY = 0, panOriginX = 0, panOriginY = 0;
+    let lastPanX = 0, lastPanY = 0, lastPanTime = 0, velX = 0, velY = 0;
+    let panRafId = null;
+    let isPanning = false, isSwipingGallery = false, gallerySwipeLocked = false;
+    let swipeStartX = 0, swipeStartY = 0, swipeLastX = 0, swipeLastTime = 0, swipeVelX = 0;
+    let lastTapTime = 0, lastTapX = 0, lastTapY = 0;
+
+    function stopPanMomentum() {
+      if (panRafId) { cancelAnimationFrame(panRafId); panRafId = null; }
+    }
+
+    function getBaseImageRect() {
+      const vw = imageViewer.clientWidth || window.innerWidth || 1;
+      const vh = imageViewer.clientHeight || window.innerHeight || 1;
+      const natW = imageViewerImg.naturalWidth || vw;
+      const natH = imageViewerImg.naturalHeight || vh;
+      const ratio = Math.min(vw / natW, vh / natH);
+      const w = natW * ratio;
+      const h = natH * ratio;
+      const left = (vw - w) / 2;
+      const top = (vh - h) / 2;
+      return { vw, vh, w, h, left, top };
+    }
+
+    function clampPan() {
+      const { vw, vh, w, h, left, top } = getBaseImageRect();
+      const sw = w * imgScale;
+      const sh = h * imgScale;
+      if (sw <= vw) {
+        imgTx = (vw - sw) / 2 - left;
+      } else {
+        const minTx = (vw - sw) - left;
+        const maxTx = -left;
+        if (imgTx < minTx) imgTx = minTx;
+        if (imgTx > maxTx) imgTx = maxTx;
+      }
+      if (sh <= vh) {
+        imgTy = (vh - sh) / 2 - top;
+      } else {
+        const minTy = (vh - sh) - top;
+        const maxTy = -top;
+        if (imgTy < minTy) imgTy = minTy;
+        if (imgTy > maxTy) imgTy = maxTy;
+      }
+    }
+
+    function applyImageTransform(animated = false) {
+      imageViewerImg.style.transition = animated ? "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
+      imageViewerImg.style.transform = `translate3d(${imgTx}px, ${imgTy}px, 0) scale(${imgScale})`;
+    }
+
+    function resetImageTransform(animated = false) {
+      stopPanMomentum();
+      imgScale = 1; imgTx = 0; imgTy = 0;
+      applyImageTransform(animated);
+    }
+
+    function setTrackOffset(px, animated = false) {
+      trackOffsetX = px;
+      viewerTrack.style.transition = animated ? "transform 260ms cubic-bezier(0.22, 1, 0.36, 1)" : "none";
+      viewerTrack.style.transform = `translate3d(${px}px, 0, 0)`;
+    }
+
+    function syncViewerSlides() {
       const hasMulti = viewerGallery.length > 1 && viewerIndex >= 0;
-      viewerPrevBtn.classList.toggle("visible", hasMulti && viewerIndex > 0);
-      viewerNextBtn.classList.toggle("visible", hasMulti && viewerIndex < viewerGallery.length - 1);
+      viewerSlidePrev.src = (hasMulti && viewerIndex > 0) ? (viewerGallery[viewerIndex - 1] || "") : "";
+      viewerSlideNext.src = (hasMulti && viewerIndex < viewerGallery.length - 1) ? (viewerGallery[viewerIndex + 1] || "") : "";
       viewerCounter.classList.toggle("visible", hasMulti);
       if (hasMulti) viewerCounter.textContent = `${viewerIndex + 1} / ${viewerGallery.length}`;
+      setTrackOffset(0, false);
     }
+
     function showViewerIndex(idx) {
       if (!viewerGallery.length || idx < 0 || idx >= viewerGallery.length) return;
       viewerIndex = idx;
       viewerImageSrc = viewerGallery[idx] || "";
       imageViewerImg.src = viewerImageSrc;
-      resetImageTransform();
-      syncViewerNavUi();
+      resetImageTransform(false);
+      syncViewerSlides();
     }
+
     function openImageViewer(src, gallery = null) {
       if (Array.isArray(gallery) && gallery.length) {
         viewerGallery = gallery.filter(Boolean);
@@ -3401,21 +3508,25 @@
         viewerImageSrc = src || "";
       }
       imageViewerImg.src = viewerImageSrc;
-      resetImageTransform();
-      syncViewerNavUi();
+      resetImageTransform(false);
+      syncViewerSlides();
       imageViewer.classList.add("active");
     }
+
     function closeImageViewer() {
+      stopPanMomentum();
       imageViewer.classList.remove("active");
       imageViewerImg.src = "";
+      viewerSlidePrev.src = "";
+      viewerSlideNext.src = "";
       viewerImageSrc = "";
       viewerGallery = [];
       viewerIndex = -1;
-      syncViewerNavUi();
-      resetImageTransform();
+      viewerCounter.classList.remove("visible");
+      resetImageTransform(false);
+      setTrackOffset(0, false);
     }
-    viewerPrevBtn.addEventListener("click", e => { e.stopPropagation(); if (viewerIndex > 0) showViewerIndex(viewerIndex - 1); });
-    viewerNextBtn.addEventListener("click", e => { e.stopPropagation(); if (viewerIndex < viewerGallery.length - 1) showViewerIndex(viewerIndex + 1); });
+
     closeImageViewerBtn.addEventListener("click", closeImageViewer);
     forwardImageViewerBtn.addEventListener("click", e => {
       e.stopPropagation();
@@ -3427,43 +3538,173 @@
         payload: { text: "", image: singleSrc, images: [singleSrc], audio: null }
       });
     });
+
     function getTouchDistance(t1, t2) { return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY); }
+    function getTouchMidpoint(t1, t2) { return { x: (t1.clientX + t2.clientX) / 2, y: (t1.clientY + t2.clientY) / 2 }; }
+
+    function zoomAroundPoint(targetScale, clientX, clientY, animated = true) {
+      const clampedScale = Math.min(5, Math.max(1, targetScale));
+      const { left, top } = getBaseImageRect();
+      const imgX = (clientX - left - imgTx) / imgScale;
+      const imgY = (clientY - top - imgTy) / imgScale;
+      imgScale = clampedScale;
+      if (imgScale <= 1.01) {
+        imgScale = 1; imgTx = 0; imgTy = 0;
+      } else {
+        imgTx = clientX - left - imgX * imgScale;
+        imgTy = clientY - top - imgY * imgScale;
+        clampPan();
+      }
+      applyImageTransform(animated);
+    }
+
+    function startPanMomentum() {
+      stopPanMomentum();
+      const step = () => {
+        velX *= 0.91;
+        velY *= 0.91;
+        if (Math.abs(velX) < 0.25 && Math.abs(velY) < 0.25) {
+          panRafId = null;
+          return;
+        }
+        imgTx += velX;
+        imgTy += velY;
+        const prevTx = imgTx, prevTy = imgTy;
+        clampPan();
+        if (Math.abs(imgTx - prevTx) > 0.5) velX = 0;
+        if (Math.abs(imgTy - prevTy) > 0.5) velY = 0;
+        applyImageTransform(false);
+        panRafId = requestAnimationFrame(step);
+      };
+      panRafId = requestAnimationFrame(step);
+    }
+
     imageViewer.addEventListener("touchstart", e => {
-      if (e.target === closeImageViewerBtn || e.target === forwardImageViewerBtn || e.target === viewerPrevBtn || e.target === viewerNextBtn) return;
-      if (e.touches.length === 2) { isPanning = false; isSwipingGallery = false; pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]); pinchStartScale = imgScale; }
-      else if (e.touches.length === 1) {
+      if (e.target === closeImageViewerBtn || e.target === forwardImageViewerBtn) return;
+      stopPanMomentum();
+      if (e.touches.length === 2) {
+        isPanning = false; isSwipingGallery = false; gallerySwipeLocked = false;
+        const t0 = e.touches[0], t1 = e.touches[1];
+        pinchStartDist = getTouchDistance(t0, t1);
+        pinchStartScale = imgScale;
+        const mid = getTouchMidpoint(t0, t1);
+        const { left, top } = getBaseImageRect();
+        pinchAnchorImgX = (mid.x - left - imgTx) / imgScale;
+        pinchAnchorImgY = (mid.y - top - imgTy) / imgScale;
+        viewerTrack.style.transition = "none";
+      } else if (e.touches.length === 1) {
+        const t = e.touches[0];
         const now = Date.now();
-        if (now - lastTapTime < 280) { imgScale = imgScale > 1.1 ? 1 : 2.5; imgTx = 0; imgTy = 0; applyImageTransform(); lastTapTime = 0; return; }
-        lastTapTime = now;
-        if (imgScale > 1) { isPanning = true; panStartX = e.touches[0].clientX; panStartY = e.touches[0].clientY; panOriginX = imgTx; panOriginY = imgTy; }
-        else if (viewerGallery.length > 1) { isSwipingGallery = true; swipeStartX = e.touches[0].clientX; swipeStartY = e.touches[0].clientY; }
+        const distTap = Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY);
+        if (now - lastTapTime < 280 && distTap < 48) {
+          const nextScale = imgScale > 1.15 ? 1 : 2.6;
+          zoomAroundPoint(nextScale, t.clientX, t.clientY, true);
+          lastTapTime = 0;
+          return;
+        }
+        lastTapTime = now; lastTapX = t.clientX; lastTapY = t.clientY;
+
+        if (imgScale > 1.02) {
+          isPanning = true; isSwipingGallery = false;
+          panStartX = lastPanX = t.clientX;
+          panStartY = lastPanY = t.clientY;
+          panOriginX = imgTx; panOriginY = imgTy;
+          lastPanTime = now; velX = 0; velY = 0;
+        } else {
+          isPanning = false;
+          isSwipingGallery = viewerGallery.length > 1;
+          gallerySwipeLocked = false;
+          swipeStartX = swipeLastX = t.clientX;
+          swipeStartY = swipeLastY = t.clientY;
+          swipeLastTime = now; swipeVelX = 0;
+          viewerTrack.style.transition = "none";
+        }
       }
     }, { passive: false });
+
     imageViewer.addEventListener("touchmove", e => {
       if (e.touches.length === 2 && pinchStartDist > 0) {
         e.preventDefault();
-        imgScale = Math.min(5, Math.max(1, pinchStartScale * (getTouchDistance(e.touches[0], e.touches[1]) / pinchStartDist)));
-        if (imgScale <= 1) { imgTx = 0; imgTy = 0; }
-        applyImageTransform();
-      } else if (e.touches.length === 1 && isPanning && imgScale > 1) {
-        e.preventDefault();
-        imgTx = panOriginX + (e.touches[0].clientX - panStartX);
-        imgTy = panOriginY + (e.touches[0].clientY - panStartY);
-        applyImageTransform();
-      }
-    }, { passive: false });
-    imageViewer.addEventListener("touchend", e => {
-      if (e.touches.length < 2) pinchStartDist = 0;
-      if (isSwipingGallery && e.changedTouches.length && viewerGallery.length > 1 && imgScale <= 1.02) {
-        const dx = e.changedTouches[0].clientX - swipeStartX;
-        const dy = e.changedTouches[0].clientY - swipeStartY;
-        if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.25) {
-          if (dx < 0 && viewerIndex < viewerGallery.length - 1) showViewerIndex(viewerIndex + 1);
-          else if (dx > 0 && viewerIndex > 0) showViewerIndex(viewerIndex - 1);
+        const t0 = e.touches[0], t1 = e.touches[1];
+        const dist = getTouchDistance(t0, t1);
+        const mid = getTouchMidpoint(t0, t1);
+        const nextScale = Math.min(5, Math.max(1, pinchStartScale * (dist / pinchStartDist)));
+        const { left, top } = getBaseImageRect();
+        imgScale = nextScale;
+        if (imgScale <= 1.01) {
+          imgScale = 1; imgTx = 0; imgTy = 0;
+        } else {
+          imgTx = mid.x - left - pinchAnchorImgX * imgScale;
+          imgTy = mid.y - top - pinchAnchorImgY * imgScale;
+          clampPan();
+        }
+        applyImageTransform(false);
+      } else if (e.touches.length === 1) {
+        const t = e.touches[0];
+        const now = Date.now();
+        if (isPanning && imgScale > 1.02) {
+          e.preventDefault();
+          const dt = Math.max(1, now - lastPanTime);
+          velX = ((t.clientX - lastPanX) / dt) * 16;
+          velY = ((t.clientY - lastPanY) / dt) * 16;
+          lastPanX = t.clientX; lastPanY = t.clientY; lastPanTime = now;
+          imgTx = panOriginX + (t.clientX - panStartX);
+          imgTy = panOriginY + (t.clientY - panStartY);
+          clampPan();
+          applyImageTransform(false);
+        } else if (isSwipingGallery) {
+          const dx = t.clientX - swipeStartX;
+          const dy = t.clientY - swipeStartY;
+          if (!gallerySwipeLocked && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
+            gallerySwipeLocked = Math.abs(dx) > Math.abs(dy) * 1.15;
+            if (!gallerySwipeLocked) isSwipingGallery = false;
+          }
+          if (gallerySwipeLocked) {
+            e.preventDefault();
+            const dt = Math.max(1, now - swipeLastTime);
+            swipeVelX = (t.clientX - swipeLastX) / dt;
+            swipeLastX = t.clientX; swipeLastTime = now;
+            let offset = dx;
+            const atStart = viewerIndex <= 0 && dx > 0;
+            const atEnd = viewerIndex >= viewerGallery.length - 1 && dx < 0;
+            if (atStart || atEnd) offset = dx * 0.32;
+            setTrackOffset(offset, false);
+          }
         }
       }
-      if (e.touches.length === 0) { isPanning = false; isSwipingGallery = false; if (imgScale <= 1.02) resetImageTransform(); }
+    }, { passive: false });
+
+    imageViewer.addEventListener("touchend", e => {
+      if (e.touches.length < 2) pinchStartDist = 0;
+      if (isPanning && e.touches.length === 0) {
+        isPanning = false;
+        if (imgScale <= 1.02) resetImageTransform(true);
+        else startPanMomentum();
+      }
+      if (isSwipingGallery && e.touches.length === 0) {
+        const vw = imageViewer.clientWidth || window.innerWidth || 360;
+        const dx = trackOffsetX;
+        const shouldPrev = viewerIndex > 0 && (dx > vw * 0.25 || (dx > 36 && swipeVelX > 0.45));
+        const shouldNext = viewerIndex < viewerGallery.length - 1 && (dx < -vw * 0.25 || (dx < -36 && swipeVelX < -0.45));
+        isSwipingGallery = false;
+        gallerySwipeLocked = false;
+        if (shouldNext) {
+          setTrackOffset(-vw, true);
+          setTimeout(() => showViewerIndex(viewerIndex + 1), 240);
+        } else if (shouldPrev) {
+          setTrackOffset(vw, true);
+          setTimeout(() => showViewerIndex(viewerIndex - 1), 240);
+        } else {
+          setTrackOffset(0, true);
+        }
+      }
     });
+
+    imageViewer.addEventListener("wheel", e => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1.2 : 1 / 1.2;
+      zoomAroundPoint(imgScale * factor, e.clientX, e.clientY, false);
+    }, { passive: false });
 
     function openActionSheet(title, buttons) {
       document.getElementById("actionSheetTitle").textContent = title;
@@ -3956,13 +4197,19 @@
               else if (item.edited && item.text) { existing.text = item.text; existing.edited = true; }
             } else {
               const sender = normalizeId(item.from);
-              msgs.push({
+              const syncedMsg = {
                 id: item.id, from: sender, fromName: item.fromName || getDisplayName(sender), fromMe: sender === state.me.id,
-                text: item.deletedForAll ? "This message was deleted" : (item.text || ""), image: null, audio: null,
-                hasImage: Boolean(item.hasImage && !item.deletedForAll), hasAudio: Boolean(item.hasAudio && !item.deletedForAll),
+                text: item.deletedForAll ? "This message was deleted" : (item.text || ""),
+                image: item.deletedForAll ? null : (item.image || null),
+                images: item.deletedForAll ? null : (Array.isArray(item.images) ? item.images : null),
+                audio: item.deletedForAll ? null : (item.audio || null),
+                hasImage: Boolean((item.hasImage || item.image || item.images?.length) && !item.deletedForAll),
+                hasAudio: Boolean((item.hasAudio || item.audio) && !item.deletedForAll),
                 replyTo: item.replyTo || null, edited: Boolean(item.edited), deletedForAll: Boolean(item.deletedForAll),
                 deletedForMe: false, editSerial: pktSerial, ts: normalizeTs(item.ts)
-              });
+              };
+              await persistMessageMedia(state.me.id, syncedMsg);
+              msgs.push(syncedMsg);
             }
           }
           msgs.sort((a, b) => normalizeTs(a.ts) - normalizeTs(b.ts)); gotNew = true;
@@ -5228,25 +5475,36 @@
           <div class="row" style="margin-bottom:4px;">
             <button class="btn secondary" id="storageAllFriendsBtn" type="button" style="flex:1;">All Friends in Storage</button>
           </div>
-          <div class="small-note">Sorted by accounts first (includes accounts in storage not shown in Accounts). Whole accounts cannot be deleted here.</div>
+          <div class="small-note">Current account is separated. Deleting an account here requires your 6-digit PIN and moves it to the 30-day Recycle Bin.</div>
         `;
         if (!records.length) {
           html += `<div class="small-note">No account data found in Chatly storage.</div>`;
         } else {
-          html += records.map(acc => {
+          const currentId = state ? normalizeId(state.me.id) : null;
+          const currentRecs = records.filter(acc => normalizeId(acc.me?.id) === currentId);
+          const otherRecs = records.filter(acc => normalizeId(acc.me?.id) !== currentId);
+          const renderAccRow = (acc, isCurrent) => {
             const id = normalizeId(acc.me?.id);
             const inMain = Boolean(store.accounts?.[id]);
             const inBin = Boolean(store.recycleBin?.[id]);
-            const tag = inMain ? (state?.me?.id === id ? "Current" : "Accounts") : (inBin ? "Recycle Bin" : "Storage Only");
+            const tag = isCurrent ? "Current" : (inMain ? "Accounts" : (inBin ? "Recycle Bin" : "Storage Only"));
             const st = countAccountStorageStats(acc);
             return `<div class="req-item" data-storage-acc="${escapeHtml(id)}">
               <div style="min-width:0;flex:1;">
                 <div style="font-weight:700;font-size:14px;">${escapeHtml(acc.me?.name || id)}</div>
                 <div class="small-note" style="font-family:monospace;">${escapeHtml(id)} · ${st.chatCount} chats · ${st.groupCount} groups · ${st.msgCount} msgs</div>
               </div>
-              <span class="status-tag ${inMain ? "st-ok" : "st-pending"}">${tag}</span>
+              <div class="row">
+                <span class="status-tag ${isCurrent ? "st-ok" : "st-pending"}">${tag}</span>
+                ${inMain ? `<button class="btn danger storage-del-acc-btn" data-del-acc="${escapeHtml(id)}" type="button" style="padding:6px 9px;">Delete</button>` : ""}
+              </div>
             </div>`;
-          }).join("");
+          };
+          if (currentRecs.length) {
+            html += `<div class="account-section-label">Current Account</div>` + currentRecs.map(a => renderAccRow(a, true)).join("");
+          }
+          html += `<div class="account-section-label">Other Accounts</div>`;
+          html += otherRecs.length ? otherRecs.map(a => renderAccRow(a, false)).join("") : `<div class="small-note">No other accounts in storage.</div>`;
         }
         body.innerHTML = html;
         document.getElementById("storageAllFriendsBtn")?.addEventListener("click", () => {
@@ -5257,6 +5515,17 @@
           el.addEventListener("click", () => {
             storageSelectedAccountId = normalizeId(el.dataset.storageAcc);
             storageViewStack.push("account");
+            void renderStorageView();
+          });
+        });
+        body.querySelectorAll(".storage-del-acc-btn").forEach(btn => {
+          btn.addEventListener("click", async e => {
+            e.stopPropagation();
+            const targetId = normalizeId(btn.dataset.delAcc);
+            const pinOk = await ensurePinConfiguredOrVerify("chat", { allowSet: true });
+            if (!pinOk) return;
+            await deleteAccountToRecycleBin(targetId);
+            document.getElementById("accountModal").classList.remove("active");
             void renderStorageView();
           });
         });
