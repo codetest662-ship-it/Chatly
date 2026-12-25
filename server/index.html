@@ -1575,6 +1575,7 @@
     const STREAM_RECONNECT_BASE_MS = 1000;
     const STREAM_RECONNECT_MAX_MS = 6000;
     const FALLBACK_POLL_MS = 2000;
+    const IDLE_TO_POLL_MS = 3 * 60 * 1000;
     const ACTIVE_WINDOW_MS = 3 * 60 * 1000;
     const EDIT_DELETE_ALL_WINDOW_MS = 10 * 60 * 1000;
     const LONG_PRESS_MS = 600;
@@ -1620,6 +1621,8 @@
       closeEventStream(true);
       if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
       if (fallbackPollTimer) { clearTimeout(fallbackPollTimer); fallbackPollTimer = null; }
+      if (idleToPollTimer) { clearTimeout(idleToPollTimer); idleToPollTimer = null; }
+      sseFallbackMode = false;
       while (backgroundIntervals.length) clearInterval(backgroundIntervals.pop());
       if (toastTimeout) { clearTimeout(toastTimeout); toastTimeout = null; }
       cleanupRecorder();
@@ -2503,6 +2506,9 @@
     let editingMsg = null;
     let pollTimer = null;
     let fallbackPollTimer = null;
+    let idleToPollTimer = null;
+    let sseFallbackMode = false;
+    let lastMsgActivityAt = Date.now();
     let pollInFlight = false;
     let eventSource = null;
     let streamReconnectTimer = null;
@@ -2676,12 +2682,12 @@
         badge.textContent = "SSE: Paused";
         return;
       }
-      if (streamConnected) {
-        badge.textContent = "SSE: Live";
+      if (sseFallbackMode) {
+        badge.textContent = "Fallback";
         return;
       }
-      if (fallbackPollTimer) {
-        badge.textContent = "Fallback";
+      if (streamConnected) {
+        badge.textContent = "SSE: Live";
         return;
       }
       badge.textContent = streamReconnectAttempt > 0 ? `Retry #${streamReconnectAttempt}` : "SSE: Conn";
@@ -2694,14 +2700,58 @@
       }
     }
 
+    function clearIdleToPollTimer() {
+      if (idleToPollTimer) {
+        clearTimeout(idleToPollTimer);
+        idleToPollTimer = null;
+      }
+    }
+
+    function armIdleToPollTimer() {
+      clearIdleToPollTimer();
+      if (!state || document.hidden || sseFallbackMode) return;
+      idleToPollTimer = setTimeout(() => {
+        idleToPollTimer = null;
+        if (!state || document.hidden) return;
+        const elapsed = Date.now() - lastMsgActivityAt;
+        if (elapsed >= IDLE_TO_POLL_MS) {
+          switchToFallbackPolling();
+        } else {
+          armIdleToPollTimer();
+        }
+      }, IDLE_TO_POLL_MS);
+    }
+
+    function switchToFallbackPolling() {
+      if (!state || document.hidden) return;
+      sseFallbackMode = true;
+      clearIdleToPollTimer();
+      closeEventStream(false);
+      scheduleFallbackPoll();
+      updatePollBadge();
+    }
+
+    function noteMessageOrEditActivity(restartSseIfNeeded = true) {
+      lastMsgActivityAt = Date.now();
+      if (state) state.lastActivityAt = lastMsgActivityAt;
+      if (!state || document.hidden) return;
+      if (sseFallbackMode && restartSseIfNeeded) {
+        sseFallbackMode = false;
+        clearFallbackPoll();
+        connectEventStream(true);
+      } else {
+        armIdleToPollTimer();
+      }
+    }
+
     function scheduleFallbackPoll() {
       clearFallbackPoll();
-      if (!state || document.hidden || streamConnected || isPinModalOpen()) return;
+      if (!state || document.hidden || !sseFallbackMode || isPinModalOpen()) return;
       fallbackPollTimer = setTimeout(async () => {
         fallbackPollTimer = null;
-        if (!state || document.hidden || streamConnected) return;
+        if (!state || document.hidden || !sseFallbackMode) return;
         await pollRelay();
-        if (!streamConnected && !document.hidden) scheduleFallbackPoll();
+        if (sseFallbackMode && !document.hidden) scheduleFallbackPoll();
       }, FALLBACK_POLL_MS);
       updatePollBadge();
     }
@@ -2723,14 +2773,16 @@
       streamConnected = false;
       if (intentional) {
         streamReconnectAttempt = 0;
+        sseFallbackMode = false;
         clearFallbackPoll();
+        clearIdleToPollTimer();
       }
       updatePollBadge();
     }
 
     function scheduleStreamReconnect() {
       if (streamReconnectTimer) clearTimeout(streamReconnectTimer);
-      if (!state || document.hidden || streamPausedForHidden) return;
+      if (!state || document.hidden || streamPausedForHidden || sseFallbackMode) return;
       const delay = Math.min(
         STREAM_RECONNECT_MAX_MS,
         STREAM_RECONNECT_BASE_MS * Math.pow(2, Math.min(streamReconnectAttempt, 5))
@@ -2739,7 +2791,7 @@
       updatePollBadge();
       streamReconnectTimer = setTimeout(() => {
         streamReconnectTimer = null;
-        connectEventStream(false);
+        if (!sseFallbackMode) connectEventStream(false);
       }, delay);
     }
 
@@ -2759,10 +2811,14 @@
       const others = items.filter(p => p && p.type !== "peer_key");
       const ordered = [...peerKeys, ...others];
 
-      let gotNew = false, newForActiveChat = 0, activeChatMutated = false, maxProcessedId = Number(state.lastPollId || 0);
+      let gotNew = false, newForActiveChat = 0, activeChatMutated = false, msgOrEditSeen = false, maxProcessedId = Number(state.lastPollId || 0);
       for (const pkt of ordered) {
+        const isMsgOrEdit = pkt && (pkt.type === "chat" || pkt.type === "group_chat" || pkt.type === "msg_edit" || pkt.type === "msg_del_all");
         const r = await processDecodedPacket(pkt);
-        if (r.gotNew) gotNew = true;
+        if (r.gotNew) {
+          gotNew = true;
+          if (isMsgOrEdit) msgOrEditSeen = true;
+        }
         newForActiveChat += r.newForActiveChat;
         if (r.activeChatMutated) activeChatMutated = true;
         const pid = Number(pkt?.id || 0);
@@ -2771,14 +2827,19 @@
       if (pendingDecryptQueue.length) {
         const retryBatch = pendingDecryptQueue.splice(0, pendingDecryptQueue.length);
         for (const pkt of retryBatch) {
+          const isMsgOrEdit = pkt && (pkt.type === "chat" || pkt.type === "group_chat" || pkt.type === "msg_edit" || pkt.type === "msg_del_all");
           const r = await processDecodedPacket(pkt);
-          if (r.gotNew) gotNew = true;
+          if (r.gotNew) {
+            gotNew = true;
+            if (isMsgOrEdit) msgOrEditSeen = true;
+          }
           newForActiveChat += r.newForActiveChat;
           if (r.activeChatMutated) activeChatMutated = true;
         }
       }
       if (maxProcessedId > Number(state.lastPollId || 0)) { state.lastPollId = maxProcessedId; scheduleInboxAck(maxProcessedId); }
       if (isUserScrolledUp && newForActiveChat > 0) unreadBelowCount += newForActiveChat;
+      if (msgOrEditSeen) noteMessageOrEditActivity(true);
       if (gotNew) {
         state.lastActivityAt = Date.now();
         saveState();
@@ -2800,8 +2861,10 @@
         return;
       }
       streamPausedForHidden = false;
+      sseFallbackMode = false;
+      clearFallbackPoll();
       if (typeof EventSource === "undefined") {
-        scheduleFallbackPoll();
+        switchToFallbackPolling();
         return;
       }
       const relay = (state.relayUrl || DEFAULT_RELAY_URL).trim().replace(/\/+$/, "");
@@ -2814,7 +2877,6 @@
       try {
         es = new EventSource(url);
       } catch (_) {
-        scheduleFallbackPoll();
         scheduleStreamReconnect();
         return;
       }
@@ -2826,6 +2888,7 @@
         streamConnected = true;
         streamReconnectAttempt = 0;
         clearFallbackPoll();
+        armIdleToPollTimer();
         updatePollBadge();
         void flushOutboxRetries(true);
         if (runCatchUp) {
@@ -2869,8 +2932,11 @@
           updatePollBadge();
           return;
         }
-        scheduleFallbackPoll();
-        scheduleStreamReconnect();
+        if (sseFallbackMode) {
+          scheduleFallbackPoll();
+        } else {
+          scheduleStreamReconnect();
+        }
       };
     }
 
@@ -2882,7 +2948,9 @@
         closeEventStream(false);
         return;
       }
-      if (!eventSource && !streamReconnectTimer) {
+      if (sseFallbackMode) {
+        scheduleFallbackPoll();
+      } else if (!eventSource && !streamReconnectTimer) {
         connectEventStream(false);
       }
       updatePollBadge();
@@ -4969,10 +5037,14 @@
         const others = items.filter(p => p && p.type !== "peer_key");
         const ordered = [...peerKeys, ...others];
 
-        let gotNew = false, newForActiveChat = 0, activeChatMutated = false, maxProcessedId = state.lastPollId;
+        let gotNew = false, newForActiveChat = 0, activeChatMutated = false, msgOrEditSeen = false, maxProcessedId = state.lastPollId;
         for (const pkt of ordered) {
+          const isMsgOrEdit = pkt && (pkt.type === "chat" || pkt.type === "group_chat" || pkt.type === "msg_edit" || pkt.type === "msg_del_all");
           const r = await processDecodedPacket(pkt);
-          if (r.gotNew) gotNew = true;
+          if (r.gotNew) {
+            gotNew = true;
+            if (isMsgOrEdit) msgOrEditSeen = true;
+          }
           newForActiveChat += r.newForActiveChat;
           if (r.activeChatMutated) activeChatMutated = true;
           if (pkt.id > maxProcessedId) maxProcessedId = pkt.id;
@@ -4988,6 +5060,7 @@
         }
         state.lastPollId = maxProcessedId; scheduleInboxAck(maxProcessedId);
         if (isUserScrolledUp && newForActiveChat > 0) unreadBelowCount += newForActiveChat;
+        if (msgOrEditSeen) noteMessageOrEditActivity(true);
         if (gotNew) {
           state.lastActivityAt = Date.now();
           saveState();
@@ -5135,6 +5208,7 @@
       cancelEditTarget(true); keepComposerFocused();
       if (!msg) return true;
       const serial = bumpSyncSerial(state); msg.text = trimmed; msg.edited = true; msg.editSerial = serial;
+      noteMessageOrEditActivity(true);
       saveState(); renderChat();
       const editTargets = kind === "friend" ? [normalizeId(chatId)] : (state.groups[chatId]?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(state.groups[chatId]?.banned || []).map(normalizeId).includes(id));
       for (const targetId of editTargets) {
@@ -5296,6 +5370,9 @@
       const buttons = [
         { label: "Reply", variant: "secondary", onClick: () => setReplyTarget(msg) }
       ];
+      if (canEditOrDeleteAll && !hasImgs && !(msg.audio || msg.hasAudio)) {
+        buttons.push({ label: "Edit", variant: "secondary", onClick: () => startEditTarget(msg) });
+      }
       if (!msg.deletedForAll && msg.text) {
         buttons.push({
           label: "Copy Message",
@@ -5335,6 +5412,33 @@
             renderChatsList();
           }
         },
+        ...(canEditOrDeleteAll ? [{
+          label: "Delete for all", variant: "danger",
+          onClick: async () => {
+            const chatKind = activeChat?.kind;
+            const chatId = activeChat?.id;
+            const msgs = chatKind && chatId ? getMessages(chatKind, chatId) : [];
+            const target = msgs.find(m => String(m.id) === String(msg.id)) || msg;
+            const serial = bumpSyncSerial(state);
+            recordTombstone(state, "msg", target.id, serial);
+            await purgeMessageMediaFromStorage(state.me.id, target);
+            target.deletedForAll = true;
+            target.text = "This message was deleted";
+            noteMessageOrEditActivity(true);
+            saveState();
+            renderChat();
+            renderChatsList();
+            const targets = chatKind === "friend"
+              ? [normalizeId(chatId)]
+              : (state.groups[chatId]?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(state.groups[chatId]?.banned || []).map(normalizeId).includes(id));
+            for (const targetId of targets) {
+              const payload = { type: "msg_del_all", from: state.me.id, to: targetId, group_id: chatKind === "group" ? chatId : undefined, msg_id: target.id, sync_serial: serial };
+              const res = await postSignal(payload);
+              if (!res.ok) state.outboxRetries.push({ payload, attempts: 0 });
+            }
+            saveState();
+          }
+        }] : []),
         {
           label: "Clear Chat",
           variant: "danger",
@@ -5707,6 +5811,7 @@
         replyTo: currentReply, edited: false, deletedForAll: false, deletedForMe: false, editSerial: Number(state.syncSerial || 0), ts
       };
       await persistMessageMedia(state.me.id, msgObj); appendMessageUnique(msgs, msgObj);
+      noteMessageOrEditActivity(true);
       state.lastActivityAt = Date.now(); saveState();
       // FIX: Only re-render the active chat view on send (avoids hidden list DOM churn and keyboard flicker).
       renderChat();
@@ -6494,7 +6599,7 @@
       renderAll();
       if (!state) { openAccountModal(false); return; }
       if (!state.hasSetName || !(state.me.name || "").trim()) { openFirstTimeNameModal(); return; }
-      connectEventStream(true); void registerPeerOnRelay().then(() => flushOutboxRetries(true));
+      lastMsgActivityAt = Number(state.lastActivityAt || Date.now()); armIdleToPollTimer(); connectEventStream(true); void registerPeerOnRelay().then(() => flushOutboxRetries(true));
     }
     registerBackgroundInterval(() => { if (state && !document.hidden && !isPinModalOpen()) { void flushOutboxRetries(false); } }, OUTBOX_RETRY_INTERVAL_MS);
     registerBackgroundInterval(() => {
@@ -6502,10 +6607,16 @@
       if (pendingDecryptQueue.length > 0) {
         void pollRelay();
       }
-      if (!eventSource || eventSource.readyState === EventSource.CLOSED) {
+      if ((Date.now() - lastMsgActivityAt) >= IDLE_TO_POLL_MS) {
+        if (!sseFallbackMode) switchToFallbackPolling();
+        return;
+      }
+      if (sseFallbackMode) {
+        if (!fallbackPollTimer) scheduleFallbackPoll();
+        return;
+      }
+      if (!eventSource && !streamReconnectTimer) {
         connectEventStream(true);
-      } else if (!streamConnected) {
-        scheduleFallbackPoll();
       }
     }, 3000);
     registerBackgroundInterval(() => { if (state) updateChatSyncUi(); }, 1000);
@@ -6521,7 +6632,7 @@
         streamPausedForHidden = false;
         markActive();
         void flushOutboxRetries(true);
-        if (!isPinModalOpen()) connectEventStream(true);
+        if (!isPinModalOpen()) { if ((Date.now() - lastMsgActivityAt) >= IDLE_TO_POLL_MS) switchToFallbackPolling(); else { armIdleToPollTimer(); connectEventStream(true); } }
       }
     });
     window.addEventListener("beforeunload", () => { clearLocalTypingState(false); });
