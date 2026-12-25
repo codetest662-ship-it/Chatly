@@ -2690,7 +2690,12 @@
         badge.textContent = "SSE: Live";
         return;
       }
-      badge.textContent = streamReconnectAttempt > 0 ? `Retry #${streamReconnectAttempt}` : "SSE: Conn";
+      const qLen = Array.isArray(state?.outboxRetries) ? state.outboxRetries.length : 0;
+      if (qLen > 0) {
+        badge.textContent = `Retry (${qLen})`;
+      } else {
+        badge.textContent = streamReconnectAttempt > 0 ? `Retry #${streamReconnectAttempt}` : "SSE: Conn";
+      }
     }
 
     function clearFallbackPoll() {
@@ -2932,8 +2937,8 @@
           updatePollBadge();
           return;
         }
-        if (sseFallbackMode) {
-          scheduleFallbackPoll();
+        if (sseFallbackMode || streamReconnectAttempt >= 2) {
+          switchToFallbackPolling();
         } else {
           scheduleStreamReconnect();
         }
@@ -2961,17 +2966,25 @@
       try { return await fetch(url, { ...options, signal: controller.signal }); }
       finally { clearTimeout(timer); }
     }
+    let lastRelayError = "";
     async function postJson(path, payload) {
       const relay = ((state && state.relayUrl) || DEFAULT_RELAY_URL).trim();
       if (!relay) return { ok: false, status: 0, error: "Relay URL missing", data: {} };
       const url = relay.replace(/\/+$/, "") + path;
+      const timeoutMs = (path === "/signal" || path === "/batch_signal" || path === "/register_peer") ? 18000 : 12000;
       try {
-        const res = await fetchWithTimeout(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }, 6000);
+        const res = await fetchWithTimeout(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }, timeoutMs);
         let data = {};
         try { data = await res.json(); } catch (_) { }
+        if (res.ok) {
+          lastRelayError = "";
+        } else {
+          lastRelayError = data.error || `HTTP ${res.status}`;
+        }
         return { ok: res.ok, status: res.status, error: data.error || "", data };
       } catch (err) {
         const msg = err?.name === "AbortError" ? "Relay timed out (cold start?)" : (err?.message || "Network error");
+        lastRelayError = msg;
         return { ok: false, status: 0, error: msg, data: {} };
       }
     }
@@ -3051,20 +3064,28 @@
       }
       return null;
     }
-    async function ensurePeerPublicKey(peerId, waitMs = 900) {
+    async function ensurePeerPublicKey(peerId, waitMs = 4500) {
       peerId = normalizeId(peerId);
       let key = await loadPeerPublicKey(peerId);
       if (key) return key;
+      await registerPeerOnRelay();
       await publishMyPublicKey(peerId, true);
       const until = Date.now() + waitMs;
+      let lastPollAt = 0;
       while (Date.now() < until) {
         key = await loadPeerPublicKey(peerId);
         if (key) return key;
-        await new Promise(resolve => setTimeout(resolve, 120));
+        if (Date.now() - lastPollAt > 900) {
+          lastPollAt = Date.now();
+          await pollRelay();
+          key = await loadPeerPublicKey(peerId);
+          if (key) return key;
+        }
+        await new Promise(resolve => setTimeout(resolve, 180));
       }
       throw new Error(`Could not establish encrypted connection with ${peerId}.`);
     }
-    async function derivePeerMessageKey(peerId, waitMs = 900) {
+    async function derivePeerMessageKey(peerId, waitMs = 4500) {
       peerId = normalizeId(peerId);
       if (derivedMessageKeys.has(peerId)) return derivedMessageKeys.get(peerId);
       const [identity, publicKey] = await Promise.all([getLocalE2EEIdentity(), ensurePeerPublicKey(peerId, waitMs)]);
@@ -3159,7 +3180,7 @@
       const remaining = [];
       let changed = false;
       for (const item of state.outboxRetries) {
-        if (!item || Number(item.attempts || 0) >= 8) continue;
+        if (!item || Number(item.attempts || 0) >= 25) continue;
         try {
           const payload = { ...item.payload };
           if (normalizeId(payload.to) === normalizeId(state.me.id)) { changed = true; continue; }
@@ -4656,7 +4677,8 @@
       if (["chat", "group_chat", "msg_edit", "group_history_sync", "chat_data_response"].includes(pkt.type)) {
         try { pkt = await decryptIncomingPacket(pkt); }
         catch (_) {
-          if (Number(pkt._retryCount || 0) < 10) pendingDecryptQueue.push({ ...pkt, _retryCount: Number(pkt._retryCount || 0) + 1 });
+          void publishMyPublicKey(fromId, true);
+          if (Number(pkt._retryCount || 0) < 25) pendingDecryptQueue.push({ ...pkt, _retryCount: Number(pkt._retryCount || 0) + 1 });
           return { gotNew: false, newForActiveChat: 0, activeChatMutated: false };
         }
       }
@@ -5823,10 +5845,22 @@
         const peerId = normalizeId(activeChat.id);
         const basePayload = { type: "chat", msg_id: msgId, from: state.me.id, from_name: getDisplayName(state.me.id), to: peerId, sync_serial: Number(state.syncSerial || 0), ts };
         try {
-          const encrypted = await encryptChatlyObject(peerId, plaintextObj, 3500);
-          const res = await postSignal({ ...basePayload, text: encrypted });
-          if (!res.ok) { state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj, attempts: 0 }); saveState(); }
-        } catch (_) { state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj, attempts: 0 }); saveState(); }
+          const encrypted = await encryptChatlyObject(peerId, plaintextObj, 5000);
+          let res = await postSignal({ ...basePayload, text: encrypted });
+          if (!res.ok) {
+            await registerPeerOnRelay();
+            res = await postSignal({ ...basePayload, text: encrypted });
+          }
+          if (!res.ok) {
+            state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj, attempts: 0 });
+            saveState();
+            showToast("Queued to Retry", res.error || "Relay unreachable — will retry automatically.");
+          }
+        } catch (err) {
+          state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj, attempts: 0 });
+          saveState();
+          showToast("Key Exchange Pending", err?.message || "Queued message — retrying...");
+        }
       } else {
         const g = state.groups[activeChat.id];
         const memberTargets = (g?.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
