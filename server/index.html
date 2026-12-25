@@ -1122,6 +1122,229 @@
     }
     .viewer-counter.visible { display: block; }
 
+
+    /* Light Mode Theme */
+    body.light-mode {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-2: #f8fafc;
+      --border: rgba(15, 23, 42, 0.11);
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.12);
+    }
+    body.light-mode .bubble.them {
+      background: #ffffff;
+      color: #0f172a;
+      border-color: rgba(15, 23, 42, 0.12);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+    body.light-mode .bubble.them .sender-label {
+      color: #2563eb;
+    }
+    body.light-mode .bubble.them .voice-bar {
+      background: rgba(15, 23, 42, 0.18);
+    }
+    body.light-mode .reply-quote {
+      background: rgba(15, 23, 42, 0.06);
+      border-left-color: rgba(15, 23, 42, 0.35);
+    }
+    body.light-mode .bubble.me .reply-quote {
+      background: rgba(255, 255, 255, 0.2);
+      border-left-color: rgba(255, 255, 255, 0.85);
+    }
+    body.light-mode .plus-btn {
+      color: var(--text);
+    }
+    body.light-mode .poll-pill {
+      color: #1d4ed8;
+    }
+    body.light-mode .toast-banner {
+      background: #1e293b;
+    }
+    body.light-mode .id-box {
+      border-color: rgba(15, 23, 42, 0.22);
+    }
+    body.light-mode .pin-eye-btn:hover,
+    body.light-mode .pin-eye-btn.active {
+      background: rgba(15, 23, 42, 0.08);
+    }
+    body.light-mode .seen-label {
+      color: #2563eb;
+    }
+    body.light-mode .system-msg-pill {
+      background: rgba(255, 255, 255, 0.86);
+      color: #334155;
+      border-color: rgba(15, 23, 42, 0.14);
+    }
+    body.light-mode .chat-bg-overlay {
+      background: rgba(241, 245, 249, 0.28);
+    }
+
+    /* Avatars */
+    .avatar-circle {
+      border-radius: 999px;
+      display: inline-grid;
+      place-items: center;
+      font-weight: 800;
+      color: #ffffff;
+      background: linear-gradient(135deg, #4f8cff, #7c5cff);
+      overflow: hidden;
+      flex-shrink: 0;
+      object-fit: cover;
+      cursor: pointer;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      text-transform: uppercase;
+      user-select: none;
+    }
+    .avatar-circle img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .avatar-xs { width: 28px; height: 28px; font-size: 12px; }
+    .avatar-sm { width: 34px; height: 34px; font-size: 14px; }
+    .avatar-md { width: 42px; height: 42px; font-size: 16px; }
+    .avatar-lg { width: 72px; height: 72px; font-size: 28px; }
+    .avatar-xl { width: 112px; height: 112px; font-size: 44px; border-width: 2px; }
+
+    /* Message rows with side avatar */
+    .msg-row {
+      display: flex;
+      align-items: flex-end;
+      gap: 7px;
+      max-width: 88%;
+    }
+    .bubble-wrap.me .msg-row {
+      flex-direction: row-reverse;
+      align-self: flex-end;
+    }
+    .bubble-wrap.them .msg-row {
+      flex-direction: row;
+      align-self: flex-start;
+    }
+    .msg-row .bubble {
+      max-width: 100%;
+    }
+
+    /* System message pill */
+    .system-msg-wrap {
+      display: flex;
+      justify-content: center;
+      margin: 4px 0;
+    }
+    .system-msg-pill {
+      background: rgba(19, 26, 38, 0.78);
+      backdrop-filter: blur(6px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      color: #dbeafe;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      text-align: center;
+      max-width: 90%;
+    }
+
+    /* Chat background layer */
+    .messages-wrap {
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      transition: background 0.25s ease;
+    }
+    .messages {
+      position: relative;
+      z-index: 1;
+    }
+    .chat-bg-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: rgba(11, 15, 23, 0.18);
+      z-index: 0;
+      display: none;
+    }
+    .messages-wrap.has-custom-bg .chat-bg-overlay {
+      display: block;
+    }
+
+    /* Background Library Grid */
+    .bg-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      max-height: 46dvh;
+      overflow-y: auto;
+      padding: 2px;
+    }
+    .bg-swatch {
+      position: relative;
+      aspect-ratio: 3 / 4;
+      border-radius: 12px;
+      border: 2px solid var(--border);
+      cursor: pointer;
+      overflow: hidden;
+      display: flex;
+      align-items: flex-end;
+      padding: 6px;
+      transition: transform 0.12s ease, border-color 0.15s ease;
+    }
+    .bg-swatch:active {
+      transform: scale(0.97);
+    }
+    .bg-swatch.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+    .bg-swatch-label {
+      font-size: 10px;
+      font-weight: 700;
+      color: #fff;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85);
+      background: rgba(0, 0, 0, 0.38);
+      padding: 2px 5px;
+      border-radius: 6px;
+      max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Profile Info Card inside modal */
+    .profile-hero {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 8px;
+      padding: 12px 6px 6px;
+    }
+    .profile-bio-box {
+      width: 100%;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 13px;
+      color: var(--text);
+      line-height: 1.45;
+      white-space: pre-wrap;
+      word-break: break-word;
+      text-align: left;
+    }
+    .profile-edit-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .image-viewer-forward.hidden-for-pfp {
+      display: none !important;
+    }
+
   </style>
 </head>
 
@@ -1145,6 +1368,7 @@
         </div>
       </div>
       <div class="header-actions">
+        <button class="btn secondary" id="themeToggleBtn" type="button" title="Toggle light/dark mode" style="padding:7px 9px;">☀️</button>
         <span class="poll-pill" id="pollBadge">Poll: 1s</span>
         <button class="btn secondary" id="syncNowBtn" style="padding:7px 9px;">Sync</button>
         <button class="btn ok" id="reconnectBtn" style="padding:7px 9px;">Reconnect</button>
@@ -1174,6 +1398,7 @@
           <div class="chat-topbar">
             <div class="chat-topbar-left">
               <button class="btn secondary" id="backToChatsBtn" style="padding:6px 10px;">←</button>
+              <div id="chatHeaderAvatar" class="avatar-circle avatar-sm" title="View profile"></div>
               <div style="min-width:0;">
                 <div id="chatTitle"
                   style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
@@ -1201,7 +1426,8 @@
             style="display:none;background:rgba(79,140,255,0.14);border-color:rgba(79,140,255,0.35);color:#dbeafe;">
           </div>
 
-          <div class="messages-wrap">
+          <div class="messages-wrap" id="messagesWrap">
+            <div class="chat-bg-overlay"></div>
             <div class="messages" id="messagesBox"></div>
             <button class="scroll-down-btn" id="scrollDownBtn" type="button">↓ Bottom <span id="unreadBelowCount"
                 style="display:none;"></span></button>
@@ -1317,8 +1543,25 @@
 
       <section class="panel" id="profileTab">
         <div class="card">
-          <div class="between" style="margin-bottom:6px;">
+          <div class="between" style="margin-bottom:10px;">
             <h3 style="margin:0;">Your Profile</h3>
+            <button class="btn secondary" id="themeToggleProfileBtn" type="button" style="padding:6px 10px;font-size:12px;">☀️ Light Mode</button>
+          </div>
+          <div class="profile-edit-row">
+            <div id="myProfileAvatar" class="avatar-circle avatar-lg" title="Tap to preview"></div>
+            <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;">
+              <input type="file" id="myPfpFileInput" accept="image/*" style="display:none;" />
+              <div class="row">
+                <button class="btn secondary" id="changeMyPfpBtn" type="button" style="padding:7px 11px;">Change Photo</button>
+                <button class="btn danger" id="removeMyPfpBtn" type="button" style="padding:7px 10px;">Reset</button>
+              </div>
+              <div class="small-note">Max size: 5 MB. Stored locally on both devices.</div>
+            </div>
+          </div>
+          <label for="bioInput">Bio</label>
+          <div class="row" style="margin-bottom:10px;align-items:flex-start;">
+            <textarea id="bioInput" rows="2" maxlength="200" placeholder="Write a short bio..." style="resize:none;"></textarea>
+            <button class="btn" id="saveBioBtn" type="button">Save</button>
           </div>
           <label for="nameInput">Display Name (Required)</label>
           <div class="row" style="margin-bottom:10px;">
@@ -1360,6 +1603,47 @@
         </div>
       </section>
     </main>
+  </div>
+
+
+  <input type="file" id="groupPfpFileInput" accept="image/*" style="display:none;" />
+  <input type="file" id="chatBgFileInput" accept="image/*" style="display:none;" />
+
+  <!-- Chat Background Library Modal -->
+  <div class="modal-backdrop" id="bgPickerModal" style="z-index:115;">
+    <div class="modal-card" style="max-width:460px;">
+      <div class="between">
+        <h3>Chat Background</h3>
+        <button class="btn secondary" id="closeBgPickerModalBtn" type="button" style="padding:5px 10px;">✕</button>
+      </div>
+      <div class="small-note">Changing the background updates it for everyone in this chat. Custom images must be below 5 MB.</div>
+      <div class="row">
+        <button class="btn" id="uploadCustomBgBtn" type="button" style="flex:1;">Choose from Device (&lt;5 MB)</button>
+        <button class="btn secondary" id="resetDefaultBgBtn" type="button">Default</button>
+      </div>
+      <div class="account-section-label">15 Default Backgrounds</div>
+      <div class="bg-grid" id="bgLibraryGrid"></div>
+    </div>
+  </div>
+
+  <!-- User Profile Info Modal -->
+  <div class="modal-backdrop" id="userProfileModal" style="z-index:118;">
+    <div class="modal-card" style="max-width:380px;">
+      <div class="between">
+        <h3 id="userProfileModalTitle">Profile</h3>
+        <button class="btn secondary" id="closeUserProfileModalBtn" type="button" style="padding:5px 10px;">✕</button>
+      </div>
+      <div class="profile-hero">
+        <div id="userProfileAvatarBig" class="avatar-circle avatar-xl" title="Tap to view full photo"></div>
+        <div id="userProfileName" style="font-size:20px;font-weight:800;"></div>
+        <div id="userProfileId" class="small-note" style="font-family:monospace;"></div>
+      </div>
+      <div>
+        <div class="account-section-label" style="margin-top:4px;">Bio</div>
+        <div class="profile-bio-box" id="userProfileBio">No bio yet.</div>
+      </div>
+      <div id="userProfileActions" class="row" style="justify-content:flex-end;margin-top:6px;"></div>
+    </div>
   </div>
 
   <!-- Chat Media Gallery Modal -->
@@ -1563,6 +1847,28 @@
     const PRIVATE_IDB_NAME = "chatly_private_db";
     const PRIVATE_IDB_VERSION = 1;
     const RECYCLE_BIN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+    const THEME_STORAGE_KEY = "chatly_theme_v1";
+    const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+
+    const DEFAULT_BACKGROUNDS = [
+      { id: "aurora", name: "Aurora Borealis", css: "radial-gradient(circle at 20% 20%, rgba(16,185,129,0.55), transparent 45%), radial-gradient(circle at 80% 30%, rgba(56,189,248,0.5), transparent 50%), radial-gradient(circle at 50% 85%, rgba(139,92,246,0.5), transparent 50%), linear-gradient(160deg, #06131f 0%, #0b192c 100%)" },
+      { id: "sunset", name: "Sunset Boulevard", css: "linear-gradient(160deg, #ff6b6b 0%, #f06595 35%, #845ef7 70%, #1e1b4b 100%)" },
+      { id: "ocean", name: "Deep Ocean", css: "radial-gradient(circle at 30% 15%, rgba(56,189,248,0.4), transparent 50%), linear-gradient(180deg, #082f49 0%, #0c4a6e 45%, #020617 100%)" },
+      { id: "emerald", name: "Emerald Mist", css: "radial-gradient(circle at 80% 15%, rgba(52,211,153,0.45), transparent 45%), linear-gradient(160deg, #022c22 0%, #064e3b 50%, #0f172a 100%)" },
+      { id: "lavender", name: "Lavender Dream", css: "linear-gradient(135deg, #c4b5fd 0%, #a78bfa 30%, #818cf8 65%, #312e81 100%)" },
+      { id: "crimson", name: "Crimson Dusk", css: "radial-gradient(circle at 70% 25%, rgba(244,63,94,0.5), transparent 45%), linear-gradient(160deg, #450a0a 0%, #881337 45%, #0f172a 100%)" },
+      { id: "cyber", name: "Cyber Neon", css: "radial-gradient(circle at 15% 80%, rgba(236,72,153,0.45), transparent 45%), radial-gradient(circle at 85% 20%, rgba(34,211,238,0.45), transparent 45%), linear-gradient(145deg, #090d16 0%, #17153b 100%)" },
+      { id: "golden", name: "Golden Hour", css: "linear-gradient(155deg, #f59e0b 0%, #ea580c 42%, #7c2d12 78%, #1c1917 100%)" },
+      { id: "nordic", name: "Nordic Frost", css: "linear-gradient(145deg, #e0f2fe 0%, #7dd3fc 35%, #38bdf8 65%, #0369a1 100%)" },
+      { id: "cosmic", name: "Cosmic Nebula", css: "radial-gradient(circle at 25% 30%, rgba(168,85,247,0.55), transparent 42%), radial-gradient(circle at 75% 70%, rgba(59,130,246,0.5), transparent 42%), radial-gradient(circle at 50% 50%, rgba(236,72,153,0.35), transparent 55%), #050814" },
+      { id: "sakura", name: "Sakura Bloom", css: "linear-gradient(150deg, #fce7f3 0%, #f9a8d4 38%, #f472b6 72%, #831843 100%)" },
+      { id: "forest", name: "Pine Canopy", css: "radial-gradient(circle at 50% 10%, rgba(132,204,22,0.32), transparent 50%), linear-gradient(180deg, #14532d 0%, #052e16 65%, #090d0b 100%)" },
+      { id: "sand", name: "Desert Dune", css: "linear-gradient(160deg, #fde68a 0%, #f59e0b 38%, #b45309 74%, #451a03 100%)" },
+      { id: "midnight", name: "Midnight Grid", css: "linear-gradient(rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.06) 1px, transparent 1px), linear-gradient(160deg, #0f172a 0%, #1e293b 100%)" },
+      { id: "mint", name: "Fresh Mint", css: "linear-gradient(145deg, #d1fae5 0%, #6ee7b7 38%, #10b981 74%, #065f46 100%)" }
+    ];
+
     const REMOTE_RELAY_URL = "https://chatly-v555.onrender.com";
     const DEFAULT_RELAY_URL = (location.hostname === "127.0.0.1" || location.hostname === "localhost") && location.port
       ? `${location.protocol}//${location.hostname}:${location.port}`
@@ -1643,7 +1949,7 @@
       const cleanId = normalizeId(id);
       const cleanName = (name || "").trim();
       return {
-        me: { id: cleanId, name: cleanName },
+        me: { id: cleanId, name: cleanName, bio: "", avatar: null },
         hasSetName: Boolean(hasSetName && cleanName),
         relayUrl: DEFAULT_RELAY_URL,
         relayBootId: null,
@@ -1664,7 +1970,8 @@
         lockedChats: {},
         unreadCounts: {},
         mutedUntil: {},
-        seenUpTo: {}
+        seenUpTo: {},
+        chatBackgrounds: {}
       };
     }
 
@@ -1673,7 +1980,7 @@
       const cleanName = (raw?.me?.name || "").trim();
       const chatPinHash = typeof raw?.chatPinHash === "string" ? raw.chatPinHash : "";
       return {
-        me: { id, name: cleanName },
+        me: { id, name: cleanName, bio: typeof raw?.me?.bio === "string" ? raw.me.bio : "", avatar: typeof raw?.me?.avatar === "string" ? raw.me.avatar : null },
         hasSetName: Boolean(cleanName),
         chatPinHash,
         relayUrl: raw?.relayUrl || DEFAULT_RELAY_URL,
@@ -1695,7 +2002,8 @@
         lockedChats: raw?.lockedChats || {},
         unreadCounts: raw?.unreadCounts || {},
         mutedUntil: raw?.mutedUntil || {},
-        seenUpTo: raw?.seenUpTo || {}
+        seenUpTo: raw?.seenUpTo || {},
+        chatBackgrounds: raw?.chatBackgrounds || {}
       };
     }
 
@@ -2632,6 +2940,339 @@
       if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
       el.style.display = "block"; el.className = `status-note${isErr ? " err" : ""}`; el.textContent = msg;
     }
+
+    /* ===== Theme (Light / Dark Mode) ===== */
+    function applyTheme(mode) {
+      const isLight = mode === "light";
+      document.body.classList.toggle("light-mode", isLight);
+      const hBtn = document.getElementById("themeToggleBtn");
+      const pBtn = document.getElementById("themeToggleProfileBtn");
+      if (hBtn) hBtn.textContent = isLight ? "🌙" : "☀️";
+      if (pBtn) pBtn.textContent = isLight ? "🌙 Dark Mode" : "☀️ Light Mode";
+      try { localStorage.setItem(THEME_STORAGE_KEY, isLight ? "light" : "dark"); } catch (_) { }
+    }
+    function toggleTheme() {
+      const next = document.body.classList.contains("light-mode") ? "dark" : "light";
+      applyTheme(next);
+    }
+    document.getElementById("themeToggleBtn")?.addEventListener("click", toggleTheme);
+    document.getElementById("themeToggleProfileBtn")?.addEventListener("click", toggleTheme);
+    try { applyTheme(localStorage.getItem(THEME_STORAGE_KEY) || "dark"); } catch (_) { }
+
+    /* ===== Avatar & Bio Helpers ===== */
+    function getAvatarLetter(nameOrId) {
+      const clean = String(nameOrId || "?").trim();
+      return (clean[0] || "?").toUpperCase();
+    }
+    function getAvatarSrcForUser(userId) {
+      if (!state) return null;
+      const id = normalizeId(userId);
+      if (id === state.me.id) return state.me.avatar || null;
+      return state.contacts?.[id]?.avatar || null;
+    }
+    function getBioForUser(userId) {
+      if (!state) return "";
+      const id = normalizeId(userId);
+      if (id === state.me.id) return state.me.bio || "";
+      return state.contacts?.[id]?.bio || "";
+    }
+    function getAvatarSrcForGroup(groupId) {
+      return state?.groups?.[groupId]?.avatar || null;
+    }
+    function populateAvatarElement(el, src, fallbackText) {
+      if (!el) return;
+      if (src && typeof src === "string") {
+        el.innerHTML = `<img src="${src}" alt="Avatar" />`;
+      } else {
+        el.textContent = getAvatarLetter(fallbackText);
+      }
+    }
+    function renderAvatarHtml(src, fallbackText, sizeClass = "avatar-sm", extraAttrs = "") {
+      if (src && typeof src === "string") {
+        return `<div class="avatar-circle ${sizeClass}" ${extraAttrs}><img src="${src}" alt="Avatar" /></div>`;
+      }
+      return `<div class="avatar-circle ${sizeClass}" ${extraAttrs}>${escapeHtml(getAvatarLetter(fallbackText))}</div>`;
+    }
+
+    let currentProfileModalData = { kind: null, id: null, avatar: null, name: "" };
+    function openProfilePreviewImage(src) {
+      if (!src) return;
+      openImageViewer(src, [src], { disableForward: true });
+    }
+    function openUserProfileModal(userId) {
+      if (!state) return;
+      const id = normalizeId(userId);
+      const name = getDisplayName(id);
+      const avatar = getAvatarSrcForUser(id);
+      const bio = getBioForUser(id);
+      currentProfileModalData = { kind: "friend", id, avatar, name };
+      document.getElementById("userProfileModalTitle").textContent = id === state.me.id ? "Your Profile" : "User Profile";
+      populateAvatarElement(document.getElementById("userProfileAvatarBig"), avatar, name);
+      document.getElementById("userProfileName").textContent = name;
+      document.getElementById("userProfileId").textContent = id;
+      document.getElementById("userProfileBio").textContent = bio ? bio : "No bio yet.";
+      const actions = document.getElementById("userProfileActions");
+      if (id !== state.me.id && state.contacts[id]?.state === "accepted" && !state.contacts[id]?.unfriended) {
+        actions.innerHTML = `<button class="btn" id="profileOpenChatBtn" type="button">Message</button>`;
+        document.getElementById("profileOpenChatBtn")?.addEventListener("click", () => {
+          document.getElementById("userProfileModal").classList.remove("active");
+          openChat("friend", id);
+        });
+      } else {
+        actions.innerHTML = "";
+      }
+      document.getElementById("userProfileModal").classList.add("active");
+    }
+    function openGroupProfileModal(groupId) {
+      if (!state) return;
+      const g = state.groups?.[groupId];
+      if (!g) return;
+      const avatar = g.avatar || null;
+      const isOwner = normalizeId(g.ownerId) === state.me.id;
+      currentProfileModalData = { kind: "group", id: groupId, avatar, name: g.name };
+      document.getElementById("userProfileModalTitle").textContent = "Group Profile";
+      populateAvatarElement(document.getElementById("userProfileAvatarBig"), avatar, g.name);
+      document.getElementById("userProfileName").textContent = g.name;
+      document.getElementById("userProfileId").textContent = `${(g.members || []).length} members · Owner: ${getDisplayName(g.ownerId)}`;
+      document.getElementById("userProfileBio").textContent = isOwner ? "You are the owner of this group. You can change the group photo below." : "Only the group owner can change the group photo.";
+      const actions = document.getElementById("userProfileActions");
+      if (isOwner) {
+        actions.innerHTML = `<button class="btn" id="groupChangePfpFromModalBtn" type="button">Change Group Photo</button>`;
+        document.getElementById("groupChangePfpFromModalBtn")?.addEventListener("click", () => {
+          document.getElementById("groupPfpFileInput").click();
+        });
+      } else {
+        actions.innerHTML = "";
+      }
+      document.getElementById("userProfileModal").classList.add("active");
+    }
+    document.getElementById("closeUserProfileModalBtn")?.addEventListener("click", () => {
+      document.getElementById("userProfileModal").classList.remove("active");
+    });
+    document.getElementById("userProfileAvatarBig")?.addEventListener("click", () => {
+      if (currentProfileModalData.avatar) {
+        openProfilePreviewImage(currentProfileModalData.avatar);
+      }
+    });
+
+    async function broadcastMyProfileUpdate(specificPeerId = null) {
+      if (!state) return;
+      const peers = specificPeerId
+        ? [normalizeId(specificPeerId)]
+        : Array.from(new Set([
+            ...Object.keys(state.contacts || {}).map(normalizeId),
+            ...Object.values(state.groups || {}).flatMap(g => (g.members || []).map(normalizeId))
+          ])).filter(id => id && id !== state.me.id);
+      for (const peerId of peers) {
+        try {
+          await postSignal({
+            type: "profile_update",
+            from: state.me.id,
+            from_name: getDisplayName(state.me.id),
+            to: peerId,
+            bio: state.me.bio || "",
+            avatar: state.me.avatar || null,
+            ts: Date.now()
+          });
+        } catch (_) { }
+      }
+    }
+
+    /* ===== Chat Background Helpers ===== */
+    function applyChatBackgroundToDom(chatKey) {
+      const wrap = document.getElementById("messagesWrap");
+      if (!wrap) return;
+      const bg = state?.chatBackgrounds?.[chatKey] || null;
+      if (!bg) {
+        wrap.style.background = "";
+        wrap.style.backgroundImage = "";
+        wrap.style.backgroundSize = "";
+        wrap.classList.remove("has-custom-bg");
+        return;
+      }
+      wrap.classList.add("has-custom-bg");
+      if (bg.kind === "preset") {
+        const preset = DEFAULT_BACKGROUNDS.find(p => p.id === bg.value);
+        if (preset) {
+          wrap.style.background = preset.css;
+          if (preset.id === "midnight") wrap.style.backgroundSize = "26px 26px, 26px 26px, auto";
+          else wrap.style.backgroundSize = "cover";
+        }
+      } else if (bg.kind === "custom" && bg.value) {
+        wrap.style.background = "";
+        wrap.style.backgroundImage = `url("${bg.value}")`;
+        wrap.style.backgroundSize = "cover";
+        wrap.style.backgroundPosition = "center";
+      } else {
+        wrap.classList.remove("has-custom-bg");
+      }
+    }
+
+    function addSystemMessageLocal(kind, chatId, text, msgId = null, ts = Date.now()) {
+      const msgs = getMessages(kind, chatId);
+      const id = msgId || ("SYS-" + Date.now() + "-" + Math.floor(Math.random() * 10000));
+      appendMessageUnique(msgs, {
+        id, from: state.me.id, fromName: getDisplayName(state.me.id), fromMe: true,
+        isSystem: true, text, ts: normalizeTs(ts)
+      });
+    }
+
+    async function setChatBackgroundForActiveChat(bgObj) {
+      if (!state || !activeChat) return;
+      const chatKey = getChatKey(activeChat.kind, activeChat.id);
+      if (!state.chatBackgrounds) state.chatBackgrounds = {};
+      if (!bgObj) delete state.chatBackgrounds[chatKey];
+      else state.chatBackgrounds[chatKey] = bgObj;
+      const who = getDisplayName(state.me.id);
+      const sysText = `${who} changed the background.`;
+      const sysId = "SYS-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
+      const ts = Date.now();
+      addSystemMessageLocal(activeChat.kind, activeChat.id, sysText, sysId, ts);
+      saveState();
+      renderChat();
+
+      const targets = activeChat.kind === "friend"
+        ? [normalizeId(activeChat.id)]
+        : (state.groups[activeChat.id]?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(state.groups[activeChat.id]?.banned || []).map(normalizeId).includes(id));
+
+      for (const peerId of targets) {
+        const basePayload = {
+          type: "chat_bg_update",
+          from: state.me.id,
+          from_name: who,
+          to: peerId,
+          group_id: activeChat.kind === "group" ? activeChat.id : undefined,
+          msg_id: sysId,
+          ts
+        };
+        try {
+          const encrypted = await encryptChatlyObject(peerId, { bg: bgObj || null, text: sysText }, 3500);
+          const res = await postSignal({ ...basePayload, text: encrypted });
+          if (!res.ok) state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj: { bg: bgObj || null, text: sysText }, attempts: 0 });
+        } catch (_) {
+          state.outboxRetries.push({ payload: basePayload, encryptFor: peerId, plaintextObj: { bg: bgObj || null, text: sysText }, attempts: 0 });
+        }
+      }
+      saveState();
+    }
+
+    function openBgPickerModal() {
+      if (!state || !activeChat) return;
+      const chatKey = getChatKey(activeChat.kind, activeChat.id);
+      const current = state.chatBackgrounds?.[chatKey] || null;
+      const grid = document.getElementById("bgLibraryGrid");
+      grid.innerHTML = DEFAULT_BACKGROUNDS.map(bg => {
+        const selected = current?.kind === "preset" && current.value === bg.id;
+        const sizeCss = bg.id === "midnight" ? "background-size: 16px 16px, 16px 16px, auto;" : "";
+        return `<div class="bg-swatch ${selected ? "selected" : ""}" data-bg-id="${bg.id}" style="background:${bg.css};${sizeCss}"><span class="bg-swatch-label">${escapeHtml(bg.name)}</span></div>`;
+      }).join("");
+      grid.querySelectorAll(".bg-swatch").forEach(el => {
+        el.addEventListener("click", async () => {
+          document.getElementById("bgPickerModal").classList.remove("active");
+          await setChatBackgroundForActiveChat({ kind: "preset", value: el.dataset.bgId });
+        });
+      });
+      document.getElementById("bgPickerModal").classList.add("active");
+    }
+
+    document.getElementById("closeBgPickerModalBtn")?.addEventListener("click", () => {
+      document.getElementById("bgPickerModal").classList.remove("active");
+    });
+    document.getElementById("resetDefaultBgBtn")?.addEventListener("click", async () => {
+      document.getElementById("bgPickerModal").classList.remove("active");
+      await setChatBackgroundForActiveChat(null);
+    });
+    document.getElementById("uploadCustomBgBtn")?.addEventListener("click", () => {
+      document.getElementById("chatBgFileInput").click();
+    });
+    document.getElementById("chatBgFileInput")?.addEventListener("change", async e => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file) return;
+      if (file.size >= MAX_UPLOAD_BYTES) {
+        alert("Background image must be below 5 MB.");
+        return;
+      }
+      try {
+        const dataUrl = await compressImageFile(file);
+        document.getElementById("bgPickerModal").classList.remove("active");
+        await setChatBackgroundForActiveChat({ kind: "custom", value: dataUrl });
+      } catch (err) {
+        alert("Could not load background image: " + (err?.message || err));
+      }
+    });
+
+    /* Profile photo & bio event listeners */
+    document.getElementById("changeMyPfpBtn")?.addEventListener("click", () => {
+      document.getElementById("myPfpFileInput").click();
+    });
+    document.getElementById("myPfpFileInput")?.addEventListener("change", async e => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file || !state) return;
+      if (file.size >= MAX_UPLOAD_BYTES) {
+        alert("Profile picture must be below 5 MB.");
+        return;
+      }
+      try {
+        const dataUrl = await compressImageFile(file);
+        state.me.avatar = dataUrl;
+        saveState();
+        renderAll();
+        setProfileStatusNote("Profile picture updated.");
+        void broadcastMyProfileUpdate();
+      } catch (err) {
+        alert("Could not process profile picture: " + (err?.message || err));
+      }
+    });
+    document.getElementById("removeMyPfpBtn")?.addEventListener("click", () => {
+      if (!state) return;
+      state.me.avatar = null;
+      saveState();
+      renderAll();
+      setProfileStatusNote("Profile picture reset to default letter.");
+      void broadcastMyProfileUpdate();
+    });
+    document.getElementById("myProfileAvatar")?.addEventListener("click", () => {
+      if (state?.me?.avatar) openProfilePreviewImage(state.me.avatar);
+    });
+    document.getElementById("saveBioBtn")?.addEventListener("click", () => {
+      if (!state) return;
+      const bio = (document.getElementById("bioInput").value || "").trim().slice(0, 200);
+      state.me.bio = bio;
+      saveState();
+      renderProfile();
+      setProfileStatusNote("Bio saved.");
+      void broadcastMyProfileUpdate();
+    });
+    document.getElementById("groupPfpFileInput")?.addEventListener("change", async e => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (!file || !state || !activeChat || activeChat.kind !== "group") return;
+      const g = state.groups[activeChat.id];
+      if (!g || normalizeId(g.ownerId) !== state.me.id) {
+        alert("Only the group owner can change the group photo.");
+        return;
+      }
+      if (file.size >= MAX_UPLOAD_BYTES) {
+        alert("Group profile picture must be below 5 MB.");
+        return;
+      }
+      try {
+        const dataUrl = await compressImageFile(file);
+        g.avatar = dataUrl;
+        saveState();
+        renderAll();
+        if (document.getElementById("userProfileModal").classList.contains("active")) {
+          openGroupProfileModal(g.id);
+        }
+        await broadcastGroupUpdate(g);
+        showToast("Group Photo", "Group profile picture updated.");
+      } catch (err) {
+        alert("Could not process group photo: " + (err?.message || err));
+      }
+    });
+
     function escapeHtml(str) { return String(str || "").replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m])); }
     function getDisplayName(userId) {
       const id = normalizeId(userId);
@@ -2803,7 +3444,11 @@
     }
     async function decryptIncomingPacket(pkt) {
       const copy = { ...pkt };
-      if (copy.type === "chat" || copy.type === "msg_edit" || copy.type === "group_chat") {
+      if (copy.type === "chat_bg_update") {
+        const decoded = await decryptChatlyObject(copy.from, copy.text || "");
+        copy.bg = decoded.bg || null;
+        copy.text = decoded.text || "";
+      } else if (copy.type === "chat" || copy.type === "msg_edit" || copy.type === "group_chat") {
         const decoded = await decryptChatlyObject(copy.from, copy.text || "");
         if (copy.type === "msg_edit") copy.text = decoded.text || "";
         else {
@@ -3680,7 +4325,8 @@
       renderViewerSlides(idx, viewerOpenSeq);
     }
 
-    function openImageViewer(src, gallery = null) {
+    function openImageViewer(src, gallery = null, options = {}) {
+      forwardImageViewerBtn.classList.toggle("hidden-for-pfp", Boolean(options && options.disableForward));
       clearGalleryAnimTimer();
       viewerOpenSeq += 1;
       const seq = viewerOpenSeq;
@@ -4208,12 +4854,21 @@
       const pktSerial = Number(pkt.sync_serial || 0);
       let gotNew = false, newForActiveChat = 0, activeChatMutated = false;
 
+      if (pkt.type === "profile_update") {
+        if (!state.contacts[fromId]) state.contacts[fromId] = { id: fromId, name: pkt.from_name || fromId, state: "accepted" };
+        if (pkt.from_name) state.contacts[fromId].name = pkt.from_name;
+        if (typeof pkt.bio === "string") state.contacts[fromId].bio = pkt.bio;
+        if (pkt.avatar !== undefined) state.contacts[fromId].avatar = pkt.avatar || null;
+        gotNew = true;
+        if (activeChat && ((activeChat.kind === "friend" && normalizeId(activeChat.id) === fromId) || activeChat.kind === "group")) activeChatMutated = true;
+        return { gotNew, newForActiveChat: 0, activeChatMutated };
+      }
       if (pkt.type === "peer_key") {
         try { await receivePeerPublicKey(fromId, pkt.public_key); } catch (_) { }
         return { gotNew: false, newForActiveChat: 0, activeChatMutated: false };
       }
 
-      if (["chat", "group_chat", "msg_edit", "group_history_sync", "chat_data_response"].includes(pkt.type)) {
+      if (["chat", "group_chat", "msg_edit", "group_history_sync", "chat_data_response", "chat_bg_update"].includes(pkt.type)) {
         try { pkt = await decryptIncomingPacket(pkt); }
         catch (_) {
           if (Number(pkt._retryCount || 0) < 10) pendingDecryptQueue.push({ ...pkt, _retryCount: Number(pkt._retryCount || 0) + 1 });
@@ -4221,7 +4876,18 @@
         }
       }
 
-      if (pkt.type === "account_transfer_req") {
+      if (pkt.type === "chat_bg_update") {
+        const chatId = pkt.group_id ? pkt.group_id : fromId;
+        const kind = pkt.group_id ? "group" : "friend";
+        const chatKey = getChatKey(kind, chatId);
+        if (!state.chatBackgrounds) state.chatBackgrounds = {};
+        if (!pkt.bg) delete state.chatBackgrounds[chatKey];
+        else state.chatBackgrounds[chatKey] = pkt.bg;
+        const sysText = pkt.text || `${pkt.from_name || getDisplayName(fromId)} changed the background.`;
+        addSystemMessageLocal(kind, chatId, sysText, pkt.msg_id, pkt.ts);
+        gotNew = true;
+        if (activeChat && getChatKey(activeChat.kind, activeChat.id) === chatKey) activeChatMutated = true;
+      } else if (pkt.type === "account_transfer_req") {
         const reqId = String(pkt.req_id || `TRF-${fromId}-${Date.now()}`);
         if (!state.transferRequests) state.transferRequests = {};
         if (!state.transferRequests[reqId]) {
@@ -4379,6 +5045,7 @@
           state.groups[gid] = g; delete state.hiddenChats[getChatKey("group", gid)]; gotNew = true;
         } else if (g) {
           if (pkt.name) g.name = pkt.name;
+          if (pkt.avatar !== undefined) g.avatar = pkt.avatar || null;
           if (nextMembers) g.members = nextMembers;
           if (nextBanned) g.banned = nextBanned;
           if (pkt.ownerId) g.ownerId = normalizeId(pkt.ownerId);
@@ -4651,7 +5318,7 @@
         const unread = Number(state.unreadCounts[chatKey] || 0); totalUnread += unread;
         const msgs = getMessages("friend", c.id).filter(m => !m.deletedForMe); const last = msgs[msgs.length - 1];
         const locked = Boolean(state.lockedChats?.[chatKey]);
-        rows.push({ kind: "friend", id: c.id, title: `${locked ? "🔒 " : ""}${getDisplayName(c.id)}`, unread, sub: locked ? "Locked chat (6-digit PIN)" : (c.blockedByMe ? "You have blocked this user!" : (c.blockedByThem ? "This user has blocked you!" : (last ? messagePreview(last) : "Tap to chat"))), ts: last ? normalizeTs(last.ts) : 0 });
+        rows.push({ kind: "friend", id: c.id, avatar: c.avatar || null, rawName: getDisplayName(c.id), title: `${locked ? "🔒 " : ""}${getDisplayName(c.id)}`, unread, sub: locked ? "Locked chat (6-digit PIN)" : (c.blockedByMe ? "You have blocked this user!" : (c.blockedByThem ? "This user has blocked you!" : (last ? messagePreview(last) : "Tap to chat"))), ts: last ? normalizeTs(last.ts) : 0 });
       });
       Object.values(state.groups).forEach(g => {
         if ((g.banned || []).includes(state.me.id) || !(g.members || []).includes(state.me.id)) return;
@@ -4659,7 +5326,7 @@
         const unread = Number(state.unreadCounts[chatKey] || 0); totalUnread += unread;
         const msgs = getMessages("group", g.id).filter(m => !m.deletedForMe); const last = msgs[msgs.length - 1];
         const locked = Boolean(state.lockedChats?.[chatKey]);
-        rows.push({ kind: "group", id: g.id, title: `${locked ? "🔒 " : ""}${g.name}`, unread, sub: locked ? "Locked chat (6-digit PIN)" : (last ? `${last.fromName || getDisplayName(last.from)}: ${messagePreview(last)}` : `${(g.members || []).length} members`), ts: last ? normalizeTs(last.ts) : 0 });
+        rows.push({ kind: "group", id: g.id, avatar: g.avatar || null, rawName: g.name, title: `${locked ? "🔒 " : ""}${g.name}`, unread, sub: locked ? "Locked chat (6-digit PIN)" : (last ? `${last.fromName || getDisplayName(last.from)}: ${messagePreview(last)}` : `${(g.members || []).length} members`), ts: last ? normalizeTs(last.ts) : 0 });
       });
       navBadge.style.display = totalUnread > 0 ? "inline-grid" : "none";
       if (totalUnread > 0) navBadge.textContent = String(totalUnread);
@@ -4667,10 +5334,18 @@
       if (!rows.length) { box.innerHTML = "No active chats yet. Add a friend or open a group."; return; }
       box.innerHTML = rows.map(r => `
         <div class="list-item" data-kind="${r.kind}" data-id="${escapeHtml(r.id)}">
-          <div style="min-width:0;"><div style="font-weight:700;font-size:14px;">${escapeHtml(r.title)}</div><div class="small-note" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.sub)}</div></div>
+          <div class="row" style="min-width:0;flex:1;">
+            ${renderAvatarHtml(r.avatar, r.rawName, "avatar-md", `data-pfp-kind="${r.kind}" data-pfp-id="${escapeHtml(r.id)}"`)}
+            <div style="min-width:0;"><div style="font-weight:700;font-size:14px;">${escapeHtml(r.title)}</div><div class="small-note" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.sub)}</div></div>
+          </div>
           <div class="row">${r.unread > 0 ? `<span class="red-badge">${r.unread}</span>` : ""}<span class="status-tag st-ok">${r.kind === "group" ? "Group" : "Chat"}</span></div>
         </div>
       `).join("");
+      box.querySelectorAll("[data-pfp-id]").forEach(av => av.addEventListener("click", e => {
+        e.stopPropagation();
+        if (av.dataset.pfpKind === "group") openGroupProfileModal(av.dataset.pfpId);
+        else openUserProfileModal(av.dataset.pfpId);
+      }));
       box.querySelectorAll(".list-item").forEach(el => el.addEventListener("click", () => openChat(el.dataset.kind, el.dataset.id)));
     }
 
@@ -4992,6 +5667,11 @@
       const syncRem = getChatSyncCooldownRemaining(chatKey);
       const buttons = [
         {
+          label: "Chat Background",
+          variant: "secondary",
+          onClick: () => openBgPickerModal()
+        },
+        {
           label: "Media",
           variant: "secondary",
           onClick: () => void openChatMediaModal()
@@ -5116,18 +5796,25 @@
       lastTypingChatKey = currentKey;
       renderTypingBar();
       lastRenderedChatKey = currentKey; listView.style.display = "none"; view.classList.add("active");
+      applyChatBackgroundToDom(currentKey);
       const banner = document.getElementById("blockBanner"), composer = document.getElementById("composerRow");
       updateChatSyncUi();
       let canSend = true; banner.style.display = "none"; banner.innerHTML = "";
       if (activeChat.kind === "friend") {
         const peerId = normalizeId(activeChat.id), c = state.contacts[peerId] || { id: peerId, name: peerId };
         document.getElementById("chatTitle").textContent = getDisplayName(peerId); document.getElementById("chatSubtitle").textContent = peerId;
+        const hAv = document.getElementById("chatHeaderAvatar");
+        populateAvatarElement(hAv, getAvatarSrcForUser(peerId), getDisplayName(peerId));
+        hAv.onclick = () => openUserProfileModal(peerId);
         if (c.blockedByMe) { canSend = false; banner.style.display = "flex"; banner.innerHTML = `<span>You have blocked this user!</span><button class="btn ok" id="bannerUnblockBtn" style="padding:6px 10px;">Unblock</button>`; document.getElementById("bannerUnblockBtn").addEventListener("click", async () => { c.blockedByMe = false; saveState(); renderAll(); await postSignal({ type: "unblock_user", from: state.me.id, to: peerId }); }); }
         else if (c.blockedByThem) { canSend = false; banner.style.display = "flex"; banner.innerHTML = `<span>This user has blocked you!</span>`; }
         else if (c.unfriended) { canSend = false; banner.style.display = "flex"; banner.innerHTML = `<span>You are no longer friends with this user.</span>`; }
       } else {
         const g = state.groups[activeChat.id]; if (!g || (g.banned || []).map(normalizeId).includes(state.me.id)) { activeChat = null; renderChat(); return; }
         document.getElementById("chatTitle").textContent = g.name; document.getElementById("chatSubtitle").textContent = `${(g.members || []).length} members`;
+        const hAv = document.getElementById("chatHeaderAvatar");
+        populateAvatarElement(hAv, g.avatar || null, g.name);
+        hAv.onclick = () => openGroupProfileModal(g.id);
       }
       composer.style.display = canSend ? "flex" : "none";
       const allMsgs = getMessages(activeChat.kind, activeChat.id), msgs = allMsgs.filter(m => !m.deletedForMe), seenMsgId = state.seenUpTo[currentKey];
@@ -5136,6 +5823,17 @@
       let lastSeenIndex = -1;
       if (seenMsgId) msgs.forEach((m, idx) => { if (m.fromMe && String(m.id) === String(seenMsgId)) lastSeenIndex = idx; });
       msgs.forEach((m, idx) => {
+        if (m.isSystem) {
+          const sysWrap = document.createElement("div");
+          sysWrap.className = "system-msg-wrap";
+          sysWrap.dataset.msgId = String(m.id);
+          const pill = document.createElement("div");
+          pill.className = "system-msg-pill";
+          pill.textContent = m.text || "";
+          sysWrap.appendChild(pill);
+          frag.appendChild(sysWrap);
+          return;
+        }
         const wrap = document.createElement("div"); wrap.className = `bubble-wrap ${m.fromMe ? "me" : "them"}`; wrap.dataset.msgId = String(m.id);
         const bubble = document.createElement("div"); bubble.className = `bubble ${m.fromMe ? "me" : "them"}`;
         if (activeChat.kind === "group" && !m.fromMe) { const s = document.createElement("div"); s.className = "sender-label"; s.textContent = m.fromName || getDisplayName(m.from); bubble.appendChild(s); }
@@ -5191,7 +5889,17 @@
         metaEl.textContent = `${dateStr} · ${timeStr}${m.forwarded && !m.deletedForAll ? " · forwarded" : ""}${m.edited && !m.deletedForAll ? " · edited" : ""}`;
         bubble.appendChild(metaEl);
         attachSwipeToReply(bubble, m); attachLongPress(bubble, LONG_PRESS_MS, () => openMessageOptions(m));
-        wrap.appendChild(bubble);
+        const msgRow = document.createElement("div");
+        msgRow.className = "msg-row";
+        const senderUid = m.fromMe ? state.me.id : normalizeId(m.from);
+        const avEl = document.createElement("div");
+        avEl.className = "avatar-circle avatar-xs";
+        populateAvatarElement(avEl, getAvatarSrcForUser(senderUid), m.fromName || getDisplayName(senderUid));
+        avEl.title = `View ${getDisplayName(senderUid)}'s profile`;
+        avEl.addEventListener("click", e => { e.stopPropagation(); openUserProfileModal(senderUid); });
+        msgRow.appendChild(avEl);
+        msgRow.appendChild(bubble);
+        wrap.appendChild(msgRow);
         if (idx === lastSeenIndex) { const se = document.createElement("div"); se.className = "seen-label"; se.textContent = "Seen"; wrap.appendChild(se); }
         frag.appendChild(wrap);
       });
@@ -5206,6 +5914,9 @@
       if (!state) { document.getElementById("nameInput").value = ""; document.getElementById("myIdText").textContent = "Logged out"; document.getElementById("headerSub").textContent = "Logged out"; return; }
       const displayName = (state.me.name || "").trim();
       document.getElementById("nameInput").value = displayName; document.getElementById("myIdText").textContent = state.me.id;
+      const bioEl = document.getElementById("bioInput");
+      if (bioEl && document.activeElement !== bioEl) bioEl.value = state.me.bio || "";
+      populateAvatarElement(document.getElementById("myProfileAvatar"), state.me.avatar || null, displayName || state.me.id);
       const modeLabel = chatlyStorage.mode === "native-fs" ? "Private FS" : "Private DB";
       document.getElementById("headerSub").textContent = `${displayName || state.me.id} · ${state.me.id} · ${modeLabel}`;
       updateRefeedCooldownUi();
@@ -5448,6 +6159,7 @@
           members: g.members,
           banned: g.banned || [],
           ownerId: g.ownerId,
+          avatar: g.avatar || null,
           prevOwnerId: prevOwnerId || g.ownerId,
           kicked_user: isKicked ? targetId : undefined,
           sync_serial: serial
