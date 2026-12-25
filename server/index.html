@@ -2788,14 +2788,16 @@
     function scheduleStreamReconnect() {
       if (streamReconnectTimer) clearTimeout(streamReconnectTimer);
       if (!state || document.hidden || streamPausedForHidden || sseFallbackMode) return;
+      const exp = Math.max(0, Math.min(streamReconnectAttempt - 1, 4));
       const delay = Math.min(
         STREAM_RECONNECT_MAX_MS,
-        STREAM_RECONNECT_BASE_MS * Math.pow(2, Math.min(streamReconnectAttempt, 5))
-      ) + Math.floor(Math.random() * 400);
+        STREAM_RECONNECT_BASE_MS * Math.pow(2, exp)
+      ) + Math.floor(Math.random() * 300);
       updatePollBadge();
       streamReconnectTimer = setTimeout(() => {
         streamReconnectTimer = null;
-        if (!sseFallbackMode) connectEventStream(false);
+        if (!state || document.hidden || streamPausedForHidden || sseFallbackMode) return;
+        connectEventStream(true);
       }, delay);
     }
 

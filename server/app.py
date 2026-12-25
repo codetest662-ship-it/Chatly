@@ -148,8 +148,8 @@ def _load_ui_bundle():
     candidates = [
         BASE_DIR / "server" / "index.html",
         BASE_DIR / "index.html",
-        BASE_DIR / "index_5.html",
         BASE_DIR / "index_4.html",
+        BASE_DIR / "index_3.html",
         BASE_DIR / "templates" / "index.html",
         BASE_DIR / "static" / "index.html",
     ]
@@ -581,6 +581,7 @@ def stream():
     resp.headers["X-Accel-Buffering"] = "no"
     resp.headers["Connection"] = "keep-alive"
     resp.headers["Content-Encoding"] = "none"
+    resp.headers["Access-Control-Allow-Origin"] = os.environ.get("CORS_ALLOW_ORIGIN", "*").strip() or "*"
     return resp
 
 @app.route("/ui/bundle", methods=["GET", "OPTIONS"])
