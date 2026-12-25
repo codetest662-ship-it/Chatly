@@ -2896,19 +2896,11 @@
           try { es.close(); } catch (_) { }
           eventSource = null;
           streamConnected = false;
-          streamReconnectAttempt += 1;
-          switchToFallbackPolling();
-          if (!streamReconnectTimer) {
-            streamReconnectTimer = setTimeout(() => {
-              streamReconnectTimer = null;
-              if (!state || document.hidden || streamPausedForHidden) return;
-              sseFallbackMode = false;
-              clearFallbackPoll();
-              connectEventStream(true);
-            }, 15000);
-          }
+          streamReconnectAttempt = Math.min(streamReconnectAttempt + 1, 5);
+          updatePollBadge();
+          scheduleStreamReconnect();
         }
-      }, 8000);
+      }, 20000);
 
       es.onopen = async () => {
         clearTimeout(connectGuard);
@@ -2954,6 +2946,7 @@
       es.onerror = () => {
         clearTimeout(connectGuard);
         if (eventSource !== es) return;
+        const wasOpened = opened;
         streamConnected = false;
         try { es.close(); } catch (_) { }
         eventSource = null;
@@ -2962,18 +2955,28 @@
           updatePollBadge();
           return;
         }
-        streamReconnectAttempt += 1;
+        // A clean stream rotation after server keepalive/max-lifetime shouldn't increment
+        // the failure counter as a hard error.
+        if (!wasOpened) {
+          streamReconnectAttempt += 1;
+        } else {
+          streamReconnectAttempt = Math.max(1, streamReconnectAttempt);
+        }
         void pollRelay();
-        // Fallback on the very first SSE retry/error so messaging never stalls.
-        switchToFallbackPolling();
-        if (!streamReconnectTimer) {
-          streamReconnectTimer = setTimeout(() => {
-            streamReconnectTimer = null;
-            if (!state || document.hidden || streamPausedForHidden) return;
-            sseFallbackMode = false;
-            clearFallbackPoll();
-            connectEventStream(true);
-          }, 15000);
+        if (sseFallbackMode || streamReconnectAttempt >= 12) {
+          switchToFallbackPolling();
+          if (!streamReconnectTimer) {
+            streamReconnectTimer = setTimeout(() => {
+              streamReconnectTimer = null;
+              if (!state || document.hidden || streamPausedForHidden) return;
+              sseFallbackMode = false;
+              clearFallbackPoll();
+              streamReconnectAttempt = 0;
+              connectEventStream(true);
+            }, 15000);
+          }
+        } else {
+          scheduleStreamReconnect();
         }
       };
     }
@@ -6680,8 +6683,9 @@
           if (!state || document.hidden || streamPausedForHidden) return;
           sseFallbackMode = false;
           clearFallbackPoll();
+          streamReconnectAttempt = 0;
           connectEventStream(true);
-        }, 15000);
+        }, 12000);
       }
       if (sseFallbackMode) {
         if (!fallbackPollTimer) scheduleFallbackPoll();

@@ -37,8 +37,9 @@ CHAT_SYNC_LAST_AT = {}   # (user_id, chat_key) -> last_ts
 SIGNAL_RATE_HITS = {}    # client_key -> list[ts]
 
 SSE_SUBSCRIBERS = {}     # user_id -> set[dict(cond=Condition, events=list[dict])]
-SSE_KEEPALIVE_SEC = 12.0
+SSE_KEEPALIVE_SEC = 10.0
 SSE_MAX_BUFFERED_PER_CONN = 256
+SSE_MAX_STREAM_SEC = 55.0
 
 
 
@@ -424,17 +425,18 @@ def refresh_requests():
         targets = [pid for pid in PEERS.keys() if pid != user_id][:MAX_TARGETS]
         for pid in targets:
             queue = INBOX.setdefault(pid, [])
-            queue.append({
-                "id": NEXT_PACKET_ID,
+            pkt_id = NEXT_PACKET_ID
+            NEXT_PACKET_ID += 1
+            probe_pkt = {
+                "id": pkt_id,
                 "type": "friend_req_probe",
                 "from": user_id,
                 "from_name": from_name,
                 "to": pid,
                 "server_ts": now,
-            })
-            probe_pkt = queue[-1]
+            }
+            queue.append(probe_pkt)
             _publish_sse_locked(pid, probe_pkt)
-            NEXT_PACKET_ID += 1
             if len(queue) > MAX_QUEUE_PER_USER:
                 del queue[:-MAX_QUEUE_PER_USER]
 
@@ -555,7 +557,8 @@ def stream():
                     "items": backlog,
                 }, event_id=last_sent_id)
 
-            while True:
+            started_at = time.monotonic()
+            while (time.monotonic() - started_at) < SSE_MAX_STREAM_SEC:
                 with LOCK:
                     PEERS[user_id] = time.time()
                     if not sub["events"]:
@@ -574,6 +577,7 @@ def stream():
                     }, event_id=last_sent_id)
                 else:
                     yield ": keepalive\n\n"
+            yield "retry: 1000\n\n"
         except GeneratorExit:
             pass
         finally:
