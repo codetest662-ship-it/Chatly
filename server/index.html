@@ -1173,7 +1173,193 @@
     body.light-mode .seen-label {
       color: #2563eb;
     }
-    body.light-mode .system-msg-pill {
+    body.light-mode     /* ===== New Features: View-Once, Canvas Voice Waveform, Reactions, Streaks & Lag Fixes ===== */
+    .bubble-wrap {
+      contain: layout style;
+    }
+    .messages {
+      contain: layout style;
+      -webkit-overflow-scrolling: touch;
+    }
+    .system-msg-pill {
+      backdrop-filter: none;
+    }
+    .streak-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      font-size: 12px;
+      font-weight: 800;
+      margin-left: 5px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(245, 158, 11, 0.16);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      vertical-align: middle;
+      line-height: 1.3;
+    }
+    .streak-badge.inactive {
+      background: rgba(142, 155, 176, 0.14);
+      color: #8e9bb0;
+      border-color: rgba(142, 155, 176, 0.3);
+      filter: grayscale(1);
+    }
+    .streak-restore-btn {
+      background: none;
+      border: none;
+      padding: 0 2px;
+      margin: 0;
+      color: #60a5fa;
+      font-weight: 800;
+      font-size: inherit;
+      text-decoration: underline;
+      cursor: pointer;
+    }
+    .streak-restore-btn:hover {
+      color: #93c5fd;
+    }
+    .view-once-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .view-once-toggle.active {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.5);
+    }
+    .view-once-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: rgba(0, 0, 0, 0.24);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      margin-bottom: 4px;
+    }
+    .view-once-chip.opened {
+      opacity: 0.65;
+      cursor: default;
+      border-style: dashed;
+      font-style: italic;
+    }
+    .view-once-badge {
+      display: inline-grid;
+      place-items: center;
+      width: 18px;
+      height: 18px;
+      border-radius: 999px;
+      border: 1.5px solid currentColor;
+      font-size: 10px;
+      font-weight: 800;
+      flex-shrink: 0;
+    }
+    .voice-canvas {
+      flex: 1;
+      height: 30px;
+      min-width: 110px;
+      cursor: pointer;
+      touch-action: none;
+      display: block;
+    }
+    .voice-speed-btn {
+      background: rgba(255, 255, 255, 0.18);
+      color: inherit;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      border-radius: 999px;
+      padding: 2px 6px;
+      font-size: 10px;
+      font-weight: 800;
+      cursor: pointer;
+      min-width: 32px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .bubble.them .voice-speed-btn {
+      background: rgba(79, 140, 255, 0.16);
+      border-color: rgba(79, 140, 255, 0.35);
+      color: var(--text);
+    }
+    .voice-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .reactions-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 3px;
+      padding: 0 2px;
+    }
+    .bubble-wrap.me .reactions-row {
+      justify-content: flex-end;
+    }
+    .reaction-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      cursor: pointer;
+      line-height: 1.25;
+    }
+    .reaction-pill.mine {
+      background: var(--accent-soft);
+      border-color: rgba(79, 140, 255, 0.55);
+    }
+    .reaction-picker-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      padding: 6px 8px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      margin-bottom: 4px;
+    }
+    .reaction-pick-btn {
+      background: none;
+      border: none;
+      font-size: 22px;
+      padding: 4px 6px;
+      border-radius: 10px;
+      cursor: pointer;
+      line-height: 1;
+    }
+    .reaction-pick-btn:active {
+      background: var(--accent-soft);
+      transform: scale(1.15);
+    }
+    body.light-mode .view-once-chip {
+      background: rgba(15, 23, 42, 0.06);
+      border-color: rgba(15, 23, 42, 0.18);
+    }
+    body.light-mode .streak-badge.inactive {
+      color: #64748b;
+    }
+    .system-msg-pill {
       background: rgba(255, 255, 255, 0.86);
       color: #334155;
       border-color: rgba(15, 23, 42, 0.14);
@@ -1438,8 +1624,11 @@
           <div class="staged-media-bar" id="stagedMediaBar">
             <div class="between">
               <span style="font-weight:700;color:#9ec0ff;font-size:12px;" id="stagedMediaLabel">Attached photos</span>
-              <button class="btn secondary" id="clearStagedMediaBtn" type="button"
-                style="padding:3px 8px;">Clear</button>
+              <div class="row" style="gap:6px;">
+                <button class="view-once-toggle" id="viewOnceMediaBtn" type="button" title="View once photo">① Once</button>
+                <button class="btn secondary" id="clearStagedMediaBtn" type="button"
+                  style="padding:3px 8px;">Clear</button>
+              </div>
             </div>
             <div class="staged-thumbs" id="stagedMediaThumbs"></div>
           </div>
@@ -1447,6 +1636,7 @@
           <div class="rec-bar" id="recBar">
             <span id="recTimerText">Recording HQ voice... 0:00</span>
             <div class="row">
+              <button class="view-once-toggle" id="viewOnceVoiceBtn" type="button" title="View once voice">① Once</button>
               <button class="btn secondary" id="cancelRecBtn" type="button" style="padding:4px 9px;">Cancel</button>
               <button class="btn ok" id="sendRecBtn" type="button" style="padding:4px 9px;">Send</button>
             </div>
@@ -1894,6 +2084,287 @@
     const OUTBOX_RETRY_INTERVAL_MS = 15000;
     const ACTIVITY_PERSIST_INTERVAL_MS = 60000;
 
+    /* ===== View-Once, Reactions, Streaks & Performance Helpers ===== */
+    const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🔥"];
+    const VOICE_SPEEDS = [1, 1.5, 2];
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const STREAK_TRIGGER_DAYS = 3;
+    const STREAK_RESTORE_WINDOW_MS = 24 * 60 * 60 * 1000;
+    let stagedViewOnce = false;
+    let voiceViewOnce = false;
+
+    function localDayKey(ts = Date.now()) {
+      const d = new Date(normalizeTs(ts));
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
+    function dayKeyDiff(olderKey, newerKey) {
+      if (!olderKey || !newerKey) return 9999;
+      const [y1, m1, d1] = olderKey.split("-").map(Number);
+      const [y2, m2, d2] = newerKey.split("-").map(Number);
+      const t1 = Date.UTC(y1, (m1 || 1) - 1, d1 || 1);
+      const t2 = Date.UTC(y2, (m2 || 1) - 1, d2 || 1);
+      return Math.round((t2 - t1) / DAY_MS);
+    }
+
+    function ensureStreakRecord(chatKey) {
+      if (!state.streaks) state.streaks = {};
+      if (!state.streaks[chatKey]) {
+        state.streaks[chatKey] = {
+          count: 0,
+          active: false,
+          lastDayKey: null,
+          lostAt: null,
+          lostCount: 0,
+          lostMsgPosted: false
+        };
+      }
+      return state.streaks[chatKey];
+    }
+
+    function checkStreakStatus(chatKey, kind, chatId, allowPostLost = true) {
+      if (!state || !chatKey) return null;
+      const s = ensureStreakRecord(chatKey);
+      const today = localDayKey(Date.now());
+      if (s.active && s.lastDayKey) {
+        const diff = dayKeyDiff(s.lastDayKey, today);
+        if (diff >= 2) {
+          s.lostCount = s.count;
+          s.active = false;
+          s.lostAt = Date.now();
+          if (allowPostLost && !s.lostMsgPosted && s.lostCount >= STREAK_TRIGGER_DAYS) {
+            s.lostMsgPosted = true;
+            const msgs = getMessages(kind, chatId);
+            appendMessageUnique(msgs, {
+              id: `STREAK-LOST-${chatKey}-${today}`,
+              from: state.me.id,
+              fromName: "System",
+              fromMe: true,
+              isSystem: true,
+              systemType: "streak_lost",
+              text: "Streak lost. Restore within 24 Hours. Restore.",
+              ts: Date.now()
+            });
+          }
+          saveState();
+        }
+      }
+      return s;
+    }
+
+    function recordChatActivityForStreak(chatKey, kind, chatId, ts = Date.now()) {
+      if (!state || !chatKey) return;
+      const s = ensureStreakRecord(chatKey);
+      const dayKey = localDayKey(ts);
+      if (s.lastDayKey === dayKey) return;
+      if (!s.lastDayKey) {
+        s.count = 1;
+        s.lastDayKey = dayKey;
+        s.active = false;
+        return;
+      }
+      const diff = dayKeyDiff(s.lastDayKey, dayKey);
+      if (diff === 1) {
+        s.count = Number(s.count || 0) + 1;
+        s.lastDayKey = dayKey;
+        if (s.count >= STREAK_TRIGGER_DAYS) {
+          s.active = true;
+          s.lostAt = null;
+          s.lostMsgPosted = false;
+        }
+      } else if (diff >= 2) {
+        if (s.count >= STREAK_TRIGGER_DAYS && s.active) {
+          s.lostCount = s.count;
+          s.active = false;
+          s.lostAt = Date.now();
+          if (!s.lostMsgPosted) {
+            s.lostMsgPosted = true;
+            const msgs = getMessages(kind, chatId);
+            appendMessageUnique(msgs, {
+              id: `STREAK-LOST-${chatKey}-${dayKey}`,
+              from: state.me.id,
+              fromName: "System",
+              fromMe: true,
+              isSystem: true,
+              systemType: "streak_lost",
+              text: "Streak lost. Restore within 24 Hours. Restore.",
+              ts: Date.now()
+            });
+          }
+        }
+        s.count = 1;
+        s.lastDayKey = dayKey;
+      }
+    }
+
+    function canRestoreStreak(chatKey) {
+      const s = state?.streaks?.[chatKey];
+      if (!s || s.active || !s.lostAt || !s.lostCount || s.lostCount < STREAK_TRIGGER_DAYS) return false;
+      return (Date.now() - Number(s.lostAt)) <= STREAK_RESTORE_WINDOW_MS;
+    }
+
+    function restoreStreak(kind, chatId) {
+      const chatKey = getChatKey(kind, chatId);
+      const s = state?.streaks?.[chatKey];
+      if (!canRestoreStreak(chatKey)) {
+        showToast("Streak", "The 24-hour restore window has expired.");
+        return;
+      }
+      s.count = Math.max(STREAK_TRIGGER_DAYS, Number(s.lostCount || 0));
+      s.active = true;
+      s.lastDayKey = localDayKey(Date.now());
+      s.lostAt = null;
+      s.lostCount = 0;
+      s.lostMsgPosted = false;
+      const msgs = getMessages(kind, chatId);
+      appendMessageUnique(msgs, {
+        id: `STREAK-RESTORED-${chatKey}-${Date.now()}`,
+        from: state.me.id,
+        fromName: "System",
+        fromMe: true,
+        isSystem: true,
+        systemType: "streak_restored",
+        text: "Streak Restored",
+        ts: Date.now()
+      });
+      saveState();
+      renderChatsList();
+      renderChat();
+    }
+
+    function getStreakBadgeHtml(chatKey, kind, chatId) {
+      const s = checkStreakStatus(chatKey, kind, chatId, false);
+      if (!s) return "";
+      const displayNum = s.active ? s.count : (s.lostCount >= STREAK_TRIGGER_DAYS ? s.lostCount : s.count);
+      if (!displayNum || displayNum < STREAK_TRIGGER_DAYS) return "";
+      const inactiveCls = s.active ? "" : " inactive";
+      return `<span class="streak-badge${inactiveCls}" title="${s.active ? "Active streak" : "Inactive streak"}">🔥${displayNum}</span>`;
+    }
+
+    function normalizeReactions(raw) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+      const out = {};
+      for (const [emoji, users] of Object.entries(raw)) {
+        if (Array.isArray(users) && users.length) out[emoji] = Array.from(new Set(users.map(normalizeId)));
+      }
+      return out;
+    }
+
+    async function toggleMessageReaction(kind, chatId, msg, emoji) {
+      if (!state || !msg || !emoji) return;
+      msg.reactions = normalizeReactions(msg.reactions);
+      const myId = state.me.id;
+      const arr = msg.reactions[emoji] ? [...msg.reactions[emoji]] : [];
+      const idx = arr.indexOf(myId);
+      const added = idx === -1;
+      if (added) arr.push(myId);
+      else arr.splice(idx, 1);
+      if (arr.length) msg.reactions[emoji] = arr;
+      else delete msg.reactions[emoji];
+      saveState();
+      renderChat();
+
+      const targets = kind === "friend"
+        ? [normalizeId(chatId)]
+        : (state.groups[chatId]?.members || []).map(normalizeId).filter(id => id && id !== myId && !(state.groups[chatId]?.banned || []).map(normalizeId).includes(id));
+      for (const targetId of targets) {
+        const payload = {
+          type: "msg_react",
+          from: myId,
+          to: targetId,
+          group_id: kind === "group" ? chatId : undefined,
+          msg_id: msg.id,
+          emoji,
+          action: added ? "add" : "remove",
+          ts: Date.now()
+        };
+        const res = await postSignal(payload);
+        if (!res.ok) state.outboxRetries.push({ payload, attempts: 0 });
+      }
+      saveState();
+    }
+
+    function buildReactionsElement(msg) {
+      const reactions = normalizeReactions(msg.reactions);
+      const entries = Object.entries(reactions).filter(([, users]) => users.length > 0);
+      if (!entries.length) return null;
+      const row = document.createElement("div");
+      row.className = "reactions-row";
+      entries.forEach(([emoji, users]) => {
+        const pill = document.createElement("button");
+        pill.type = "button";
+        pill.className = `reaction-pill${users.includes(state.me.id) ? " mine" : ""}`;
+        pill.textContent = `${emoji} ${users.length}`;
+        pill.addEventListener("click", e => {
+          e.stopPropagation();
+          if (activeChat) void toggleMessageReaction(activeChat.kind, activeChat.id, msg, emoji);
+        });
+        row.appendChild(pill);
+      });
+      return row;
+    }
+
+    async function purgeViewOnceMedia(accountId, msg) {
+      if (!msg || !msg.viewOnce || msg.viewOnceOpened) return;
+      msg.viewOnceMeta = msg.viewOnceMeta || {
+        kind: (msg.hasAudio || msg.audio || msg.audioRef) ? "audio" : "image",
+        count: Array.isArray(msg.images) ? msg.images.length : (Array.isArray(msg.imageRefs) ? msg.imageRefs.length : 1),
+        openedAt: Date.now()
+      };
+      msg.viewOnceOpened = true;
+      await purgeMessageMediaFromStorage(accountId, msg);
+      msg.text = msg.text || "";
+      saveState();
+      renderChat();
+    }
+
+    function drawVoiceWaveformCanvas(canvas, ratio = 0, isMe = true) {
+      if (!canvas) return;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const w = Math.max(110, Math.round(canvas.clientWidth || 160));
+      const h = Math.max(24, Math.round(canvas.clientHeight || 30));
+      if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+        canvas.width = w * dpr;
+        canvas.height = h * dpr;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      const n = WAVEFORM_HEIGHTS.length;
+      const gap = 2.5;
+      const barW = Math.max(2, (w - gap * (n - 1)) / n);
+      const playedColor = isMe ? "#ffffff" : "#4f8cff";
+      const unplayedColor = isMe ? "rgba(255,255,255,0.34)" : "rgba(255,255,255,0.22)";
+      const playedCount = Math.round(ratio * n);
+      for (let i = 0; i < n; i++) {
+        const pct = Math.max(0.2, Math.min(1, WAVEFORM_HEIGHTS[i] / 100));
+        const bh = Math.max(4, pct * (h - 4));
+        const x = i * (barW + gap);
+        const y = (h - bh) / 2;
+        ctx.fillStyle = i < playedCount ? playedColor : unplayedColor;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x, y, barW, bh, 999);
+        else ctx.rect(x, y, barW, bh);
+        ctx.fill();
+      }
+    }
+
+    function syncViewOnceToggleButtons() {
+      const mb = document.getElementById("viewOnceMediaBtn");
+      if (mb) { mb.classList.toggle("active", stagedViewOnce); mb.textContent = stagedViewOnce ? "① Once ON" : "① Once"; }
+      const vb = document.getElementById("viewOnceVoiceBtn");
+      if (vb) { vb.classList.toggle("active", voiceViewOnce); vb.textContent = voiceViewOnce ? "① Once ON" : "① Once"; }
+    }
+
+    let renderChatRafId = null;
+    function scheduleRenderChat() {
+      if (renderChatRafId) return;
+      renderChatRafId = requestAnimationFrame(() => {
+        renderChatRafId = null;
+        if (!isPinModalOpen()) renderChat();
+      });
+    }
+
     function formatDateMMDDYYYY(ts) {
       const d = new Date(normalizeTs(ts));
       const mm = String(d.getMonth() + 1).padStart(2, "0");
@@ -1971,7 +2442,8 @@
         unreadCounts: {},
         mutedUntil: {},
         seenUpTo: {},
-        chatBackgrounds: {}
+        chatBackgrounds: {},
+        streaks: {}
       };
     }
 
@@ -2003,7 +2475,8 @@
         unreadCounts: raw?.unreadCounts || {},
         mutedUntil: raw?.mutedUntil || {},
         seenUpTo: raw?.seenUpTo || {},
-        chatBackgrounds: raw?.chatBackgrounds || {}
+        chatBackgrounds: raw?.chatBackgrounds || {},
+        streaks: raw?.streaks || {}
       };
     }
 
@@ -3457,6 +3930,7 @@
           copy.images = Array.isArray(decoded.images) ? decoded.images : null;
           copy.audio = decoded.audio || null;
           copy.reply_to = decoded.reply_to || null;
+          copy.view_once = Boolean(decoded.view_once);
         }
       } else if (copy.type === "group_history_sync" && typeof copy.history_chunk === "string") {
         copy.history_chunk = await decryptChatlyObject(copy.from, copy.history_chunk);
@@ -4065,9 +4539,10 @@
           ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"></rect><rect x="14" y="4" width="4" height="16" rx="1"></rect></svg>`
           : `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"></path></svg>`;
       }
-      const bars = el.querySelectorAll(".voice-bar");
-      const playedCount = Math.round(ratio * bars.length);
-      bars.forEach((bar, i) => bar.classList.toggle("played", i < playedCount));
+      const canvas = el.querySelector(".voice-canvas");
+      if (canvas) drawVoiceWaveformCanvas(canvas, ratio, !el.closest(".bubble.them"));
+      const speedBtn = el.querySelector(".voice-speed-btn");
+      if (speedBtn) speedBtn.textContent = `${audio.playbackRate || 1}x`;
       const timeEl = el.querySelector(".voice-time");
       if (timeEl) timeEl.textContent = `${formatAudioClock(cur)}/${formatAudioClock(dur)}`;
     }
@@ -4110,7 +4585,7 @@
           stopAudioRaf(entry); entry.rafId = requestAnimationFrame(tick); syncVoicePlayerUi(msgId);
         });
         audio.addEventListener("pause", () => { stopAudioRaf(entry); syncVoicePlayerUi(msgId); });
-        audio.addEventListener("ended", () => { stopAudioRaf(entry); audio.currentTime = 0; syncVoicePlayerUi(msgId); });
+        audio.addEventListener("ended", () => { stopAudioRaf(entry); audio.currentTime = 0; syncVoicePlayerUi(msgId); if (entry.onEndedPurge) { const fn = entry.onEndedPurge; entry.onEndedPurge = null; void fn(); } });
         audio.addEventListener("error", () => {
           if (entry.playSrc !== entry.src && typeof entry.src === "string" && entry.src.startsWith("data:")) {
             try { URL.revokeObjectURL(entry.playSrc); } catch (_) { }
@@ -4132,10 +4607,22 @@
       const wrap = document.createElement("div"); wrap.className = "voice-player"; wrap.dataset.voiceMsgId = msgId;
       const top = document.createElement("div"); top.className = "voice-top";
       const playBtn = document.createElement("button"); playBtn.type = "button"; playBtn.className = "voice-play-btn";
-      const barsEl = document.createElement("div"); barsEl.className = "voice-bars";
-      WAVEFORM_HEIGHTS.forEach(h => { const bar = document.createElement("div"); bar.className = "voice-bar"; bar.style.height = `${Math.max(22, Math.min(100, h))}%`; barsEl.appendChild(bar); });
+      const barsEl = document.createElement("canvas"); barsEl.className = "voice-canvas"; barsEl.height = 30;
+      const metaRow = document.createElement("div"); metaRow.className = "voice-meta-row";
+      const speedBtn = document.createElement("button"); speedBtn.type = "button"; speedBtn.className = "voice-speed-btn"; speedBtn.textContent = "1x";
       const timeEl = document.createElement("div"); timeEl.className = "voice-time"; timeEl.textContent = "00:00/00:00";
-      top.appendChild(playBtn); top.appendChild(barsEl); wrap.appendChild(top); wrap.appendChild(timeEl);
+      metaRow.appendChild(speedBtn); metaRow.appendChild(timeEl);
+      top.appendChild(playBtn); top.appendChild(barsEl); wrap.appendChild(top); wrap.appendChild(metaRow);
+      speedBtn.addEventListener("click", async e => {
+        e.stopPropagation();
+        const src = await ensureSrc(); if (!src) return;
+        const entry = getOrCreateAudioEntry(msgId, src);
+        const curRate = entry.audio.playbackRate || 1;
+        const nextIdx = (VOICE_SPEEDS.indexOf(curRate) + 1) % VOICE_SPEEDS.length;
+        entry.audio.playbackRate = VOICE_SPEEDS[nextIdx];
+        speedBtn.textContent = `${entry.audio.playbackRate}x`;
+      });
+      queueMicrotask(() => drawVoiceWaveformCanvas(barsEl, 0, Boolean(msg.fromMe)));
       const ensureSrc = async () => {
         if (msg.audio) return msg.audio;
         const accId = state?.me?.id || store?.activeId;
@@ -4152,6 +4639,9 @@
           return;
         }
         const entry = getOrCreateAudioEntry(msgId, src);
+        if (msg.viewOnce && !msg.fromMe && !msg.viewOnceOpened) {
+          entry.onEndedPurge = () => purgeViewOnceMedia(state.me.id, msg);
+        }
         if (entry.audio.paused || entry.audio.ended) {
           try {
             await entry.audio.play();
@@ -4212,7 +4702,7 @@
           const reader = new FileReader();
           reader.onload = async () => {
             if (typeof reader.result !== "string" || reader.result.length > MAX_AUDIO_CHARS_CLIENT) { alert("Voice message too long."); return; }
-            await sendChatPayload({ text: "", audio: reader.result });
+            const isVo = voiceViewOnce; voiceViewOnce = false; syncViewOnceToggleButtons(); await sendChatPayload({ text: "", audio: reader.result, viewOnce: isVo });
           };
           reader.readAsDataURL(blob);
         };
@@ -4558,9 +5048,10 @@
       zoomAroundPoint(imgScale * factor, e.clientX, e.clientY, false);
     }, { passive: false });
 
-    function openActionSheet(title, buttons) {
+    function openActionSheet(title, buttons, extraHeaderEl = null) {
       document.getElementById("actionSheetTitle").textContent = title;
       const box = document.getElementById("actionSheetButtons"); box.innerHTML = "";
+      if (extraHeaderEl) box.appendChild(extraHeaderEl);
       buttons.forEach(b => {
         const btn = document.createElement("button"); btn.className = `btn ${b.variant || ""}`; btn.type = "button";
         btn.textContent = b.label; btn.disabled = Boolean(b.disabled);
@@ -4966,10 +5457,13 @@
         if (isTombstoned(state, "msg", msgId, pktSerial)) return { gotNew: false, newForActiveChat: 0, activeChatMutated: false };
         const newMsg = {
           id: msgId, from: fromId, fromMe: false, text: pkt.text || "", image: pkt.image || null, images: pkt.images || null, audio: pkt.audio || null,
-          replyTo: pkt.reply_to || null, forwarded: Boolean(pkt.forwarded), edited: false, deletedForAll: false, deletedForMe: false, editSerial: pktSerial, ts: normalizeTs(pkt.ts)
+          replyTo: pkt.reply_to || null, forwarded: Boolean(pkt.forwarded), edited: false, deletedForAll: false, deletedForMe: false,
+          viewOnce: Boolean(pkt.view_once), viewOnceOpened: false, reactions: {},
+          editSerial: pktSerial, ts: normalizeTs(pkt.ts)
         };
         await persistMessageMedia(state.me.id, newMsg);
         if (appendMessageUnique(msgs, newMsg)) {
+          recordChatActivityForStreak(chatKey, "friend", fromId, newMsg.ts);
           gotNew = true;
           const isOpen = activeChat?.kind === "friend" && normalizeId(activeChat.id) === fromId;
           if (isOpen) { newForActiveChat++; activeChatMutated = true; sendSeenReceipt("friend", fromId, msgId); }
@@ -4996,6 +5490,20 @@
           target.deletedForMe = true;
           target.deletedForAll = true;
           msgs.splice(idx, 1);
+          gotNew = true;
+          if (activeChat?.kind === kind && String(activeChat.id) === String(chatId)) activeChatMutated = true;
+        }
+      } else if (pkt.type === "msg_react") {
+        const chatId = pkt.group_id || fromId, kind = pkt.group_id ? "group" : "friend";
+        const target = getMessages(kind, chatId).find(m => String(m.id) === String(pkt.msg_id));
+        if (target && pkt.emoji) {
+          target.reactions = normalizeReactions(target.reactions);
+          const arr = target.reactions[pkt.emoji] ? [...target.reactions[pkt.emoji]] : [];
+          const idx = arr.indexOf(fromId);
+          if (pkt.action === "remove") { if (idx !== -1) arr.splice(idx, 1); }
+          else { if (idx === -1) arr.push(fromId); }
+          if (arr.length) target.reactions[pkt.emoji] = arr;
+          else delete target.reactions[pkt.emoji];
           gotNew = true;
           if (activeChat?.kind === kind && String(activeChat.id) === String(chatId)) activeChatMutated = true;
         }
@@ -5128,10 +5636,13 @@
           const newMsg = {
             id: msgId, from: fromId, fromName: pkt.from_name || getDisplayName(fromId), fromMe: fromId === state.me.id,
             text: pkt.text || "", image: pkt.image || null, images: pkt.images || null, audio: pkt.audio || null, replyTo: pkt.reply_to || null,
-            forwarded: Boolean(pkt.forwarded), edited: false, deletedForAll: false, deletedForMe: false, editSerial: pktSerial, ts: normalizeTs(pkt.ts)
+            forwarded: Boolean(pkt.forwarded), edited: false, deletedForAll: false, deletedForMe: false,
+            viewOnce: Boolean(pkt.view_once), viewOnceOpened: false, reactions: {},
+            editSerial: pktSerial, ts: normalizeTs(pkt.ts)
           };
           await persistMessageMedia(state.me.id, newMsg);
           if (appendMessageUnique(msgs, newMsg)) {
+            recordChatActivityForStreak(chatKey, "group", pkt.group_id, newMsg.ts);
             gotNew = true;
             const isOpen = activeChat?.kind === "group" && activeChat.id === pkt.group_id;
             if (isOpen) { newForActiveChat++; activeChatMutated = true; sendSeenReceipt("group", pkt.group_id, msgId); }
@@ -5291,7 +5802,7 @@
           renderFriends();
           renderPendingRequests();
           renderGroupPickerAndList();
-          if (!isPinModalOpen() && activeChatMutated) renderChat();
+          if (!isPinModalOpen() && activeChatMutated) scheduleRenderChat();
           renderProfile();
           updatePollBadge();
         }
@@ -5336,7 +5847,7 @@
         <div class="list-item" data-kind="${r.kind}" data-id="${escapeHtml(r.id)}">
           <div class="row" style="min-width:0;flex:1;">
             ${renderAvatarHtml(r.avatar, r.rawName, "avatar-md", `data-pfp-kind="${r.kind}" data-pfp-id="${escapeHtml(r.id)}"`)}
-            <div style="min-width:0;"><div style="font-weight:700;font-size:14px;">${escapeHtml(r.title)}</div><div class="small-note" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.sub)}</div></div>
+            <div style="min-width:0;"><div style="font-weight:700;font-size:14px;">${escapeHtml(r.title)}${getStreakBadgeHtml(getChatKey(r.kind, r.id), r.kind, r.id)}</div><div class="small-note" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.sub)}</div></div>
           </div>
           <div class="row">${r.unread > 0 ? `<span class="red-badge">${r.unread}</span>` : ""}<span class="status-tag st-ok">${r.kind === "group" ? "Group" : "Chat"}</span></div>
         </div>
@@ -5656,7 +6167,23 @@
           }
         });
       }
-      openActionSheet("Message Actions", buttons);
+      let reactBar = null;
+      if (!msg.deletedForAll && activeChat) {
+        reactBar = document.createElement("div");
+        reactBar.className = "reaction-picker-bar";
+        QUICK_REACTIONS.forEach(emoji => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "reaction-pick-btn";
+          b.textContent = emoji;
+          b.addEventListener("click", () => {
+            closeActionSheet();
+            void toggleMessageReaction(activeChat.kind, activeChat.id, msg, emoji);
+          });
+          reactBar.appendChild(b);
+        });
+      }
+      openActionSheet("Message Actions", buttons, reactBar);
     }
 
     function openChatHeaderMenu() {
@@ -5782,7 +6309,8 @@
         view.classList.remove("active");
         listView.style.display = "block";
         clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
-        stagedImages = []; renderStagedMediaBar();
+        const isViewOnceMsg = viewOnce !== null ? Boolean(viewOnce) : Boolean(stagedImages.length && stagedViewOnce);
+      stagedImages = []; stagedViewOnce = false; syncViewOnceToggleButtons(); renderStagedMediaBar();
         lastRenderedChatKey = null;
         syncChatShellMode();
         return;
@@ -5802,7 +6330,7 @@
       let canSend = true; banner.style.display = "none"; banner.innerHTML = "";
       if (activeChat.kind === "friend") {
         const peerId = normalizeId(activeChat.id), c = state.contacts[peerId] || { id: peerId, name: peerId };
-        document.getElementById("chatTitle").textContent = getDisplayName(peerId); document.getElementById("chatSubtitle").textContent = peerId;
+        document.getElementById("chatTitle").innerHTML = `${escapeHtml(getDisplayName(peerId))}${getStreakBadgeHtml(currentKey, "friend", peerId)}`; document.getElementById("chatSubtitle").textContent = peerId;
         const hAv = document.getElementById("chatHeaderAvatar");
         populateAvatarElement(hAv, getAvatarSrcForUser(peerId), getDisplayName(peerId));
         hAv.onclick = () => openUserProfileModal(peerId);
@@ -5811,7 +6339,7 @@
         else if (c.unfriended) { canSend = false; banner.style.display = "flex"; banner.innerHTML = `<span>You are no longer friends with this user.</span>`; }
       } else {
         const g = state.groups[activeChat.id]; if (!g || (g.banned || []).map(normalizeId).includes(state.me.id)) { activeChat = null; renderChat(); return; }
-        document.getElementById("chatTitle").textContent = g.name; document.getElementById("chatSubtitle").textContent = `${(g.members || []).length} members`;
+        document.getElementById("chatTitle").innerHTML = `${escapeHtml(g.name)}${getStreakBadgeHtml(currentKey, "group", g.id)}`; document.getElementById("chatSubtitle").textContent = `${(g.members || []).length} members`;
         const hAv = document.getElementById("chatHeaderAvatar");
         populateAvatarElement(hAv, g.avatar || null, g.name);
         hAv.onclick = () => openGroupProfileModal(g.id);
@@ -5829,7 +6357,14 @@
           sysWrap.dataset.msgId = String(m.id);
           const pill = document.createElement("div");
           pill.className = "system-msg-pill";
-          pill.textContent = m.text || "";
+          if (m.systemType === "streak_lost") {
+            pill.innerHTML = `Streak lost. Restore within 24 Hours. <button type="button" class="streak-restore-btn">Restore</button>.`;
+            pill.querySelector(".streak-restore-btn")?.addEventListener("click", () => {
+              if (activeChat) restoreStreak(activeChat.kind, activeChat.id);
+            });
+          } else {
+            pill.textContent = m.text || "";
+          }
           sysWrap.appendChild(pill);
           frag.appendChild(sysWrap);
           return;
@@ -5846,7 +6381,24 @@
         if (m.deletedForAll) { const d = document.createElement("div"); d.textContent = "This message was deleted"; bubble.appendChild(d); }
         else {
           const hasImgs = Boolean(m.image || m.hasImage || (m.imageRefs && m.imageRefs.length) || (m.images && m.images.length));
-          if (hasImgs) {
+          if (m.viewOnce && m.viewOnceOpened) {
+            const chip = document.createElement("div");
+            chip.className = "view-once-chip opened";
+            chip.innerHTML = `<span class="view-once-badge">①</span><span>Opened · file purged</span>`;
+            bubble.appendChild(chip);
+          } else if (m.viewOnce && hasImgs && !m.fromMe) {
+            const chip = document.createElement("div");
+            chip.className = "view-once-chip";
+            chip.innerHTML = `<span class="view-once-badge">①</span><span>Tap to view once photo</span>`;
+            chip.addEventListener("click", async e => {
+              e.stopPropagation();
+              const imgs = await getMessageImages(state.me.id, m);
+              if (!imgs.length) { showToast("Media Unavailable", "Photo is not cached locally."); return; }
+              openImageViewer(0, imgs, { disableForward: true });
+              await purgeViewOnceMedia(state.me.id, m);
+            });
+            bubble.appendChild(chip);
+          } else if (hasImgs) {
             const grid = document.createElement("div"); grid.className = "chat-images-grid";
             const renderImgs = imgs => {
               grid.innerHTML = "";
@@ -5879,7 +6431,7 @@
             });
             bubble.appendChild(grid);
           }
-          if (m.audio || m.hasAudio) bubble.appendChild(buildVoicePlayerElement(m));
+          if (!(m.viewOnce && m.viewOnceOpened) && (m.audio || m.hasAudio)) bubble.appendChild(buildVoicePlayerElement(m));
           if (m.text) { const t = document.createElement("div"); t.textContent = m.text; bubble.appendChild(t); }
         }
         const metaEl = document.createElement("div"); metaEl.className = "meta";
@@ -5900,6 +6452,8 @@
         msgRow.appendChild(avEl);
         msgRow.appendChild(bubble);
         wrap.appendChild(msgRow);
+        const rxEl = buildReactionsElement(m);
+        if (rxEl) wrap.appendChild(rxEl);
         if (idx === lastSeenIndex) { const se = document.createElement("div"); se.className = "seen-label"; se.textContent = "Seen"; wrap.appendChild(se); }
         frag.appendChild(wrap);
       });
@@ -6080,7 +6634,7 @@
       if (lastIncoming) void sendSeenReceipt(kind, id, lastIncoming.id);
     }
 
-    async function sendChatPayload({ text = "", image = null, images = null, audio = null }) {
+    async function sendChatPayload({ text = "", image = null, images = null, audio = null, viewOnce = null }) {
       if (!state || !activeChat) return;
       if (editingMsg) { await commitEditedMessage(text); return; }
       const stagedList = Array.isArray(images) && images.length ? images.slice(0, MAX_IMAGES_PER_MESSAGE) : (image ? [image] : []);
@@ -6105,16 +6659,19 @@
       const msgObj = {
         id: msgId, from: state.me.id, fromName: getDisplayName(state.me.id), fromMe: true,
         text: trimmed, image: stagedList[0] || null, images: stagedList.length ? stagedList : null, audio: audio || null,
-        replyTo: currentReply, edited: false, deletedForAll: false, deletedForMe: false, editSerial: Number(state.syncSerial || 0), ts
+        replyTo: currentReply, edited: false, deletedForAll: false, deletedForMe: false,
+        viewOnce: isViewOnceMsg, viewOnceOpened: false, reactions: {},
+        editSerial: Number(state.syncSerial || 0), ts
       };
       await persistMessageMedia(state.me.id, msgObj); appendMessageUnique(msgs, msgObj);
+      recordChatActivityForStreak(activeChatKey, activeChat.kind, activeChat.id, ts);
       state.lastActivityAt = Date.now(); saveState();
       // FIX: Only re-render the active chat view on send (avoids hidden list DOM churn and keyboard flicker).
       renderChat();
       updatePollBadge();
       keepComposerFocused();
 
-      const plaintextObj = { text: trimmed, image: stagedList[0] || null, images: stagedList.length ? stagedList : null, audio: audio || null, reply_to: currentReply };
+      const plaintextObj = { text: trimmed, image: stagedList[0] || null, images: stagedList.length ? stagedList : null, audio: audio || null, reply_to: currentReply, view_once: isViewOnceMsg };
       if (activeChat.kind === "friend") {
         const peerId = normalizeId(activeChat.id);
         const basePayload = { type: "chat", msg_id: msgId, from: state.me.id, from_name: getDisplayName(state.me.id), to: peerId, sync_serial: Number(state.syncSerial || 0), ts };
@@ -6351,7 +6908,9 @@
     });
 
     document.getElementById("pickImageBtn").addEventListener("click", () => document.getElementById("imageFileInput").click());
-    document.getElementById("clearStagedMediaBtn").addEventListener("click", () => { stagedImages = []; renderStagedMediaBar(); });
+    document.getElementById("clearStagedMediaBtn").addEventListener("click", () => { stagedImages = []; stagedViewOnce = false; syncViewOnceToggleButtons(); renderStagedMediaBar(); });
+    document.getElementById("viewOnceMediaBtn")?.addEventListener("click", () => { stagedViewOnce = !stagedViewOnce; syncViewOnceToggleButtons(); });
+    document.getElementById("viewOnceVoiceBtn")?.addEventListener("click", () => { voiceViewOnce = !voiceViewOnce; syncViewOnceToggleButtons(); });
     document.getElementById("imageFileInput").addEventListener("change", async e => {
       const files = Array.from(e.target.files || []); e.target.value = "";
       if (!files.length || !activeChat) return;
