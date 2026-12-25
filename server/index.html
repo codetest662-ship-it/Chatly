@@ -1573,8 +1573,8 @@
       ? `${location.protocol}//${location.hostname}:${location.port}`
       : REMOTE_RELAY_URL;
     const STREAM_RECONNECT_BASE_MS = 1000;
-    const STREAM_RECONNECT_MAX_MS = 30000;
-    const FALLBACK_POLL_MS = 8000;
+    const STREAM_RECONNECT_MAX_MS = 6000;
+    const FALLBACK_POLL_MS = 2000;
     const ACTIVE_WINDOW_MS = 3 * 60 * 1000;
     const EDIT_DELETE_ALL_WINDOW_MS = 10 * 60 * 1000;
     const LONG_PRESS_MS = 600;
@@ -1588,10 +1588,10 @@
     const UI_BUNDLE_CACHE_KEY = "chatly_ui_bundle_v1";
     const ACTIVE_UI_SHA_KEY = "chatly_active_ui_sha_v1";
     const UI_CACHE_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
-    const REFEED_COOLDOWN_MS = 5 * 60 * 1000;
+    const REFEED_COOLDOWN_MS = 5 * 1000;
     const REFEED_LAST_AT_KEY = "chatly_refeed_last_at_v1";
-    const CHAT_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
-    const OUTBOX_RETRY_INTERVAL_MS = 15000;
+    const CHAT_SYNC_COOLDOWN_MS = 15 * 1000;
+    const OUTBOX_RETRY_INTERVAL_MS = 3000;
     const ACTIVITY_PERSIST_INTERVAL_MS = 60000;
 
     function formatDateMMDDYYYY(ts) {
@@ -2629,7 +2629,7 @@
       saveStateTimer = setTimeout(() => {
         saveStateTimer = null;
         void persistAccountsStore(id);
-      }, 400);
+      }, 80);
     }
 
     function setFriendStatusNote(msg, isErr = false) {
@@ -2777,7 +2777,7 @@
           if (r.activeChatMutated) activeChatMutated = true;
         }
       }
-      if (maxProcessedId > Number(state.lastPollId || 0)) state.lastPollId = maxProcessedId;
+      if (maxProcessedId > Number(state.lastPollId || 0)) { state.lastPollId = maxProcessedId; scheduleInboxAck(maxProcessedId); scheduleInboxAck(maxProcessedId); }
       if (isUserScrolledUp && newForActiveChat > 0) unreadBelowCount += newForActiveChat;
       if (gotNew) {
         state.lastActivityAt = Date.now();
@@ -2885,7 +2885,7 @@
       }
       updatePollBadge();
     }
-    async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+    async function fetchWithTimeout(url, options = {}, timeoutMs = 6000) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try { return await fetch(url, { ...options, signal: controller.signal }); }
@@ -2896,7 +2896,7 @@
       if (!relay) return { ok: false, status: 0, error: "Relay URL missing", data: {} };
       const url = relay.replace(/\/+$/, "") + path;
       try {
-        const res = await fetchWithTimeout(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }, 20000);
+        const res = await fetchWithTimeout(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }, 6000);
         let data = {};
         try { data = await res.json(); } catch (_) { }
         return { ok: res.ok, status: res.status, error: data.error || "", data };
@@ -2981,7 +2981,7 @@
       }
       return null;
     }
-    async function ensurePeerPublicKey(peerId, waitMs = 4000) {
+    async function ensurePeerPublicKey(peerId, waitMs = 900) {
       peerId = normalizeId(peerId);
       let key = await loadPeerPublicKey(peerId);
       if (key) return key;
@@ -2990,11 +2990,11 @@
       while (Date.now() < until) {
         key = await loadPeerPublicKey(peerId);
         if (key) return key;
-        await new Promise(resolve => setTimeout(resolve, 500));
+        await new Promise(resolve => setTimeout(resolve, 120));
       }
       throw new Error(`Could not establish encrypted connection with ${peerId}.`);
     }
-    async function derivePeerMessageKey(peerId, waitMs = 4000) {
+    async function derivePeerMessageKey(peerId, waitMs = 900) {
       peerId = normalizeId(peerId);
       if (derivedMessageKeys.has(peerId)) return derivedMessageKeys.get(peerId);
       const [identity, publicKey] = await Promise.all([getLocalE2EEIdentity(), ensurePeerPublicKey(peerId, waitMs)]);
@@ -3002,11 +3002,11 @@
       derivedMessageKeys.set(peerId, derived);
       return derived;
     }
-    async function encryptChatlyObject(peerId, value, waitMs = 4000) {
+    async function encryptChatlyObject(peerId, value, waitMs = 900) {
       const key = await derivePeerMessageKey(peerId, waitMs);
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const rawJson = JSON.stringify(value);
-      const packedJson = (await gzipStringToB64(rawJson)) || rawJson;
+      const packedJson = rawJson.length > 512 ? ((await gzipStringToB64(rawJson)) || rawJson) : rawJson;
       const plain = new TextEncoder().encode(packedJson);
       const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain);
       return CHATLY_E2EE_PREFIX + JSON.stringify({ v: 2, i: bytesToB64(iv), c: bytesToB64(cipher) });
@@ -3047,6 +3047,38 @@
         return { ok: true, status: 200, error: "", data: { skipped_self: true } };
       }
       return postJson("/signal", payload);
+    }
+
+    
+    let lastAckedPollId = 0;
+    let ackTimer = null;
+    function scheduleInboxAck(maxId) {
+      const id = Number(maxId || 0);
+      if (!state?.me?.id || id <= lastAckedPollId) return;
+      if (ackTimer) clearTimeout(ackTimer);
+      ackTimer = setTimeout(async () => {
+        ackTimer = null;
+        if (!state?.me?.id || id <= lastAckedPollId) return;
+        const res = await postJson("/ack", { user_id: state.me.id, ack_id: id });
+        if (res.ok) lastAckedPollId = Math.max(lastAckedPollId, id);
+      }, 250);
+    }
+
+    async function postBatchSignal(items) {
+      const list = Array.isArray(items) ? items : [];
+      if (!list.length) return { ok: true, results: [] };
+      const filtered = list.filter(p => p && normalizeId(p.to) !== normalizeId(state?.me?.id));
+      if (!filtered.length) return { ok: true, results: [] };
+      if (filtered.length === 1) {
+        const res = await postSignal(filtered[0]);
+        return { ok: res.ok, status: res.status, error: res.error, results: res.ok ? [filtered[0]] : [] };
+      }
+      const res = await postJson("/batch_signal", { items: filtered });
+      if (res.ok) return { ok: true, status: res.status, results: res.data?.results || [] };
+      // Fallback to parallel individual signals if batch endpoint unavailable
+      const settled = await Promise.all(filtered.map(p => postSignal(p)));
+      const okAll = settled.every(r => r.ok);
+      return { ok: okAll, results: filtered.filter((_, i) => settled[i].ok) };
     }
 
     async function flushOutboxRetries(force = false) {
@@ -4939,7 +4971,7 @@
             if (r.activeChatMutated) activeChatMutated = true;
           }
         }
-        state.lastPollId = maxProcessedId;
+        state.lastPollId = maxProcessedId; scheduleInboxAck(maxProcessedId);
         if (isUserScrolledUp && newForActiveChat > 0) unreadBelowCount += newForActiveChat;
         if (gotNew) {
           state.lastActivityAt = Date.now();
@@ -5678,14 +5710,33 @@
       } else {
         const g = state.groups[activeChat.id];
         const memberTargets = (g?.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
-        for (const memberId of memberTargets) {
+        const groupTasks = memberTargets.map(async memberId => {
           const basePayload = { type: "group_chat", msg_id: msgId, group_id: activeChat.id, from: state.me.id, from_name: getDisplayName(state.me.id), to: memberId, sync_serial: Number(state.syncSerial || 0), ts };
           try {
-            const encrypted = await encryptChatlyObject(memberId, plaintextObj, 2500);
-            const res = await postSignal({ ...basePayload, text: encrypted });
-            if (!res.ok) { state.outboxRetries.push({ payload: basePayload, encryptFor: memberId, plaintextObj, attempts: 0 }); saveState(); }
-          } catch (_) { state.outboxRetries.push({ payload: basePayload, encryptFor: memberId, plaintextObj, attempts: 0 }); saveState(); }
+            const encrypted = await encryptChatlyObject(memberId, plaintextObj, 1200);
+            return { ok: true, memberId, basePayload, pkt: { ...basePayload, text: encrypted } };
+          } catch (_) {
+            return { ok: false, memberId, basePayload, pkt: null };
+          }
+        });
+        const built = await Promise.all(groupTasks);
+        const readyPkts = built.filter(b => b.ok).map(b => b.pkt);
+        const failedBuilds = built.filter(b => !b.ok);
+        let retryAdded = false;
+        for (const f of failedBuilds) {
+          state.outboxRetries.push({ payload: f.basePayload, encryptFor: f.memberId, plaintextObj, attempts: 0 });
+          retryAdded = true;
         }
+        if (readyPkts.length) {
+          const batchRes = await postBatchSignal(readyPkts);
+          if (!batchRes.ok) {
+            for (const b of built.filter(x => x.ok)) {
+              state.outboxRetries.push({ payload: b.basePayload, encryptFor: b.memberId, plaintextObj, attempts: 0 });
+              retryAdded = true;
+            }
+          }
+        }
+        if (retryAdded) saveState();
       }
     }
 
@@ -6428,7 +6479,7 @@
       renderAll();
       if (!state) { openAccountModal(false); return; }
       if (!state.hasSetName || !(state.me.name || "").trim()) { openFirstTimeNameModal(); return; }
-      await registerPeerOnRelay(); await flushOutboxRetries(true); connectEventStream(true);
+      connectEventStream(true); void registerPeerOnRelay().then(() => flushOutboxRetries(true));
     }
     registerBackgroundInterval(() => { if (state && !document.hidden && !isPinModalOpen()) { void flushOutboxRetries(false); } }, OUTBOX_RETRY_INTERVAL_MS);
     registerBackgroundInterval(() => { if (state) updateChatSyncUi(); }, 1000);

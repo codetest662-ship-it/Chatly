@@ -19,6 +19,7 @@ MAX_PEERS = 5000
 MAX_SIGNAL_BYTES = 262_144            # 256 KB per signal packet
 MAX_HAVE_IDS = 500
 MAX_TARGETS = 100
+MAX_BATCH_SIGNALS = 100
 MAX_ID_LEN = 64
 MAX_TYPE_LEN = 64
 MAX_NAME_LEN = 120
@@ -39,6 +40,17 @@ SSE_SUBSCRIBERS = {}     # user_id -> set[dict(cond=Condition, events=list[dict]
 SSE_KEEPALIVE_SEC = 20.0
 SSE_MAX_BUFFERED_PER_CONN = 256
 
+
+
+def _prune_inbox_acked_locked(user_id: str, ack_id: int) -> int:
+    if ack_id <= 0:
+        return 0
+    queue = INBOX.get(user_id)
+    if not queue:
+        return 0
+    before = len(queue)
+    INBOX[user_id] = [p for p in queue if p.get("id", 0) > ack_id]
+    return before - len(INBOX[user_id])
 
 def _publish_sse_locked(user_id: str, pkt: dict) -> None:
     subs = SSE_SUBSCRIBERS.get(user_id)
@@ -129,6 +141,9 @@ def _prune_cooldowns_and_peers(now: float) -> None:
             INBOX.pop(pid, None)
 
 
+_UI_BUNDLE_CACHE = {"path": None, "mtime_ns": None, "html": None, "sha256": None, "version": None}
+
+
 def _load_ui_bundle():
     candidates = [
         BASE_DIR / "server" / "index.html",
@@ -141,9 +156,23 @@ def _load_ui_bundle():
     for path in candidates:
         resolved = path.resolve()
         if resolved.is_relative_to(BASE_DIR) and resolved.is_file():
+            stat = resolved.stat()
+            if (
+                _UI_BUNDLE_CACHE["path"] == str(resolved)
+                and _UI_BUNDLE_CACHE["mtime_ns"] == stat.st_mtime_ns
+                and _UI_BUNDLE_CACHE["html"] is not None
+            ):
+                return _UI_BUNDLE_CACHE["html"], _UI_BUNDLE_CACHE["sha256"], _UI_BUNDLE_CACHE["version"]
             html = resolved.read_text(encoding="utf-8")
             sha256 = hashlib.sha256(html.encode("utf-8")).hexdigest()
             version = str(resolved.relative_to(BASE_DIR))
+            _UI_BUNDLE_CACHE.update({
+                "path": str(resolved),
+                "mtime_ns": stat.st_mtime_ns,
+                "html": html,
+                "sha256": sha256,
+                "version": version,
+            })
             return html, sha256, version
     return None, None, None
 
@@ -265,10 +294,89 @@ def signal():
     return jsonify({"ok": True, "packet_id": packet_id, "relay_boot_id": RELAY_BOOT_ID})
 
 
+
+
+@app.route("/ack", methods=["POST", "OPTIONS"])
+def ack_inbox():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    body, err = _read_json_body(max_bytes=4096)
+    if err:
+        return err
+    user_id = norm_id(body.get("user_id"))
+    ack_id = _safe_int(body.get("ack_id"), 0)
+    if not user_id:
+        return jsonify({"error": "user_id required"}), 400
+    now = time.time()
+    with LOCK:
+        _prune_cooldowns_and_peers(now)
+        PEERS[user_id] = now
+        removed = _prune_inbox_acked_locked(user_id, ack_id)
+    return jsonify({"ok": True, "removed": removed, "relay_boot_id": RELAY_BOOT_ID})
+
+
+@app.route("/batch_signal", methods=["POST", "OPTIONS"])
+def batch_signal():
+    if request.method == "OPTIONS":
+        return ("", 204)
+    global NEXT_PACKET_ID
+    body, err = _read_json_body(max_bytes=MAX_SIGNAL_BYTES * 4)
+    if err:
+        return err
+    items = body.get("items")
+    if not isinstance(items, list) or not items:
+        return jsonify({"error": "items required"}), 400
+    if len(items) > MAX_BATCH_SIGNALS:
+        return jsonify({"error": "too_many_items"}), 400
+
+    client_key = _client_key()
+    results = []
+    with LOCK:
+        now = time.time()
+        _prune_cooldowns_and_peers(now)
+
+        hits = [ts for ts in SIGNAL_RATE_HITS.get(client_key, []) if (now - ts) <= SIGNAL_RATE_LIMIT_WINDOW_SEC]
+        if len(hits) + len(items) > SIGNAL_RATE_LIMIT_MAX * 4:
+            SIGNAL_RATE_HITS[client_key] = hits
+            return jsonify({"error": "signal_rate_limited", "retry_after": int(SIGNAL_RATE_LIMIT_WINDOW_SEC)}), 429
+
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            to_id = norm_id(item.get("to"))
+            from_id = norm_id(item.get("from"))
+            pkt_type = _bounded_str(item.get("type"), MAX_TYPE_LEN)
+            if not to_id or not pkt_type:
+                continue
+            if from_id and to_id == from_id:
+                results.append({"to": to_id, "skipped_self": True})
+                continue
+            hits.append(now)
+            if from_id:
+                PEERS[from_id] = now
+            queue = INBOX.setdefault(to_id, [])
+            pkt = dict(item)
+            pkt["id"] = NEXT_PACKET_ID
+            pkt["type"] = pkt_type
+            pkt["from"] = from_id
+            pkt["to"] = to_id
+            pkt["server_ts"] = now
+            NEXT_PACKET_ID += 1
+            queue.append(pkt)
+            if len(queue) > MAX_QUEUE_PER_USER:
+                del queue[:-MAX_QUEUE_PER_USER]
+            _publish_sse_locked(to_id, pkt)
+            results.append({"to": to_id, "packet_id": pkt["id"]})
+
+        SIGNAL_RATE_HITS[client_key] = hits
+
+    return jsonify({"ok": True, "count": len(results), "results": results, "relay_boot_id": RELAY_BOOT_ID})
+
 @app.route("/poll", methods=["GET"])
 def poll():
     user_id = norm_id(request.args.get("user_id"))
     since_id = _safe_int(request.args.get("since_id"), 0)
+    ack_id = _safe_int(request.args.get("ack_id"), 0)
     if not user_id:
         return jsonify({"error": "user_id required"}), 400
 
@@ -276,6 +384,8 @@ def poll():
     with LOCK:
         _prune_cooldowns_and_peers(now)
         PEERS[user_id] = now
+        if ack_id > 0:
+            _prune_inbox_acked_locked(user_id, ack_id)
         queue = INBOX.get(user_id, [])
         cursor_reset = False
         if since_id > 0 and (not queue or since_id > queue[-1]["id"]):
