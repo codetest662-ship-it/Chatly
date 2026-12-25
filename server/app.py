@@ -196,7 +196,7 @@ def _read_json_body(max_bytes: int = MAX_SIGNAL_BYTES):
 def add_cors_headers(resp):
     allowed_origin = os.environ.get("CORS_ALLOW_ORIGIN", "*").strip() or "*"
     resp.headers["Access-Control-Allow-Origin"] = allowed_origin
-    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, If-None-Match"
+    resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, If-None-Match, Cache-Control, Last-Event-ID"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
     resp.headers["X-Content-Type-Options"] = "nosniff"
     resp.headers["X-Frame-Options"] = "DENY"
@@ -508,9 +508,14 @@ def chat_sync_request():
 @app.route("/stream", methods=["GET", "OPTIONS"])
 def stream():
     if request.method == "OPTIONS":
-        return ("", 204)
+        resp = make_response("", 204)
+        resp.headers["Access-Control-Allow-Origin"] = os.environ.get("CORS_ALLOW_ORIGIN", "*").strip() or "*"
+        resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, If-None-Match, Cache-Control, Last-Event-ID"
+        resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        return resp
     user_id = norm_id(request.args.get("user_id"))
-    since_id = _safe_int(request.args.get("since_id"), 0)
+    last_hdr = request.headers.get("Last-Event-ID")
+    since_id = _safe_int(last_hdr if last_hdr is not None else request.args.get("since_id"), 0)
     if not user_id:
         return jsonify({"error": "user_id required"}), 400
 
@@ -534,6 +539,7 @@ def stream():
     def generate():
         nonlocal last_sent_id
         try:
+            yield "retry: 1000\n\n"
             yield ": stream-open" + (" " * 2048) + "\n\n"
             yield _format_sse_event("hello", {
                 "ok": True,

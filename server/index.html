@@ -2892,17 +2892,23 @@
 
       const connectGuard = setTimeout(() => {
         if (eventSource === es && !opened) {
-          // Don't permanently trap the client in Fallback on slow/cold-start SSE handshakes;
-          // run a quick poll catch-up and retry SSE with backoff.
           void pollRelay();
           try { es.close(); } catch (_) { }
           eventSource = null;
           streamConnected = false;
           streamReconnectAttempt += 1;
-          updatePollBadge();
-          scheduleStreamReconnect();
+          switchToFallbackPolling();
+          if (!streamReconnectTimer) {
+            streamReconnectTimer = setTimeout(() => {
+              streamReconnectTimer = null;
+              if (!state || document.hidden || streamPausedForHidden) return;
+              sseFallbackMode = false;
+              clearFallbackPoll();
+              connectEventStream(true);
+            }, 15000);
+          }
         }
-      }, 15000);
+      }, 8000);
 
       es.onopen = async () => {
         clearTimeout(connectGuard);
@@ -2958,23 +2964,16 @@
         }
         streamReconnectAttempt += 1;
         void pollRelay();
-        // Keep trying SSE with bounded backoff instead of immediately dropping to Fallback.
-        // Only enter Fallback if SSE has failed repeatedly (>= 6 attempts) or was already in Fallback.
-        if (sseFallbackMode || streamReconnectAttempt >= 6) {
-          switchToFallbackPolling();
-          // Periodically probe SSE recovery while in Fallback so it returns to SSE: Live.
-          if (!streamReconnectTimer) {
-            streamReconnectTimer = setTimeout(() => {
-              streamReconnectTimer = null;
-              if (!state || document.hidden || streamPausedForHidden) return;
-              sseFallbackMode = false;
-              clearFallbackPoll();
-              streamReconnectAttempt = 0;
-              connectEventStream(true);
-            }, 20000);
-          }
-        } else {
-          scheduleStreamReconnect();
+        // Fallback on the very first SSE retry/error so messaging never stalls.
+        switchToFallbackPolling();
+        if (!streamReconnectTimer) {
+          streamReconnectTimer = setTimeout(() => {
+            streamReconnectTimer = null;
+            if (!state || document.hidden || streamPausedForHidden) return;
+            sseFallbackMode = false;
+            clearFallbackPoll();
+            connectEventStream(true);
+          }, 15000);
         }
       };
     }
@@ -6676,15 +6675,13 @@
         void pollRelay();
       }
       if (sseFallbackMode && !streamReconnectTimer) {
-        // Probe SSE every ~20s via reconnect timer; keep polling in between.
         streamReconnectTimer = setTimeout(() => {
           streamReconnectTimer = null;
           if (!state || document.hidden || streamPausedForHidden) return;
           sseFallbackMode = false;
           clearFallbackPoll();
-          streamReconnectAttempt = 0;
           connectEventStream(true);
-        }, 20000);
+        }, 15000);
       }
       if (sseFallbackMode) {
         if (!fallbackPollTimer) scheduleFallbackPoll();
