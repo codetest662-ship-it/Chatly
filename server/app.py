@@ -5,7 +5,8 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from flask import Flask, jsonify, make_response, request, send_from_directory
+import json
+from flask import Flask, Response, jsonify, make_response, request, send_from_directory, stream_with_context
 
 app = Flask(__name__)
 
@@ -33,6 +34,31 @@ NEXT_PACKET_ID = 1
 REFEED_LAST_AT = {}      # client_key -> last_ts
 CHAT_SYNC_LAST_AT = {}   # (user_id, chat_key) -> last_ts
 SIGNAL_RATE_HITS = {}    # client_key -> list[ts]
+
+SSE_SUBSCRIBERS = {}     # user_id -> set[dict(cond=Condition, events=list[dict])]
+SSE_KEEPALIVE_SEC = 20.0
+SSE_MAX_BUFFERED_PER_CONN = 256
+
+
+def _publish_sse_locked(user_id: str, pkt: dict) -> None:
+    subs = SSE_SUBSCRIBERS.get(user_id)
+    if not subs:
+        return
+    for sub in list(subs):
+        events = sub["events"]
+        events.append(pkt)
+        if len(events) > SSE_MAX_BUFFERED_PER_CONN:
+            del events[:-SSE_MAX_BUFFERED_PER_CONN]
+        sub["cond"].notify_all()
+
+
+def _format_sse_event(event_name: str, payload: dict, event_id: int | None = None) -> str:
+    lines = []
+    if event_id is not None:
+        lines.append(f"id: {event_id}")
+    lines.append(f"event: {event_name}")
+    lines.append(f"data: {json.dumps(payload, separators=(',', ':'))}")
+    return "\n".join(lines) + "\n\n"
 
 _ID_RE = re.compile(r"^[A-Z0-9_\-:.@]{1,64}$")
 
@@ -234,6 +260,7 @@ def signal():
         if len(queue) > MAX_QUEUE_PER_USER:
             del queue[:-MAX_QUEUE_PER_USER]
         packet_id = pkt["id"]
+        _publish_sse_locked(to_id, pkt)
 
     return jsonify({"ok": True, "packet_id": packet_id, "relay_boot_id": RELAY_BOOT_ID})
 
@@ -293,6 +320,8 @@ def refresh_requests():
                 "to": pid,
                 "server_ts": now,
             })
+            probe_pkt = queue[-1]
+            _publish_sse_locked(pid, probe_pkt)
             NEXT_PACKET_ID += 1
             if len(queue) > MAX_QUEUE_PER_USER:
                 del queue[:-MAX_QUEUE_PER_USER]
@@ -356,6 +385,7 @@ def chat_sync_request():
             if req_id:
                 pkt["req_id"] = req_id
             queue.append(pkt)
+            _publish_sse_locked(target_id, pkt)
             NEXT_PACKET_ID += 1
             if len(queue) > MAX_QUEUE_PER_USER:
                 del queue[:-MAX_QUEUE_PER_USER]
@@ -363,6 +393,81 @@ def chat_sync_request():
 
     return jsonify({"ok": True, "cooldown_sec": CHAT_SYNC_COOLDOWN_SEC, "queued": queued})
 
+@app.route("/stream", methods=["GET"])
+def stream():
+    user_id = norm_id(request.args.get("user_id"))
+    since_id = _safe_int(request.args.get("since_id"), 0)
+    if not user_id:
+        return jsonify({"error": "user_id required"}), 400
+
+    cond = threading.Condition(LOCK)
+    sub = {"cond": cond, "events": []}
+
+    with LOCK:
+        now = time.time()
+        _prune_cooldowns_and_peers(now)
+        PEERS[user_id] = now
+        queue = INBOX.get(user_id, [])
+        cursor_reset = False
+        if since_id > 0 and (not queue or since_id > queue[-1]["id"]):
+            since_id = 0
+            cursor_reset = True
+        backlog = [p for p in queue if p["id"] > since_id]
+        last_sent_id = since_id
+        SSE_SUBSCRIBERS.setdefault(user_id, set()).add(sub)
+
+    @stream_with_context
+    def generate():
+        nonlocal last_sent_id
+        try:
+            yield _format_sse_event("hello", {
+                "ok": True,
+                "relay_boot_id": RELAY_BOOT_ID,
+                "cursor_reset": cursor_reset,
+            })
+            if backlog:
+                last_sent_id = max(last_sent_id, max(p["id"] for p in backlog))
+                yield _format_sse_event("signal", {
+                    "ok": True,
+                    "relay_boot_id": RELAY_BOOT_ID,
+                    "cursor_reset": cursor_reset,
+                    "items": backlog,
+                }, event_id=last_sent_id)
+
+            while True:
+                with LOCK:
+                    PEERS[user_id] = time.time()
+                    if not sub["events"]:
+                        cond.wait(timeout=SSE_KEEPALIVE_SEC)
+                    pending = list(sub["events"])
+                    sub["events"].clear()
+
+                fresh = [p for p in pending if p.get("id", 0) > last_sent_id]
+                if fresh:
+                    last_sent_id = max(last_sent_id, max(p["id"] for p in fresh))
+                    yield _format_sse_event("signal", {
+                        "ok": True,
+                        "relay_boot_id": RELAY_BOOT_ID,
+                        "cursor_reset": False,
+                        "items": fresh,
+                    }, event_id=last_sent_id)
+                else:
+                    yield ": keepalive\n\n"
+        except GeneratorExit:
+            pass
+        finally:
+            with LOCK:
+                subs = SSE_SUBSCRIBERS.get(user_id)
+                if subs:
+                    subs.discard(sub)
+                    if not subs:
+                        SSE_SUBSCRIBERS.pop(user_id, None)
+
+    resp = Response(generate(), mimetype="text/event-stream")
+    resp.headers["Cache-Control"] = "no-cache, no-store"
+    resp.headers["X-Accel-Buffering"] = "no"
+    resp.headers["Connection"] = "keep-alive"
+    return resp
 
 @app.route("/ui/bundle", methods=["GET", "OPTIONS"])
 def ui_bundle():
