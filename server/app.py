@@ -37,7 +37,7 @@ CHAT_SYNC_LAST_AT = {}   # (user_id, chat_key) -> last_ts
 SIGNAL_RATE_HITS = {}    # client_key -> list[ts]
 
 SSE_SUBSCRIBERS = {}     # user_id -> set[dict(cond=Condition, events=list[dict])]
-SSE_KEEPALIVE_SEC = 15.0
+SSE_KEEPALIVE_SEC = 12.0
 SSE_MAX_BUFFERED_PER_CONN = 256
 
 
@@ -148,6 +148,8 @@ def _load_ui_bundle():
     candidates = [
         BASE_DIR / "server" / "index.html",
         BASE_DIR / "index.html",
+        BASE_DIR / "index_6.html",
+        BASE_DIR / "index_5.html",
         BASE_DIR / "index_4.html",
         BASE_DIR / "index_3.html",
         BASE_DIR / "templates" / "index.html",
