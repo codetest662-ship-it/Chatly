@@ -37,7 +37,7 @@ CHAT_SYNC_LAST_AT = {}   # (user_id, chat_key) -> last_ts
 SIGNAL_RATE_HITS = {}    # client_key -> list[ts]
 
 SSE_SUBSCRIBERS = {}     # user_id -> set[dict(cond=Condition, events=list[dict])]
-SSE_KEEPALIVE_SEC = 20.0
+SSE_KEEPALIVE_SEC = 15.0
 SSE_MAX_BUFFERED_PER_CONN = 256
 
 
@@ -503,8 +503,10 @@ def chat_sync_request():
 
     return jsonify({"ok": True, "cooldown_sec": CHAT_SYNC_COOLDOWN_SEC, "queued": queued})
 
-@app.route("/stream", methods=["GET"])
+@app.route("/stream", methods=["GET", "OPTIONS"])
 def stream():
+    if request.method == "OPTIONS":
+        return ("", 204)
     user_id = norm_id(request.args.get("user_id"))
     since_id = _safe_int(request.args.get("since_id"), 0)
     if not user_id:
@@ -530,11 +532,12 @@ def stream():
     def generate():
         nonlocal last_sent_id
         try:
+            yield ": stream-open" + (" " * 2048) + "\n\n"
             yield _format_sse_event("hello", {
                 "ok": True,
                 "relay_boot_id": RELAY_BOOT_ID,
                 "cursor_reset": cursor_reset,
-            })
+            }, event_id=last_sent_id if last_sent_id > 0 else None)
             if backlog:
                 last_sent_id = max(last_sent_id, max(p["id"] for p in backlog))
                 yield _format_sse_event("signal", {
@@ -573,10 +576,11 @@ def stream():
                     if not subs:
                         SSE_SUBSCRIBERS.pop(user_id, None)
 
-    resp = Response(generate(), mimetype="text/event-stream")
-    resp.headers["Cache-Control"] = "no-cache, no-store"
+    resp = Response(stream_with_context(generate()), mimetype="text/event-stream")
+    resp.headers["Cache-Control"] = "no-cache, no-store, no-transform"
     resp.headers["X-Accel-Buffering"] = "no"
     resp.headers["Connection"] = "keep-alive"
+    resp.headers["Content-Encoding"] = "none"
     return resp
 
 @app.route("/ui/bundle", methods=["GET", "OPTIONS"])

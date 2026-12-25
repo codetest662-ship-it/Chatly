@@ -2792,7 +2792,6 @@
         STREAM_RECONNECT_MAX_MS,
         STREAM_RECONNECT_BASE_MS * Math.pow(2, Math.min(streamReconnectAttempt, 5))
       ) + Math.floor(Math.random() * 400);
-      streamReconnectAttempt += 1;
       updatePollBadge();
       streamReconnectTimer = setTimeout(() => {
         streamReconnectTimer = null;
@@ -2877,19 +2876,28 @@
 
       closeEventStream(false);
       const sinceId = Number(state.lastPollId || 0);
-      const url = `${relay}/stream?user_id=${encodeURIComponent(state.me.id)}&since_id=${sinceId}`;
+      const url = `${relay}/stream?user_id=${encodeURIComponent(state.me.id)}&since_id=${sinceId}&_t=${Date.now()}`;
       let es = null;
+      let opened = false;
       try {
         es = new EventSource(url);
       } catch (_) {
-        scheduleStreamReconnect();
+        switchToFallbackPolling();
         return;
       }
       eventSource = es;
       updatePollBadge();
 
+      const connectGuard = setTimeout(() => {
+        if (eventSource === es && !opened) {
+          switchToFallbackPolling();
+        }
+      }, 9000);
+
       es.onopen = async () => {
+        clearTimeout(connectGuard);
         if (eventSource !== es) return;
+        opened = true;
         streamConnected = true;
         streamReconnectAttempt = 0;
         clearFallbackPoll();
@@ -2928,6 +2936,7 @@
       });
 
       es.onerror = () => {
+        clearTimeout(connectGuard);
         if (eventSource !== es) return;
         streamConnected = false;
         try { es.close(); } catch (_) { }
@@ -2937,6 +2946,8 @@
           updatePollBadge();
           return;
         }
+        streamReconnectAttempt += 1;
+        void pollRelay();
         if (sseFallbackMode || streamReconnectAttempt >= 2) {
           switchToFallbackPolling();
         } else {
@@ -6633,7 +6644,7 @@
       renderAll();
       if (!state) { openAccountModal(false); return; }
       if (!state.hasSetName || !(state.me.name || "").trim()) { openFirstTimeNameModal(); return; }
-      lastMsgActivityAt = Number(state.lastActivityAt || Date.now()); armIdleToPollTimer(); connectEventStream(true); void registerPeerOnRelay().then(() => flushOutboxRetries(true));
+      lastMsgActivityAt = Number(state.lastActivityAt || Date.now()); armIdleToPollTimer(); void registerPeerOnRelay().then(() => { connectEventStream(true); void flushOutboxRetries(true); });
     }
     registerBackgroundInterval(() => { if (state && !document.hidden && !isPinModalOpen()) { void flushOutboxRetries(false); } }, OUTBOX_RETRY_INTERVAL_MS);
     registerBackgroundInterval(() => {
