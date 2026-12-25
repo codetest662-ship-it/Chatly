@@ -1173,7 +1173,6 @@
     body.light-mode .seen-label {
       color: #2563eb;
     }
-    }
     /* ===== New Features: View-Once, Canvas Voice Waveform, Reactions, Streaks & Lag Fixes ===== */
     .bubble-wrap {
       contain: layout style;
@@ -2630,8 +2629,22 @@
       });
     }
 
+    let cachedIdbPromise = null;
+    function getCachedIdb() {
+      if (!cachedIdbPromise) {
+        cachedIdbPromise = openPrivateIdb().then(db => {
+          db.onclose = () => { cachedIdbPromise = null; };
+          db.onversionchange = () => { cachedIdbPromise = null; };
+          return db;
+        }).catch(err => {
+          cachedIdbPromise = null;
+          throw err;
+        });
+      }
+      return cachedIdbPromise;
+    }
     function idbGet(storeName, key) {
-      return openPrivateIdb().then(db => new Promise((resolve, reject) => {
+      return getCachedIdb().then(db => new Promise((resolve, reject) => {
         const tx = db.transaction(storeName, "readonly");
         const req = tx.objectStore(storeName).get(key);
         req.onsuccess = () => resolve(req.result);
@@ -2639,7 +2652,7 @@
       }));
     }
     function idbPut(storeName, key, value) {
-      return openPrivateIdb().then(db => new Promise((resolve, reject) => {
+      return getCachedIdb().then(db => new Promise((resolve, reject) => {
         const tx = db.transaction(storeName, "readwrite");
         const req = tx.objectStore(storeName).put(value, key);
         req.onsuccess = () => resolve();
@@ -2647,7 +2660,7 @@
       }));
     }
     function idbDelete(storeName, key) {
-      return openPrivateIdb().then(db => new Promise((resolve, reject) => {
+      return getCachedIdb().then(db => new Promise((resolve, reject) => {
         const tx = db.transaction(storeName, "readwrite");
         const req = tx.objectStore(storeName).delete(key);
         req.onsuccess = () => resolve();
@@ -2655,7 +2668,7 @@
       }));
     }
     function idbGetAllEntries(storeName) {
-      return openPrivateIdb().then(db => new Promise((resolve, reject) => {
+      return getCachedIdb().then(db => new Promise((resolve, reject) => {
         const tx = db.transaction(storeName, "readonly");
         const storeObj = tx.objectStore(storeName);
         const out = {};
@@ -3399,7 +3412,7 @@
       saveStateTimer = setTimeout(() => {
         saveStateTimer = null;
         void persistAccountsStore(id);
-      }, 400);
+      }, 120);
     }
 
     function setFriendStatusNote(msg, isErr = false) {
@@ -5804,11 +5817,8 @@
           state.lastActivityAt = Date.now();
           saveState();
           renderChatsList();
-          renderFriends();
           renderPendingRequests();
-          renderGroupPickerAndList();
           if (!isPinModalOpen() && activeChatMutated) scheduleRenderChat();
-          renderProfile();
           updatePollBadge();
         }
         void flushOutboxRetries(false);
@@ -6478,9 +6488,12 @@
       });
       box.replaceChildren(frag);
       if (isSwitchingChat) { unreadBelowCount = 0; isUserScrolledUp = false; box.scrollTop = box.scrollHeight; }
-      else if (!isUserScrolledUp) box.scrollTop = box.scrollHeight;
-      else box.scrollTop = Math.max(0, prevScrollTop + Math.max(0, box.scrollHeight - prevScrollHeight));
-      updateScrollDownButton(); updateComposerIcon(); if (msgs.length) void hydrateChatMedia(state.me.id, msgs.slice(-24));
+      else if (!isUserScrolledUp) { box.scrollTop = box.scrollHeight; }
+      else {
+        const deltaH = box.scrollHeight - prevScrollHeight;
+        if (deltaH !== 0) box.scrollTop = Math.max(0, prevScrollTop + deltaH);
+      }
+      updateScrollDownButton(); updateComposerIcon();
     }
 
     function renderProfile() {
@@ -6647,9 +6660,13 @@
       activeChat = { kind, id: kind === "friend" ? normalizeId(id) : id };
       delete state.hiddenChats[chatKey]; state.unreadCounts[chatKey] = 0;
       const msgs = getMessages(kind, id);
-      await hydrateChatMedia(state.me.id, msgs);
       const lastIncoming = [...msgs].reverse().find(m => !m.fromMe && !m.deletedForAll);
       saveState(); renderAll();
+      if (msgs.length) void hydrateChatMedia(state.me.id, msgs.slice(-40)).then(() => {
+        if (activeChat && getChatKey(activeChat.kind, activeChat.id) === chatKey && !isPinModalOpen()) {
+          scheduleRenderChat();
+        }
+      });
       if (lastIncoming) void sendSeenReceipt(kind, id, lastIncoming.id);
     }
 
@@ -6683,7 +6700,8 @@
         viewOnce: isViewOnceMsg, viewOnceOpened: false, reactions: {},
         editSerial: Number(state.syncSerial || 0), ts
       };
-      await persistMessageMedia(state.me.id, msgObj); appendMessageUnique(msgs, msgObj);
+      appendMessageUnique(msgs, msgObj);
+      void persistMessageMedia(state.me.id, msgObj);
       recordChatActivityForStreak(activeChatKey, activeChat.kind, activeChat.id, ts);
       state.lastActivityAt = Date.now(); saveState();
       // FIX: Only re-render the active chat view on send (avoids hidden list DOM churn and keyboard flicker).
@@ -6703,14 +6721,14 @@
       } else {
         const g = state.groups[activeChat.id];
         const memberTargets = (g?.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
-        for (const memberId of memberTargets) {
+        await Promise.all(memberTargets.map(async memberId => {
           const basePayload = { type: "group_chat", msg_id: msgId, group_id: activeChat.id, from: state.me.id, from_name: getDisplayName(state.me.id), to: memberId, sync_serial: Number(state.syncSerial || 0), ts };
           try {
             const encrypted = await encryptChatlyObject(memberId, plaintextObj, 2500);
             const res = await postSignal({ ...basePayload, text: encrypted });
             if (!res.ok) { state.outboxRetries.push({ payload: basePayload, encryptFor: memberId, plaintextObj, attempts: 0 }); saveState(); }
           } catch (_) { state.outboxRetries.push({ payload: basePayload, encryptFor: memberId, plaintextObj, attempts: 0 }); saveState(); }
-        }
+        }));
       }
     }
 
