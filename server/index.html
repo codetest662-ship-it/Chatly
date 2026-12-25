@@ -2777,7 +2777,7 @@
           if (r.activeChatMutated) activeChatMutated = true;
         }
       }
-      if (maxProcessedId > Number(state.lastPollId || 0)) { state.lastPollId = maxProcessedId; scheduleInboxAck(maxProcessedId); scheduleInboxAck(maxProcessedId); }
+      if (maxProcessedId > Number(state.lastPollId || 0)) { state.lastPollId = maxProcessedId; scheduleInboxAck(maxProcessedId); }
       if (isUserScrolledUp && newForActiveChat > 0) unreadBelowCount += newForActiveChat;
       if (gotNew) {
         state.lastActivityAt = Date.now();
@@ -2835,12 +2835,14 @@
 
       const onSignalEvent = (evt) => {
         if (eventSource !== es || !evt?.data) return;
-        streamProcessingQueue = streamProcessingQueue.then(async () => {
-          try {
-            const parsed = JSON.parse(evt.data);
-            await handleStreamPayload(parsed);
-          } catch (_) { }
-        });
+        streamProcessingQueue = streamProcessingQueue
+          .catch(() => {})
+          .then(async () => {
+            try {
+              const parsed = JSON.parse(evt.data);
+              await handleStreamPayload(parsed);
+            } catch (_) { }
+          });
       };
 
       es.onmessage = onSignalEvent;
@@ -3233,6 +3235,12 @@
       saveState();
       const queuedOnRelay = Number(reqRes.data?.queued || 0);
       showToast("Chat Sync Requested", `Sent to ${Math.max(directSent, queuedOnRelay)} member(s).`);
+      // Ensure SSE stream & catch-up polling stay active after sync chat
+      if (!eventSource || eventSource.readyState === EventSource.CLOSED) {
+        connectEventStream(true);
+      } else {
+        void pollRelay();
+      }
     }
 
     function handleIncomingChatDataRequest(pkt) {
@@ -4603,7 +4611,10 @@
           const c = state.contacts[fromId];
           allowed = Boolean(!c?.blockedByMe && !c?.blockedByThem);
         }
-        if (allowed) setPeerTyping(chatKey, fromId, pkt.from_name || getDisplayName(fromId), Boolean(pkt.is_typing));
+        if (allowed) {
+          setPeerTyping(chatKey, fromId, pkt.from_name || getDisplayName(fromId), Boolean(pkt.is_typing));
+          renderTypingBar();
+        }
       } else if (pkt.type === "chat_data_request") {
         await handleIncomingChatDataRequest(pkt);
       } else if (pkt.type === "chat_data_response") {
@@ -4834,9 +4845,9 @@
       return { gotNew, newForActiveChat, activeChatMutated };
     }
 
-    const TYPING_IDLE_MS = 5000;
-    const TYPING_SEND_THROTTLE_MS = 2500;
-    const TYPING_EXPIRE_MS = 9000;
+    const TYPING_IDLE_MS = 2800;
+    const TYPING_SEND_THROTTLE_MS = 450;
+    const TYPING_EXPIRE_MS = 5500;
     const peerTypingState = new Map();
     let localTypingTimer = null;
     let localTypingSentAt = 0;
@@ -4874,7 +4885,11 @@
         type: "typing", from: state.me.id, from_name: getDisplayName(state.me.id),
         group_id: chat.kind === "group" ? chat.id : undefined, is_typing: Boolean(isTyping), ts: Date.now()
       };
-      for (const to of targets) void postSignal({ ...payloadBase, to });
+      if (targets.length === 1) {
+        void postSignal({ ...payloadBase, to: targets[0] });
+      } else {
+        void postBatchSignal(targets.map(to => ({ ...payloadBase, to })));
+      }
     }
 
     function clearLocalTypingState(sendStopSignal = true, chatOverride = null) {
@@ -6482,6 +6497,17 @@
       connectEventStream(true); void registerPeerOnRelay().then(() => flushOutboxRetries(true));
     }
     registerBackgroundInterval(() => { if (state && !document.hidden && !isPinModalOpen()) { void flushOutboxRetries(false); } }, OUTBOX_RETRY_INTERVAL_MS);
+    registerBackgroundInterval(() => {
+      if (!state || document.hidden || isPinModalOpen()) return;
+      if (pendingDecryptQueue.length > 0) {
+        void pollRelay();
+      }
+      if (!eventSource || eventSource.readyState === EventSource.CLOSED) {
+        connectEventStream(true);
+      } else if (!streamConnected) {
+        scheduleFallbackPoll();
+      }
+    }, 3000);
     registerBackgroundInterval(() => { if (state) updateChatSyncUi(); }, 1000);
     registerBackgroundInterval(() => { updateRefeedCooldownUi(); }, 1000);
     registerBackgroundInterval(() => { void pruneOldUiCaches(false); }, UI_CACHE_PRUNE_INTERVAL_MS);
