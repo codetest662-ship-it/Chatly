@@ -486,7 +486,7 @@
       border: 1px solid var(--border);
       margin-top: 8px;
       cursor: pointer;
-      transition: transform 0.12s ease;
+      transition: none;
     }
 
     .status-tag {
@@ -579,7 +579,7 @@
       background: var(--surface-2);
       color: var(--text);
       border: 1px solid rgba(79, 140, 255, 0.45);
-      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      box-shadow: none;
       font-size: 12px;
       font-weight: 700;
       cursor: pointer;
@@ -591,7 +591,7 @@
     .bubble-wrap {
       display: flex;
       flex-direction: column;
-      transition: transform 0.12s ease;
+      transition: none;
     }
 
     .bubble-wrap.me { align-items: flex-end; }
@@ -606,7 +606,7 @@
       line-height: 1.35;
       word-wrap: break-word;
       white-space: pre-wrap;
-      transition: outline-color 0.2s ease;
+      transition: none;
     }
 
     .bubble.highlight {
@@ -1173,7 +1173,8 @@
     body.light-mode .seen-label {
       color: #2563eb;
     }
-    body.light-mode     /* ===== New Features: View-Once, Canvas Voice Waveform, Reactions, Streaks & Lag Fixes ===== */
+    }
+    /* ===== New Features: View-Once, Canvas Voice Waveform, Reactions, Streaks & Lag Fixes ===== */
     .bubble-wrap {
       contain: layout style;
     }
@@ -1439,7 +1440,7 @@
       background-size: cover;
       background-position: center;
       background-repeat: no-repeat;
-      transition: background 0.25s ease;
+      transition: none; will-change: background-image;
     }
     .messages {
       position: relative;
@@ -2792,6 +2793,10 @@
       async writeMedia(accountId, msgId, kind, dataUrl) {
         const id = normalizeId(accountId);
         const key = mediaKey(id, msgId, kind);
+        if (mediaCache.size > 80) {
+          const oldestKey = mediaCache.keys().next().value;
+          if (oldestKey) mediaCache.delete(oldestKey);
+        }
         mediaCache.set(key, dataUrl);
         if (this.mode === "native-fs" && this.fs) {
           const rel = `media/${safeFilePart(id)}/${safeFilePart(msgId)}_${kind}.b64`;
@@ -6309,8 +6314,7 @@
         view.classList.remove("active");
         listView.style.display = "block";
         clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
-        const isViewOnceMsg = viewOnce !== null ? Boolean(viewOnce) : Boolean(stagedImages.length && stagedViewOnce);
-      stagedImages = []; stagedViewOnce = false; syncViewOnceToggleButtons(); renderStagedMediaBar();
+        stagedImages = []; stagedViewOnce = false; syncViewOnceToggleButtons(); renderStagedMediaBar();
         lastRenderedChatKey = null;
         syncChatShellMode();
         return;
@@ -6345,9 +6349,24 @@
         hAv.onclick = () => openGroupProfileModal(g.id);
       }
       composer.style.display = canSend ? "flex" : "none";
-      const allMsgs = getMessages(activeChat.kind, activeChat.id), msgs = allMsgs.filter(m => !m.deletedForMe), seenMsgId = state.seenUpTo[currentKey];
+      const allMsgs = getMessages(activeChat.kind, activeChat.id), visibleMsgs = allMsgs.filter(m => !m.deletedForMe), seenMsgId = state.seenUpTo[currentKey];
+      const MAX_DOM_BUBBLES = 120;
+      const hiddenOlderCount = Math.max(0, visibleMsgs.length - MAX_DOM_BUBBLES);
+      const msgs = hiddenOlderCount > 0 ? visibleMsgs.slice(hiddenOlderCount) : visibleMsgs;
       const box = document.getElementById("messagesBox"), prevScrollTop = box.scrollTop, prevScrollHeight = box.scrollHeight;
       const frag = document.createDocumentFragment();
+      if (hiddenOlderCount > 0) {
+        const olderBtnWrap = document.createElement("div");
+        olderBtnWrap.className = "system-msg-wrap";
+        const olderBtn = document.createElement("button");
+        olderBtn.type = "button";
+        olderBtn.className = "system-msg-pill";
+        olderBtn.style.cursor = "pointer";
+        olderBtn.textContent = `Showing latest ${msgs.length} of ${visibleMsgs.length} messages · Use 🔍 Search for older`;
+        olderBtn.addEventListener("click", () => setChatSearchOpen(true));
+        olderBtnWrap.appendChild(olderBtn);
+        frag.appendChild(olderBtnWrap);
+      }
       let lastSeenIndex = -1;
       if (seenMsgId) msgs.forEach((m, idx) => { if (m.fromMe && String(m.id) === String(seenMsgId)) lastSeenIndex = idx; });
       msgs.forEach((m, idx) => {
@@ -6405,7 +6424,7 @@
               (imgs || []).forEach(src => {
                 if (!src) return;
                 const imgWrap = document.createElement("div"); imgWrap.className = "chat-img-wrap";
-                const imgEl = document.createElement("img"); imgEl.className = "chat-image"; imgEl.alt = "Sent photo"; imgEl.src = src;
+                const imgEl = document.createElement("img"); imgEl.className = "chat-image"; imgEl.alt = "Sent photo"; imgEl.decoding = "async"; imgEl.loading = "eager"; imgEl.src = src;
                 imgEl.addEventListener("click", e => {
                   e.stopPropagation();
                   const allEls = Array.from(document.querySelectorAll("#messagesBox .chat-image"));
@@ -6461,7 +6480,7 @@
       if (isSwitchingChat) { unreadBelowCount = 0; isUserScrolledUp = false; box.scrollTop = box.scrollHeight; }
       else if (!isUserScrolledUp) box.scrollTop = box.scrollHeight;
       else box.scrollTop = Math.max(0, prevScrollTop + Math.max(0, box.scrollHeight - prevScrollHeight));
-      updateScrollDownButton(); updateComposerIcon(); void hydrateChatMedia(state.me.id, msgs);
+      updateScrollDownButton(); updateComposerIcon(); if (msgs.length) void hydrateChatMedia(state.me.id, msgs.slice(-24));
     }
 
     function renderProfile() {
@@ -6656,6 +6675,7 @@
       keepComposerFocused();
 
       const msgId = "MSG-" + Date.now() + "-" + Math.floor(Math.random() * 10000), msgs = getMessages(activeChat.kind, activeChat.id), ts = Date.now();
+      const isViewOnceMsg = viewOnce !== null ? Boolean(viewOnce) : Boolean(stagedList.length && stagedViewOnce);
       const msgObj = {
         id: msgId, from: state.me.id, fromName: getDisplayName(state.me.id), fromMe: true,
         text: trimmed, image: stagedList[0] || null, images: stagedList.length ? stagedList : null, audio: audio || null,
@@ -7396,7 +7416,8 @@
     registerBackgroundInterval(() => { updateRefeedCooldownUi(); }, 1000);
     registerBackgroundInterval(() => { void pruneOldUiCaches(false); }, UI_CACHE_PRUNE_INTERVAL_MS);
     document.addEventListener("visibilitychange", () => { if (!document.hidden && state && !isPinModalOpen()) { markActive(); void flushOutboxRetries(true); void pollRelay(); } });
-    window.addEventListener("beforeunload", () => { clearLocalTypingState(false); });
+    window.addEventListener("beforeunload", () => { clearLocalTypingState(false); if (state) void persistAccountsStore(normalizeId(state.me.id)); });
+    window.addEventListener("pagehide", () => { if (state) void persistAccountsStore(normalizeId(state.me.id)); });
     void init();
   </script>
 </body>
