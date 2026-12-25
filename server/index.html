@@ -1003,10 +1003,15 @@
       height: auto;
       object-fit: contain;
       transform-origin: center center;
-      will-change: transform;
+      will-change: transform, opacity;
+      opacity: 0;
+      transition: opacity 140ms ease-out;
       user-select: none;
       -webkit-user-drag: none;
       touch-action: none;
+    }
+    .viewer-slide img.loaded {
+      opacity: 1;
     }
 
     .image-viewer-close {
@@ -1145,7 +1150,7 @@
         </div>
       </div>
       <div class="header-actions">
-        <span class="poll-pill" id="pollBadge">Poll: 1s</span>
+        <span class="poll-pill" id="pollBadge">SSE: Conn</span>
         <button class="btn secondary" id="syncNowBtn" style="padding:7px 9px;">Sync</button>
         <button class="btn ok" id="reconnectBtn" style="padding:7px 9px;">Reconnect</button>
       </div>
@@ -1567,8 +1572,9 @@
     const DEFAULT_RELAY_URL = (location.hostname === "127.0.0.1" || location.hostname === "localhost") && location.port
       ? `${location.protocol}//${location.hostname}:${location.port}`
       : REMOTE_RELAY_URL;
-    const ACTIVE_POLL_MS = 1000;
-    const IDLE_POLL_MS = 60000;
+    const STREAM_RECONNECT_BASE_MS = 1000;
+    const STREAM_RECONNECT_MAX_MS = 30000;
+    const FALLBACK_POLL_MS = 8000;
     const ACTIVE_WINDOW_MS = 3 * 60 * 1000;
     const EDIT_DELETE_ALL_WINDOW_MS = 10 * 60 * 1000;
     const LONG_PRESS_MS = 600;
@@ -1611,7 +1617,9 @@
       peerTypingState.clear();
       derivedMessageKeys.clear();
       lastTypingChatKey = null;
+      closeEventStream(true);
       if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+      if (fallbackPollTimer) { clearTimeout(fallbackPollTimer); fallbackPollTimer = null; }
       while (backgroundIntervals.length) clearInterval(backgroundIntervals.pop());
       if (toastTimeout) { clearTimeout(toastTimeout); toastTimeout = null; }
       cleanupRecorder();
@@ -2012,12 +2020,13 @@
         const id = normalizeId(accountId);
         const key = mediaKey(id, msgId, kind);
         mediaCache.set(key, dataUrl);
+        const packed = (await gzipStringToB64(dataUrl)) || dataUrl;
         if (this.mode === "native-fs" && this.fs) {
           const rel = `media/${safeFilePart(id)}/${safeFilePart(msgId)}_${kind}.b64`;
-          await this.fs.writeFile({ path: `${PRIVATE_DB_DIR}/${rel}`, data: dataUrl, directory: "DATA", encoding: "utf8", recursive: true });
+          await this.fs.writeFile({ path: `${PRIVATE_DB_DIR}/${rel}`, data: packed, directory: "DATA", encoding: "utf8", recursive: true });
           return rel;
         }
-        if (this.mode === "idb") await idbPut("media", key, dataUrl);
+        if (this.mode === "idb") await idbPut("media", key, packed);
         return key;
       },
       async readMedia(accountId, msgId, kind, ref = null) {
@@ -2030,10 +2039,10 @@
             if (this.mode === "native-fs" && this.fs) {
               const rel = ref || `media/${safeFilePart(id)}/${safeFilePart(msgId)}_${kind}.b64`;
               const res = await this.fs.readFile({ path: `${PRIVATE_DB_DIR}/${rel}`, directory: "DATA", encoding: "utf8" });
-              if (typeof res.data === "string" && res.data) { mediaCache.set(key, res.data); return res.data; }
+              if (typeof res.data === "string" && res.data) { const raw = await gunzipB64ToString(res.data); mediaCache.set(key, raw); return raw; }
             } else if (this.mode === "idb") {
               const val = await idbGet("media", ref || key);
-              if (typeof val === "string" && val) { mediaCache.set(key, val); return val; }
+              if (typeof val === "string" && val) { const raw = await gunzipB64ToString(val); mediaCache.set(key, raw); return raw; }
             }
           } catch (_) { }
           return null;
@@ -2493,7 +2502,14 @@
     let replyDraft = null;
     let editingMsg = null;
     let pollTimer = null;
+    let fallbackPollTimer = null;
     let pollInFlight = false;
+    let eventSource = null;
+    let streamReconnectTimer = null;
+    let streamReconnectAttempt = 0;
+    let streamConnected = false;
+    let streamPausedForHidden = false;
+    let streamProcessingQueue = Promise.resolve();
     let lastRenderedChatKey = null;
     let isUserScrolledUp = false;
     let unreadBelowCount = 0;
@@ -2649,22 +2665,225 @@
         saveState();
       }
     }
-    function currentPollInterval() {
-      if (!state) return IDLE_POLL_MS;
-      return (Date.now() - state.lastActivityAt) <= ACTIVE_WINDOW_MS ? ACTIVE_POLL_MS : IDLE_POLL_MS;
-    }
     function updatePollBadge() {
-      const ms = currentPollInterval();
-      document.getElementById("pollBadge").textContent = `Poll: ${ms === ACTIVE_POLL_MS ? "1s" : "60s"}`;
+      const badge = document.getElementById("pollBadge");
+      if (!badge) return;
+      if (!state) {
+        badge.textContent = "SSE: Off";
+        return;
+      }
+      if (document.hidden || streamPausedForHidden) {
+        badge.textContent = "SSE: Paused";
+        return;
+      }
+      if (streamConnected) {
+        badge.textContent = "SSE: Live";
+        return;
+      }
+      if (fallbackPollTimer) {
+        badge.textContent = "Fallback";
+        return;
+      }
+      badge.textContent = streamReconnectAttempt > 0 ? `Retry #${streamReconnectAttempt}` : "SSE: Conn";
     }
-    function schedulePoll() {
-      if (pollTimer) clearTimeout(pollTimer);
+
+    function clearFallbackPoll() {
+      if (fallbackPollTimer) {
+        clearTimeout(fallbackPollTimer);
+        fallbackPollTimer = null;
+      }
+    }
+
+    function scheduleFallbackPoll() {
+      clearFallbackPoll();
+      if (!state || document.hidden || streamConnected || isPinModalOpen()) return;
+      fallbackPollTimer = setTimeout(async () => {
+        fallbackPollTimer = null;
+        if (!state || document.hidden || streamConnected) return;
+        await pollRelay();
+        if (!streamConnected && !document.hidden) scheduleFallbackPoll();
+      }, FALLBACK_POLL_MS);
       updatePollBadge();
-      if (!state) return;
-      pollTimer = setTimeout(async () => {
-        if (!document.hidden) await pollRelay();
-        schedulePoll();
-      }, currentPollInterval());
+    }
+
+    function closeEventStream(intentional = false) {
+      if (streamReconnectTimer) {
+        clearTimeout(streamReconnectTimer);
+        streamReconnectTimer = null;
+      }
+      if (eventSource) {
+        try {
+          eventSource.onopen = null;
+          eventSource.onmessage = null;
+          eventSource.onerror = null;
+          eventSource.close();
+        } catch (_) { }
+        eventSource = null;
+      }
+      streamConnected = false;
+      if (intentional) {
+        streamReconnectAttempt = 0;
+        clearFallbackPoll();
+      }
+      updatePollBadge();
+    }
+
+    function scheduleStreamReconnect() {
+      if (streamReconnectTimer) clearTimeout(streamReconnectTimer);
+      if (!state || document.hidden || streamPausedForHidden) return;
+      const delay = Math.min(
+        STREAM_RECONNECT_MAX_MS,
+        STREAM_RECONNECT_BASE_MS * Math.pow(2, Math.min(streamReconnectAttempt, 5))
+      ) + Math.floor(Math.random() * 400);
+      streamReconnectAttempt += 1;
+      updatePollBadge();
+      streamReconnectTimer = setTimeout(() => {
+        streamReconnectTimer = null;
+        connectEventStream(false);
+      }, delay);
+    }
+
+    async function handleStreamPayload(data) {
+      if (!state || !data) return;
+      if (data.relay_boot_id && state.relayBootId && state.relayBootId !== data.relay_boot_id) {
+        state.lastPollId = 0;
+      }
+      if (data.relay_boot_id) state.relayBootId = data.relay_boot_id;
+      if (data.cursor_reset) state.lastPollId = 0;
+
+      const items = Array.isArray(data.items) ? data.items : (data.item ? [data.item] : (data.type ? [data] : []));
+      const hasPendingRetry = pendingDecryptQueue.length > 0;
+      if (!items.length && !hasPendingRetry) return;
+
+      const peerKeys = items.filter(p => p && p.type === "peer_key");
+      const others = items.filter(p => p && p.type !== "peer_key");
+      const ordered = [...peerKeys, ...others];
+
+      let gotNew = false, newForActiveChat = 0, activeChatMutated = false, maxProcessedId = Number(state.lastPollId || 0);
+      for (const pkt of ordered) {
+        const r = await processDecodedPacket(pkt);
+        if (r.gotNew) gotNew = true;
+        newForActiveChat += r.newForActiveChat;
+        if (r.activeChatMutated) activeChatMutated = true;
+        const pid = Number(pkt?.id || 0);
+        if (pid > maxProcessedId) maxProcessedId = pid;
+      }
+      if (pendingDecryptQueue.length) {
+        const retryBatch = pendingDecryptQueue.splice(0, pendingDecryptQueue.length);
+        for (const pkt of retryBatch) {
+          const r = await processDecodedPacket(pkt);
+          if (r.gotNew) gotNew = true;
+          newForActiveChat += r.newForActiveChat;
+          if (r.activeChatMutated) activeChatMutated = true;
+        }
+      }
+      if (maxProcessedId > Number(state.lastPollId || 0)) state.lastPollId = maxProcessedId;
+      if (isUserScrolledUp && newForActiveChat > 0) unreadBelowCount += newForActiveChat;
+      if (gotNew) {
+        state.lastActivityAt = Date.now();
+        saveState();
+        renderChatsList();
+        renderFriends();
+        renderPendingRequests();
+        renderGroupPickerAndList();
+        if (!isPinModalOpen() && activeChatMutated) renderChat();
+        renderProfile();
+        updatePollBadge();
+      }
+    }
+
+    function connectEventStream(runCatchUp = true) {
+      if (!state || !state.me?.id) return;
+      if (document.hidden) {
+        streamPausedForHidden = true;
+        closeEventStream(false);
+        return;
+      }
+      streamPausedForHidden = false;
+      if (typeof EventSource === "undefined") {
+        scheduleFallbackPoll();
+        return;
+      }
+      const relay = (state.relayUrl || DEFAULT_RELAY_URL).trim().replace(/\/+$/, "");
+      if (!relay) return;
+
+      closeEventStream(false);
+      const sinceId = Number(state.lastPollId || 0);
+      const url = `${relay}/stream?user_id=${encodeURIComponent(state.me.id)}&since_id=${sinceId}`;
+      let es = null;
+      try {
+        es = new EventSource(url);
+      } catch (_) {
+        scheduleFallbackPoll();
+        scheduleStreamReconnect();
+        return;
+      }
+      eventSource = es;
+      updatePollBadge();
+
+      es.onopen = async () => {
+        if (eventSource !== es) return;
+        streamConnected = true;
+        streamReconnectAttempt = 0;
+        clearFallbackPoll();
+        updatePollBadge();
+        void flushOutboxRetries(true);
+        if (runCatchUp) {
+          await pollRelay();
+        }
+      };
+
+      const onSignalEvent = (evt) => {
+        if (eventSource !== es || !evt?.data) return;
+        streamProcessingQueue = streamProcessingQueue.then(async () => {
+          try {
+            const parsed = JSON.parse(evt.data);
+            await handleStreamPayload(parsed);
+          } catch (_) { }
+        });
+      };
+
+      es.onmessage = onSignalEvent;
+      es.addEventListener("signal", onSignalEvent);
+      es.addEventListener("batch", onSignalEvent);
+      es.addEventListener("hello", (evt) => {
+        if (eventSource !== es || !evt?.data) return;
+        try {
+          const hello = JSON.parse(evt.data);
+          if (hello?.relay_boot_id && state.relayBootId && state.relayBootId !== hello.relay_boot_id) {
+            state.lastPollId = 0;
+          }
+          if (hello?.relay_boot_id) state.relayBootId = hello.relay_boot_id;
+        } catch (_) { }
+      });
+
+      es.onerror = () => {
+        if (eventSource !== es) return;
+        streamConnected = false;
+        try { es.close(); } catch (_) { }
+        eventSource = null;
+        if (document.hidden) {
+          streamPausedForHidden = true;
+          updatePollBadge();
+          return;
+        }
+        scheduleFallbackPoll();
+        scheduleStreamReconnect();
+      };
+    }
+
+    function schedulePoll() {
+      if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+      if (!state) { updatePollBadge(); return; }
+      if (document.hidden) {
+        streamPausedForHidden = true;
+        closeEventStream(false);
+        return;
+      }
+      if (!eventSource && !streamReconnectTimer) {
+        connectEventStream(false);
+      }
+      updatePollBadge();
     }
     async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
       const controller = new AbortController();
@@ -2716,7 +2935,6 @@
       if (saved?.privateKey && saved?.publicKey) {
         const privateKey = await crypto.subtle.importKey("jwk", saved.privateKey, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveKey"]);
         const publicKey = await crypto.subtle.importKey("jwk", saved.publicKey, { name: "ECDH", namedCurve: "P-256" }, true, []);
-        try { localStorage.setItem(storageKey, JSON.stringify(saved)); } catch (_) { }
         void chatlyStorage.writeJson(relPath, saved);
         localE2EEIdentity = { privateKey, publicKey, publicJwk: saved.publicKey, accountId };
       } else {
@@ -2724,7 +2942,6 @@
         const privateKey = await crypto.subtle.exportKey("jwk", pair.privateKey);
         const publicJwk = await crypto.subtle.exportKey("jwk", pair.publicKey);
         const bundle = { privateKey, publicKey: publicJwk };
-        try { localStorage.setItem(storageKey, JSON.stringify(bundle)); } catch (_) { }
         void chatlyStorage.writeJson(relPath, bundle);
         localE2EEIdentity = { privateKey: pair.privateKey, publicKey: pair.publicKey, publicJwk, accountId };
       }
@@ -2747,7 +2964,6 @@
       derivedMessageKeys.delete(peerId);
       const accountId = normalizeId(state.me.id);
       const relPath = `e2ee/${safeFilePart(accountId)}_peer_${safeFilePart(peerId)}.json`;
-      try { localStorage.setItem(`chatly.e2ee.peer.${accountId}.${peerId}`, JSON.stringify(jwk)); } catch (_) { }
       void chatlyStorage.writeJson(relPath, jwk);
       await publishMyPublicKey(peerId);
     }
@@ -2789,17 +3005,21 @@
     async function encryptChatlyObject(peerId, value, waitMs = 4000) {
       const key = await derivePeerMessageKey(peerId, waitMs);
       const iv = crypto.getRandomValues(new Uint8Array(12));
-      const plain = new TextEncoder().encode(JSON.stringify(value));
+      const rawJson = JSON.stringify(value);
+      const packedJson = (await gzipStringToB64(rawJson)) || rawJson;
+      const plain = new TextEncoder().encode(packedJson);
       const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain);
-      return CHATLY_E2EE_PREFIX + JSON.stringify({ v: 1, i: bytesToB64(iv), c: bytesToB64(cipher) });
+      return CHATLY_E2EE_PREFIX + JSON.stringify({ v: 2, i: bytesToB64(iv), c: bytesToB64(cipher) });
     }
     async function decryptChatlyObject(peerId, envelope) {
       if (typeof envelope !== "string" || !envelope.startsWith(CHATLY_E2EE_PREFIX)) throw new Error("Unencrypted envelope");
       const box = JSON.parse(envelope.slice(CHATLY_E2EE_PREFIX.length));
-      if (box.v !== 1) throw new Error("Unsupported E2EE version");
+      if (box.v !== 1 && box.v !== 2) throw new Error("Unsupported E2EE version");
       const key = await derivePeerMessageKey(peerId, 2000);
       const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64ToBytes(box.i) }, key, b64ToBytes(box.c));
-      return JSON.parse(new TextDecoder().decode(plain));
+      const decodedText = new TextDecoder().decode(plain);
+      const unpacked = await gunzipB64ToString(decodedText);
+      return JSON.parse(unpacked);
     }
     async function decryptIncomingPacket(pkt) {
       const copy = { ...pkt };
@@ -2817,8 +3037,7 @@
         copy.history_chunk = await decryptChatlyObject(copy.from, copy.history_chunk);
       } else if (copy.type === "chat_data_response" && typeof copy.missing_messages === "string") {
         copy.missing_messages = await decryptChatlyObject(copy.from, copy.missing_messages);
-      } else if (copy.type === "chat_data_response" && typeof copy.missing_messages === "string") {
-        copy.missing_messages = await decryptChatlyObject(copy.from, copy.missing_messages);
+
       }
       return copy;
     }
@@ -3180,11 +3399,10 @@
       if (added > 0) {
         msgs.sort((a, b) => normalizeTs(a.ts) - normalizeTs(b.ts));
       }
-      saveState();
-      renderAll();
       if (added > 0) {
         showToast("Chat Synced", `Recovered ${added} message(s) from ${getDisplayName(fromId)}.`);
       }
+      return { added, chatKey };
     }
 
     async function buildAccountTransferSnapshot(acc) {
@@ -3244,28 +3462,42 @@
         if (c.state === "accepted" && !c.unfriended) friendIds.add(pid);
       }
 
-      store.accounts[dst] = buildSlimAccountForStorage(dstAcc);
-      if (state && normalizeId(state.me.id) === dst) state = store.accounts[dst];
+      const slimDst = buildSlimAccountForStorage(dstAcc);
+      store.accounts[dst] = slimDst;
+      if (state && normalizeId(state.me.id) === dst) {
+        state = slimDst;
+        if (activeChat && activeChat.kind === "friend") {
+          const activeMsgs = getMessages("friend", activeChat.id);
+          await hydrateChatMedia(dst, activeMsgs);
+        }
+      }
 
+      let slimSrc = null;
       if (store.accounts[src]) {
         const srcAcc = normalizeAccountState(store.accounts[src], src);
         for (const [chatKey, list] of Object.entries(srcAcc.messages || {})) {
           if (chatKey.startsWith("group:")) continue;
           for (const m of (list || [])) {
-            await chatlyStorage.deleteMedia(src, m.id, "image", m.imageRef);
-            await chatlyStorage.deleteMedia(src, m.id, "audio", m.audioRef);
+            await purgeMessageMediaFromStorage(src, m);
           }
           delete srcAcc.messages[chatKey];
         }
         srcAcc.contacts = {}; srcAcc.outgoingRequests = {}; srcAcc.incoming = [];
         srcAcc.hiddenChats = {}; srcAcc.lockedChats = {}; srcAcc.unreadCounts = {};
         srcAcc.mutedUntil = {}; srcAcc.seenUpTo = {}; srcAcc.chatPinHash = "";
-        store.accounts[src] = buildSlimAccountForStorage(srcAcc);
-        if (state && normalizeId(state.me.id) === src) state = store.accounts[src];
+        slimSrc = buildSlimAccountForStorage(srcAcc);
+        store.accounts[src] = slimSrc;
+        if (state && normalizeId(state.me.id) === src) {
+          state = slimSrc;
+          if (activeChat && activeChat.kind === "friend") {
+            const activeMsgs = getMessages("friend", activeChat.id);
+            await hydrateChatMedia(src, activeMsgs);
+          }
+        }
       }
 
       await persistAccountsStore(dst);
-      await persistAccountsStore(src);
+      if (slimSrc) await persistAccountsStore(src);
 
       for (const fid of friendIds) {
         const reqId = "REQ-TRF-" + Date.now() + "-" + Math.floor(Math.random() * 1000);
@@ -3347,7 +3579,7 @@
           await postSignal({ type: "friend_req_reply", from: state.me.id, from_name: getDisplayName(state.me.id), to: peerId, status: "presence", req_id: `RAM-${state.me.id}` });
         }
         await flushOutboxRetries(true);
-        await pollRelay();
+        connectEventStream(true);
         setFriendStatusNote(res.ok ? `Reconnected ${state.me.id} into relay RAM (${res.data?.peers_count ?? "?"} peers).` : `Reconnect failed (${res.error || res.status}).`, !res.ok);
       } finally { btn.disabled = false; btn.textContent = oldText; }
     }
@@ -3368,13 +3600,77 @@
         img.src = dataUrl;
       });
     }
+    const PACKED_MEDIA_PREFIX = "CHATLYCMP1:";
+    async function gzipStringToB64(str) {
+      if (typeof CompressionStream !== "function") return null;
+      try {
+        const srcBytes = new TextEncoder().encode(str);
+        const cs = new CompressionStream("gzip");
+        const writer = cs.writable.getWriter();
+        writer.write(srcBytes);
+        writer.close();
+        const buf = await new Response(cs.readable).arrayBuffer();
+        const packed = PACKED_MEDIA_PREFIX + bytesToB64(buf);
+        return packed.length < str.length ? packed : null;
+      } catch (_) {
+        return null;
+      }
+    }
+    async function gunzipB64ToString(packed) {
+      if (typeof packed !== "string" || !packed.startsWith(PACKED_MEDIA_PREFIX)) return packed;
+      if (typeof DecompressionStream !== "function") return packed;
+      try {
+        const rawBytes = b64ToBytes(packed.slice(PACKED_MEDIA_PREFIX.length));
+        const ds = new DecompressionStream("gzip");
+        const writer = ds.writable.getWriter();
+        writer.write(rawBytes);
+        writer.close();
+        const buf = await new Response(ds.readable).arrayBuffer();
+        return new TextDecoder().decode(buf);
+      } catch (_) {
+        return packed;
+      }
+    }
+    function canvasToDataUrlAsync(canvas, mime, quality) {
+      return new Promise(resolve => {
+        if (typeof canvas.toBlob === "function") {
+          canvas.toBlob(blob => {
+            if (!blob) { resolve(""); return; }
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+            reader.onerror = () => resolve("");
+            reader.readAsDataURL(blob);
+          }, mime, quality);
+        } else {
+          try { resolve(canvas.toDataURL(mime, quality)); } catch (_) { resolve(""); }
+        }
+      });
+    }
     async function compressImageFile(file) {
       const originalDataUrl = await readFileAsDataUrl(file);
-      if (/^data:image\/(jpeg|jpg|png|webp);/i.test(originalDataUrl) && originalDataUrl.length <= MAX_IMAGE_CHARS_CLIENT) return originalDataUrl;
+      const isAlreadyCompact = /^data:image\/(jpeg|jpg|png|webp|avif);/i.test(originalDataUrl);
+      if (isAlreadyCompact && originalDataUrl.length <= MAX_IMAGE_CHARS_CLIENT) {
+        if (/^data:image\/png;/i.test(originalDataUrl)) {
+          try {
+            const img = await loadImageFromDataUrl(originalDataUrl);
+            const canvas = document.createElement("canvas");
+            canvas.width = img.naturalWidth || img.width;
+            canvas.height = img.naturalHeight || img.height;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0);
+            const webpLossless = await canvasToDataUrlAsync(canvas, "image/webp", 1.0);
+            if (webpLossless && webpLossless.startsWith("data:image/webp") && webpLossless.length < originalDataUrl.length) {
+              return webpLossless;
+            }
+          } catch (_) { }
+        }
+        return originalDataUrl;
+      }
       const img = await loadImageFromDataUrl(originalDataUrl);
       const origW = img.naturalWidth || img.width, origH = img.naturalHeight || img.height;
-      let fallback = "";
-      for (const maxDim of IMAGE_DIMENSIONS) {
+      let smallest = originalDataUrl;
+      const dims = [Math.max(origW, origH), ...IMAGE_DIMENSIONS.filter(d => d < Math.max(origW, origH))];
+      for (const maxDim of dims) {
         let w = origW, h = origH;
         if (w > maxDim || h > maxDim) {
           if (w > h) { h = Math.max(1, Math.round((h * maxDim) / w)); w = maxDim; }
@@ -3385,13 +3681,20 @@
         const ctx = canvas.getContext("2d");
         ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
         ctx.drawImage(img, 0, 0, w, h);
+        if (w === origW && h === origH) {
+          const webpLossless = await canvasToDataUrlAsync(canvas, "image/webp", 1.0);
+          if (webpLossless && webpLossless.startsWith("data:image/webp") && webpLossless.length < smallest.length) {
+            smallest = webpLossless;
+            if (smallest.length <= MAX_IMAGE_CHARS_CLIENT) return smallest;
+          }
+        }
         for (const q of IMAGE_QUALITIES) {
-          const d = canvas.toDataURL("image/jpeg", q);
-          fallback = d;
-          if (d.length <= MAX_IMAGE_CHARS_CLIENT) return d;
+          const d = await canvasToDataUrlAsync(canvas, "image/jpeg", q);
+          if (d && d.length < smallest.length) smallest = d;
+          if (d && d.length <= MAX_IMAGE_CHARS_CLIENT) return d;
         }
       }
-      if (fallback) return fallback;
+      if (smallest) return smallest;
       throw new Error("Image too large to encode");
     }
 
@@ -3649,12 +3952,32 @@
 
     function applySlideImage(imgEl, src, seq) {
       if (!imgEl) return;
+      imgEl.classList.remove("loaded");
+      imgEl.onload = null;
+      imgEl.onerror = null;
       imgEl.removeAttribute("src");
       imgEl.src = "";
       if (!src) return;
+      const reveal = () => {
+        if (seq !== viewerOpenSeq) return;
+        if (typeof imgEl.decode === "function") {
+          imgEl.decode().then(() => {
+            if (seq === viewerOpenSeq && imgEl.getAttribute("src") === src) imgEl.classList.add("loaded");
+          }).catch(() => {
+            if (seq === viewerOpenSeq && imgEl.getAttribute("src") === src) imgEl.classList.add("loaded");
+          });
+        } else {
+          imgEl.classList.add("loaded");
+        }
+      };
+      imgEl.onload = reveal;
+      imgEl.onerror = () => {
+        if (seq === viewerOpenSeq) imgEl.classList.remove("loaded");
+      };
       requestAnimationFrame(() => {
         if (seq !== viewerOpenSeq) return;
         imgEl.src = src;
+        if (imgEl.complete && imgEl.naturalWidth > 0) reveal();
       });
     }
 
@@ -3666,6 +3989,9 @@
       viewerImageSrc = currSrc;
       resetImageTransform(false);
       setTrackOffset(0, false);
+      viewerSlidePrev.classList.remove("loaded");
+      imageViewerImg.classList.remove("loaded");
+      viewerSlideNext.classList.remove("loaded");
       applySlideImage(viewerSlidePrev, prevSrc, seq);
       applySlideImage(imageViewerImg, currSrc, seq);
       applySlideImage(viewerSlideNext, nextSrc, seq);
@@ -3707,6 +4033,12 @@
       stopPanMomentum();
       viewerOpenSeq += 1;
       imageViewer.classList.remove("active");
+      viewerSlidePrev.classList.remove("loaded");
+      imageViewerImg.classList.remove("loaded");
+      viewerSlideNext.classList.remove("loaded");
+      viewerSlidePrev.onload = viewerSlidePrev.onerror = null;
+      imageViewerImg.onload = imageViewerImg.onerror = null;
+      viewerSlideNext.onload = viewerSlideNext.onerror = null;
       viewerSlidePrev.removeAttribute("src");
       imageViewerImg.removeAttribute("src");
       viewerSlideNext.removeAttribute("src");
@@ -4243,10 +4575,13 @@
       } else if (pkt.type === "chat_data_request") {
         await handleIncomingChatDataRequest(pkt);
       } else if (pkt.type === "chat_data_response") {
-        await handleIncomingChatDataResponse(pkt);
-        gotNew = true;
-        if (activeChat && getChatKey(activeChat.kind, activeChat.id) === getChatKey(pkt.chat_kind === "group" ? "group" : "friend", pkt.chat_kind === "group" ? pkt.chat_id : fromId)) {
-          activeChatMutated = true;
+        const respRes = await handleIncomingChatDataResponse(pkt);
+        const respKey = respRes?.chatKey || getChatKey(pkt.chat_kind === "group" ? "group" : "friend", pkt.chat_kind === "group" ? pkt.chat_id : fromId);
+        if ((respRes?.added || 0) > 0) {
+          gotNew = true;
+          if (activeChat && getChatKey(activeChat.kind, activeChat.id) === respKey) {
+            activeChatMutated = true;
+          }
         }
       } else if (pkt.type === "friend_req_probe") {
         const out = state.outgoingRequests[fromId];
@@ -4320,19 +4655,7 @@
           if (activeChat?.kind === kind && String(activeChat.id) === String(chatId)) activeChatMutated = true;
         }
       } else if (pkt.type === "msg_del_for_peer") {
-        const chatId = pkt.group_id || fromId, kind = pkt.group_id ? "group" : "friend";
-        recordTombstone(state, "msg", pkt.msg_id, pktSerial);
-        const msgs = getMessages(kind, chatId);
-        const idx = msgs.findIndex(m => String(m.id) === String(pkt.msg_id));
-        if (idx !== -1) {
-          const target = msgs[idx];
-          await purgeMessageMediaFromStorage(state.me.id, target);
-          target.deletedForMe = true;
-          target.deletedForAll = true;
-          msgs.splice(idx, 1);
-          gotNew = true;
-          if (activeChat?.kind === kind && String(activeChat.id) === String(chatId)) activeChatMutated = true;
-        }
+        // Delete for me is strictly local to the user who performed it; ignore remote peer-delete packets.
       } else if (pkt.type === "msg_del_all") {
         const chatId = pkt.group_id || fromId, kind = pkt.group_id ? "group" : "friend";
         recordTombstone(state, "msg", pkt.msg_id, pktSerial);
@@ -4410,6 +4733,7 @@
           for (const item of (pkt.history_chunk || [])) {
             if (!item || !item.id || isTombstoned(state, "msg", item.id, pktSerial)) continue;
             const existing = msgs.find(m => String(m.id) === String(item.id));
+            if (existing?.deletedForMe) continue;
             if (existing) {
               if (item.deletedForAll) { existing.deletedForAll = true; existing.text = "This message was deleted"; existing.image = null; existing.images = null; existing.audio = null; }
               else if (item.edited && item.text) { existing.text = item.text; existing.edited = true; }
@@ -4955,78 +5279,13 @@
             const chatKind = activeChat?.kind;
             const chatId = activeChat?.id;
             const msgs = chatKind && chatId ? getMessages(chatKind, chatId) : [];
-            const idx = msgs.findIndex(m => String(m.id) === String(msg.id));
-            await purgeMessageMediaFromStorage(state.me.id, msg);
-            msg.deletedForMe = true;
-            msg.deletedForAll = true;
-            if (idx !== -1) msgs.splice(idx, 1);
+            const target = msgs.find(m => String(m.id) === String(msg.id)) || msg;
+            await purgeMessageMediaFromStorage(state.me.id, target);
+            target.deletedForMe = true;
+            target.text = "";
             saveState();
             renderChat();
-            if (chatKind && chatId) await sendRemoteDeleteForMe(chatKind, chatId, msg);
-          }
-        }
-      );
-      if (msg.fromMe) {
-        if ((!hasImgs && !msg.audio && !msg.hasAudio) || msg.text) buttons.push({ label: within10Min ? "Edit" : "Edit (10m limit passed)", variant: "secondary", disabled: !canEditOrDeleteAll, onClick: () => startEditTarget(msg) });
-        buttons.push({
-          label: within10Min ? "Delete for everyone" : "Delete for everyone (10m limit passed)", variant: "danger", disabled: !canEditOrDeleteAll,
-          onClick: async () => {
-            const serial = bumpSyncSerial(state); recordTombstone(state, "msg", msg.id, serial);
-            await purgeMessageMediaFromStorage(state.me.id, msg);
-            msg.deletedForAll = true; msg.text = "This message was deleted";
-            saveState(); renderChat();
-            const delTargets = activeChat.kind === "friend" ? [normalizeId(activeChat.id)] : (state.groups[activeChat.id]?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(state.groups[activeChat.id]?.banned || []).map(normalizeId).includes(id));
-            for (const targetId of delTargets) await postSignal({ type: "msg_del_all", from: state.me.id, to: targetId, group_id: activeChat.kind === "group" ? activeChat.id : undefined, msg_id: msg.id, sync_serial: serial });
-          }
-        });
-      }
-      openActionSheet("Message Actions", buttons);
-    }
-
-    function openChatHeaderMenu() {
-      if (!state || !activeChat) return;
-      const chatKey = getChatKey(activeChat.kind, activeChat.id);
-      const isLocked = Boolean(state.lockedChats?.[chatKey]);
-      const isMuted = isChatMuted(chatKey);
-      const syncRem = getChatSyncCooldownRemaining(chatKey);
-      const buttons = [
-        {
-          label: "Media",
-          variant: "secondary",
-          onClick: () => void openChatMediaModal()
-        },
-        {
-          label: isLocked ? "Change Lock PIN" : "Lock Chat (6-digit PIN)",
-          variant: "secondary",
-          onClick: () => isLocked ? void changeChatPin() : void toggleActiveChatLock()
-        }
-      ];
-
-      if (isLocked) {
-        buttons.push({
-          label: "Unlock Chat",
-          variant: "ok",
-          onClick: () => void toggleActiveChatLock()
-        });
-      }
-
-      buttons.push(
-        {
-          label: syncRem > 0 ? `Sync Chat (${formatRemainingDuration(syncRem)})` : "Sync Chat",
-          variant: "secondary",
-          disabled: syncRem > 0,
-          onClick: () => void requestChatDataForActiveChat()
-        },
-        {
-          label: isMuted ? "Unmute Notifications" : "Mute Notifications",
-          variant: "secondary",
-          onClick: () => {
-            if (!state.mutedUntil) state.mutedUntil = {};
-            if (isMuted) { delete state.mutedUntil[chatKey]; saveState(); renderChat(); return; }
-            const mins = Number(prompt("Mute notifications for how many minutes?", "60"));
-            if (!Number.isFinite(mins) || mins <= 0) return;
-            state.mutedUntil[chatKey] = Date.now() + mins * 60 * 1000;
-            saveState(); renderChat();
+            renderChatsList();
           }
         },
         {
@@ -5277,15 +5536,20 @@
         confirmText: "Move to Recycle Bin", variant: "danger"
       });
       if (!ok) return;
-      store.recycleBin[id] = { account: buildSlimAccountForStorage(acc), deletedAt: Date.now() };
-      delete store.accounts[id]; void chatlyStorage.deleteAccount(id);
+      const slimAcc = buildSlimAccountForStorage(acc);
+      store.recycleBin[id] = { account: slimAcc, deletedAt: Date.now() };
+      await chatlyStorage.saveAccount(id, slimAcc);
+      await chatlyStorage.writeJson("recycle_bin.json", store.recycleBin);
+      delete store.accounts[id];
       if (state && state.me.id === id) {
         activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
         const remainingIds = Object.keys(store.accounts);
         if (remainingIds.length) { store.activeId = remainingIds[0]; state = normalizeAccountState(store.accounts[store.activeId], store.activeId); }
         else { store.activeId = null; state = null; }
       }
-      await persistAccountsStore(); renderAll(); openAccountModal(Boolean(state));
+      await persistAccountsStore(store.activeId || null);
+      await chatlyStorage.deleteAccount(id);
+      renderAll(); openAccountModal(Boolean(state));
     }
 
     function openRecycleBinModal() {
@@ -5324,7 +5588,7 @@
       activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
       void persistAccountsStore(id);
       document.getElementById("recycleBinModal").classList.remove("active"); document.getElementById("accountModal").classList.remove("active");
-      renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
+      renderAll(); void registerPeerOnRelay().then(() => connectEventStream(true));
     }
 
     function switchToAccount(accId) {
@@ -5334,7 +5598,7 @@
       store.activeId = id; state = normalizeAccountState(store.accounts[id], id); store.accounts[id] = state;
       void persistAccountsStore(id);
       document.getElementById("accountModal").classList.remove("active"); document.getElementById("firstTimeModal").classList.remove("active");
-      renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
+      renderAll(); void registerPeerOnRelay().then(() => connectEventStream(true));
     }
 
     function createNewAccount(displayName) {
@@ -5346,7 +5610,7 @@
       activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
       void persistAccountsStore(newId);
       document.getElementById("newAccountNameInput").value = ""; document.getElementById("accountModal").classList.remove("active"); document.getElementById("firstTimeModal").classList.remove("active");
-      renderAll(); registerPeerOnRelay(); schedulePoll(); pollRelay();
+      renderAll(); void registerPeerOnRelay().then(() => connectEventStream(true));
     }
 
     function openFirstTimeNameModal() { document.getElementById("firstTimeNameInput").value = ""; document.getElementById("firstTimeError").style.display = "none"; document.getElementById("firstTimeModal").classList.add("active"); setTimeout(() => document.getElementById("firstTimeNameInput").focus(), 50); }
@@ -5557,6 +5821,37 @@
     document.getElementById("reconnectBtn").addEventListener("click", reconnectToRelayRam);
     document.getElementById("refreshRequestsBtn").addEventListener("click", refreshIncomingRequests);
     document.getElementById("backToChatsBtn").addEventListener("click", () => { dismissKeyboard(); setChatSearchOpen(false); clearLocalTypingState(true); lastTypingChatKey = null; activeChat = null; cleanupRecorder(); stagedImages = []; renderStagedMediaBar(); renderAll(); });
+    function openChatHeaderMenu() {
+      if (!state || !activeChat) return;
+      const chatKey = getChatKey(activeChat.kind, activeChat.id);
+      const isLocked = Boolean(state.lockedChats?.[chatKey]);
+      const isMuted = isChatMuted(chatKey);
+      const buttons = [
+        { label: "Chat Media", variant: "secondary", onClick: () => void openChatMediaModal() },
+        { label: "Sync Chat", variant: "secondary", onClick: () => void requestChatDataForActiveChat() },
+        { label: isLocked ? "Unlock Chat (PIN)" : "Lock Chat (PIN)", variant: "secondary", onClick: () => void toggleActiveChatLock() },
+        { label: "Change 6-Digit PIN", variant: "secondary", onClick: () => void changeChatPin() },
+        {
+          label: isMuted ? "Unmute Notifications" : "Mute Notifications",
+          variant: "secondary",
+          onClick: () => {
+            if (!state.mutedUntil) state.mutedUntil = {};
+            state.mutedUntil[chatKey] = isMuted ? 0 : Date.now() + 24 * 60 * 60 * 1000;
+            saveState();
+            showToast("Notifications", isMuted ? "Chat notifications enabled." : "Chat muted for 24 hours.");
+          }
+        },
+        { label: "Clear Chat", variant: "danger", onClick: () => void clearActiveChat() }
+      ];
+      if (activeChat.kind === "group") {
+        buttons.splice(1, 0, { label: "Group Options", variant: "secondary", onClick: openGroupOptionsSheet });
+      } else {
+        buttons.splice(1, 0, { label: "Contact Options", variant: "secondary", onClick: () => openFriendOptions(activeChat.id) });
+      }
+      const title = activeChat.kind === "group" ? (state.groups[activeChat.id]?.name || "Group") : getDisplayName(activeChat.id);
+      openActionSheet(title, buttons);
+    }
+
     document.getElementById("chatMenuBtn").addEventListener("click", openChatHeaderMenu);
     document.getElementById("closeMembersModalBtn").addEventListener("click", () => document.getElementById("membersModal").classList.remove("active"));
     document.getElementById("closeAddMembersModalBtn").addEventListener("click", () => document.getElementById("addMembersModal").classList.remove("active"));
@@ -5610,6 +5905,7 @@
       clearLocalTypingState(true);
       lastTypingChatKey = null;
       activeChat = null; clearReplyTarget(); cancelEditTarget(false); cleanupRecorder();
+      closeEventStream(true);
       store.activeId = null; state = null;
       await persistAccountsStore();
       renderAll(); openAccountModal(false);
@@ -5799,20 +6095,35 @@
               return;
             }
             const targetAcc = await getAccountStorageRecord(targetId);
+            if (!targetAcc.chatPinHash) {
+              const shouldSet = await openConfirmModal({
+                title: "PIN Not Configured",
+                message: `No 6-digit PIN is set for ${targetAcc.me?.name || targetId} (${targetId}). Set a 6-digit PIN now before permanently deleting this account?`,
+                confirmText: "Set PIN",
+                variant: "ok"
+              });
+              if (!shouldSet) return;
+              const p1 = await promptPinModal({ title: "Set Account PIN", subtitle: `Create a 6-digit PIN for ${targetId}.`, confirmText: "Next" });
+              if (!p1) return;
+              const p2 = await promptPinModal({ title: "Confirm Account PIN", subtitle: "Re-enter the same 6-digit PIN.", confirmText: "Save PIN" });
+              if (!p2) return;
+              if (p1 !== p2) { alert("PINs did not match."); return; }
+              targetAcc.chatPinHash = await sha256Hex(`${targetId}:chat:${p1}`);
+              const slimWithPin = buildSlimAccountForStorage(targetAcc);
+              await chatlyStorage.saveAccount(targetId, slimWithPin);
+              if (store.accounts?.[targetId]) store.accounts[targetId] = slimWithPin;
+              if (store.recycleBin?.[targetId]?.account) store.recycleBin[targetId].account = slimWithPin;
+              await persistAccountsStore(targetId);
+            }
             const enteredCode = await promptPinModal({
               title: "Permanent Account Delete",
-              subtitle: `Enter the 6-digit code for ${targetAcc.me?.name || targetId} (${targetId}) to permanently delete it.`,
+              subtitle: `Enter the 6-digit PIN for ${targetAcc.me?.name || targetId} (${targetId}) to permanently delete it.`,
               confirmText: "Delete Forever"
             });
             if (!enteredCode) return;
-            const digest = await sha256Hex(enteredCode);
             const scopedHash = await sha256Hex(`${targetId}:chat:${enteredCode}`);
-            const SECRET_CODE_HASH = "8d969eef6ecad3c29a3a629280e686cf0c3f5d5a86aff3ca12020c923adc6c92";
-            const matchesStoredPin = Boolean(targetAcc.chatPinHash && (digest === targetAcc.chatPinHash || scopedHash === targetAcc.chatPinHash));
-            const matchesCurrentPin = Boolean(state?.chatPinHash && (digest === state.chatPinHash || (state?.me?.id && (await sha256Hex(`${normalizeId(state.me.id)}:chat:${enteredCode}`)) === state.chatPinHash)));
-            const matchesSecret = digest === SECRET_CODE_HASH;
-            if (!matchesStoredPin && !matchesCurrentPin && !matchesSecret) {
-              alert("Incorrect 6-digit code.");
+            if (scopedHash !== targetAcc.chatPinHash) {
+              alert("Incorrect 6-digit PIN for this account.");
               return;
             }
             const confirmed = await openConfirmModal({
@@ -6117,13 +6428,25 @@
       renderAll();
       if (!state) { openAccountModal(false); return; }
       if (!state.hasSetName || !(state.me.name || "").trim()) { openFirstTimeNameModal(); return; }
-      await registerPeerOnRelay(); await flushOutboxRetries(true); await pollRelay(); schedulePoll();
+      await registerPeerOnRelay(); await flushOutboxRetries(true); connectEventStream(true);
     }
-    registerBackgroundInterval(() => { if (state && !document.hidden && !isPinModalOpen()) { void flushOutboxRetries(false); void pollRelay(); } }, IDLE_POLL_MS);
+    registerBackgroundInterval(() => { if (state && !document.hidden && !isPinModalOpen()) { void flushOutboxRetries(false); } }, OUTBOX_RETRY_INTERVAL_MS);
     registerBackgroundInterval(() => { if (state) updateChatSyncUi(); }, 1000);
     registerBackgroundInterval(() => { updateRefeedCooldownUi(); }, 1000);
     registerBackgroundInterval(() => { void pruneOldUiCaches(false); }, UI_CACHE_PRUNE_INTERVAL_MS);
-    document.addEventListener("visibilitychange", () => { if (!document.hidden && state && !isPinModalOpen()) { markActive(); void flushOutboxRetries(true); void pollRelay(); } });
+    document.addEventListener("visibilitychange", () => {
+      if (!state) return;
+      if (document.hidden) {
+        streamPausedForHidden = true;
+        clearLocalTypingState(false);
+        closeEventStream(false);
+      } else {
+        streamPausedForHidden = false;
+        markActive();
+        void flushOutboxRetries(true);
+        if (!isPinModalOpen()) connectEventStream(true);
+      }
+    });
     window.addEventListener("beforeunload", () => { clearLocalTypingState(false); });
     void init();
   </script>

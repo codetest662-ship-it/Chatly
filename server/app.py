@@ -1,5 +1,6 @@
 import hashlib
 import os
+import re
 import threading
 import time
 import uuid
@@ -10,10 +11,20 @@ app = Flask(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 RELAY_BOOT_ID = str(uuid.uuid4())
-REFEED_COOLDOWN_SEC = 1           # 1s 
-CHAT_SYNC_COOLDOWN_SEC = 300       # 5 minutes per chat
+REFEED_COOLDOWN_SEC = 1               # 1s
+CHAT_SYNC_COOLDOWN_SEC = 300          # 5 minutes per chat
 MAX_QUEUE_PER_USER = 500
-PEER_TTL_SEC = 7 * 86400           # 7 days
+MAX_PEERS = 5000
+MAX_SIGNAL_BYTES = 262_144            # 256 KB per signal packet
+MAX_HAVE_IDS = 500
+MAX_TARGETS = 100
+MAX_ID_LEN = 64
+MAX_TYPE_LEN = 64
+MAX_NAME_LEN = 120
+MAX_KEY_LEN = 128
+PEER_TTL_SEC = 7 * 86400              # 7 days
+SIGNAL_RATE_LIMIT_WINDOW_SEC = 10.0
+SIGNAL_RATE_LIMIT_MAX = 60
 
 LOCK = threading.Lock()
 PEERS = {}               # user_id -> last_seen_ts
@@ -21,28 +32,48 @@ INBOX = {}               # user_id -> list of packets
 NEXT_PACKET_ID = 1
 REFEED_LAST_AT = {}      # client_key -> last_ts
 CHAT_SYNC_LAST_AT = {}   # (user_id, chat_key) -> last_ts
+SIGNAL_RATE_HITS = {}    # client_key -> list[ts]
+
+_ID_RE = re.compile(r"^[A-Z0-9_\-:.@]{1,64}$")
 
 
-def norm_id(val: str) -> str:
-    return str(val or "").strip().upper()
+def norm_id(val: object) -> str:
+    if not isinstance(val, (str, int)):
+        return ""
+    cleaned = str(val).strip().upper()[:MAX_ID_LEN]
+    if not cleaned or not _ID_RE.match(cleaned):
+        return ""
+    return cleaned
 
 
-def _safe_int(val, default: int = 0) -> int:
+def _safe_int(val: object, default: int = 0) -> int:
     try:
-        return int(val)
+        parsed = int(val)
+        return parsed if parsed >= 0 else default
     except (TypeError, ValueError):
         return default
 
 
+def _bounded_str(val: object, max_len: int, default: str = "") -> str:
+    if not isinstance(val, str):
+        return default
+    cleaned = val.strip()
+    return cleaned[:max_len] if cleaned else default
+
+
 def _client_key() -> str:
-    fwd = request.headers.get("X-Forwarded-For", "")
-    if fwd:
-        return fwd.split(",")[0].strip()
-    return request.remote_addr or "unknown"
+    # Only honor X-Forwarded-For when explicitly enabled behind a trusted proxy.
+    if os.environ.get("TRUST_PROXY_HEADERS", "").strip() == "1":
+        fwd = request.headers.get("X-Forwarded-For", "")
+        if fwd:
+            candidate = fwd.split(",")[0].strip()[:64]
+            if candidate:
+                return candidate
+    return (request.remote_addr or "unknown")[:64]
 
 
 def _prune_cooldowns_and_peers(now: float) -> None:
-    expired_refeed = [k for k, ts in REFEED_LAST_AT.items() if (now - ts) > max(30 * 4, 3600)]
+    expired_refeed = [k for k, ts in REFEED_LAST_AT.items() if (now - ts) > max(REFEED_COOLDOWN_SEC * 4, 3600)]
     for k in expired_refeed:
         del REFEED_LAST_AT[k]
 
@@ -50,10 +81,26 @@ def _prune_cooldowns_and_peers(now: float) -> None:
     for k in expired_sync:
         del CHAT_SYNC_LAST_AT[k]
 
+    stale_hits = []
+    for k, hits in SIGNAL_RATE_HITS.items():
+        recent = [ts for ts in hits if (now - ts) <= SIGNAL_RATE_LIMIT_WINDOW_SEC]
+        if recent:
+            SIGNAL_RATE_HITS[k] = recent
+        else:
+            stale_hits.append(k)
+    for k in stale_hits:
+        del SIGNAL_RATE_HITS[k]
+
     stale_peers = [pid for pid, ts in PEERS.items() if (now - ts) > PEER_TTL_SEC]
     for pid in stale_peers:
         del PEERS[pid]
         INBOX.pop(pid, None)
+
+    if len(PEERS) > MAX_PEERS:
+        oldest = sorted(PEERS.items(), key=lambda item: item[1])[: len(PEERS) - MAX_PEERS]
+        for pid, _ in oldest:
+            PEERS.pop(pid, None)
+            INBOX.pop(pid, None)
 
 
 def _load_ui_bundle():
@@ -66,19 +113,36 @@ def _load_ui_bundle():
         BASE_DIR / "static" / "index.html",
     ]
     for path in candidates:
-        if path.is_file():
-            html = path.read_text(encoding="utf-8")
+        resolved = path.resolve()
+        if resolved.is_relative_to(BASE_DIR) and resolved.is_file():
+            html = resolved.read_text(encoding="utf-8")
             sha256 = hashlib.sha256(html.encode("utf-8")).hexdigest()
-            version = str(path.relative_to(BASE_DIR))
+            version = str(resolved.relative_to(BASE_DIR))
             return html, sha256, version
     return None, None, None
 
 
+def _read_json_body(max_bytes: int = MAX_SIGNAL_BYTES):
+    content_length = request.content_length
+    if content_length is not None and content_length > max_bytes:
+        return None, (jsonify({"error": "payload_too_large"}), 413)
+    raw = request.get_data(cache=True, as_text=False)
+    if len(raw) > max_bytes:
+        return None, (jsonify({"error": "payload_too_large"}), 413)
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return None, (jsonify({"error": "invalid_json"}), 400)
+    return body, None
+
+
 @app.after_request
 def add_cors_headers(resp):
-    resp.headers["Access-Control-Allow-Origin"] = "*"
+    allowed_origin = os.environ.get("CORS_ALLOW_ORIGIN", "*").strip() or "*"
+    resp.headers["Access-Control-Allow-Origin"] = allowed_origin
     resp.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, If-None-Match"
     resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
     return resp
 
 
@@ -112,7 +176,9 @@ def health():
 def register_peer():
     if request.method == "OPTIONS":
         return ("", 204)
-    body = request.get_json(silent=True) or {}
+    body, err = _read_json_body(max_bytes=4096)
+    if err:
+        return err
     user_id = norm_id(body.get("user_id"))
     if not user_id:
         return jsonify({"error": "user_id required"}), 400
@@ -130,23 +196,36 @@ def signal():
     if request.method == "OPTIONS":
         return ("", 204)
     global NEXT_PACKET_ID
-    body = request.get_json(silent=True) or {}
+    body, err = _read_json_body(max_bytes=MAX_SIGNAL_BYTES)
+    if err:
+        return err
+
     to_id = norm_id(body.get("to"))
     from_id = norm_id(body.get("from"))
-    pkt_type = str(body.get("type") or "").strip()
+    pkt_type = _bounded_str(body.get("type"), MAX_TYPE_LEN)
     if not to_id or not pkt_type:
         return jsonify({"error": "to and type required"}), 400
     if from_id and to_id == from_id:
         return jsonify({"ok": True, "skipped_self": True, "relay_boot_id": RELAY_BOOT_ID})
 
+    client_key = _client_key()
     with LOCK:
         now = time.time()
         _prune_cooldowns_and_peers(now)
+
+        hits = [ts for ts in SIGNAL_RATE_HITS.get(client_key, []) if (now - ts) <= SIGNAL_RATE_LIMIT_WINDOW_SEC]
+        if len(hits) >= SIGNAL_RATE_LIMIT_MAX:
+            SIGNAL_RATE_HITS[client_key] = hits
+            return jsonify({"error": "signal_rate_limited", "retry_after": int(SIGNAL_RATE_LIMIT_WINDOW_SEC)}), 429
+        hits.append(now)
+        SIGNAL_RATE_HITS[client_key] = hits
+
         if from_id:
             PEERS[from_id] = now
         queue = INBOX.setdefault(to_id, [])
         pkt = dict(body)
         pkt["id"] = NEXT_PACKET_ID
+        pkt["type"] = pkt_type
         pkt["from"] = from_id
         pkt["to"] = to_id
         pkt["server_ts"] = now
@@ -190,9 +269,12 @@ def refresh_requests():
     if request.method == "OPTIONS":
         return ("", 204)
     global NEXT_PACKET_ID
-    body = request.get_json(silent=True) or {}
+    body, err = _read_json_body(max_bytes=8192)
+    if err:
+        return err
+
     user_id = norm_id(body.get("user_id"))
-    from_name = str(body.get("from_name") or user_id)
+    from_name = _bounded_str(body.get("from_name"), MAX_NAME_LEN, default=user_id)
     if not user_id:
         return jsonify({"error": "user_id required"}), 400
 
@@ -200,7 +282,7 @@ def refresh_requests():
         now = time.time()
         _prune_cooldowns_and_peers(now)
         PEERS[user_id] = now
-        targets = [pid for pid in PEERS.keys() if pid != user_id]
+        targets = [pid for pid in PEERS.keys() if pid != user_id][:MAX_TARGETS]
         for pid in targets:
             queue = INBOX.setdefault(pid, [])
             queue.append({
@@ -223,15 +305,19 @@ def chat_sync_request():
     if request.method == "OPTIONS":
         return ("", 204)
     global NEXT_PACKET_ID
-    body = request.get_json(silent=True) or {}
+    body, err = _read_json_body(max_bytes=65536)
+    if err:
+        return err
+
     user_id = norm_id(body.get("user_id"))
-    req_id = str(body.get("req_id") or "").strip()
-    chat_key = str(body.get("chat_key") or "").strip()
+    req_id = _bounded_str(body.get("req_id"), MAX_KEY_LEN)
+    chat_key = _bounded_str(body.get("chat_key"), MAX_KEY_LEN)
     chat_kind = "group" if body.get("chat_kind") == "group" else "friend"
-    chat_id = str(body.get("chat_id") or "").strip()
-    have_ids = body.get("have_message_ids") if isinstance(body.get("have_message_ids"), list) else []
+    chat_id = _bounded_str(body.get("chat_id"), MAX_ID_LEN)
+    raw_have_ids = body.get("have_message_ids") if isinstance(body.get("have_message_ids"), list) else []
+    have_ids = [_bounded_str(x, MAX_ID_LEN) for x in raw_have_ids[:MAX_HAVE_IDS] if _bounded_str(x, MAX_ID_LEN)]
     raw_targets = body.get("targets") if isinstance(body.get("targets"), list) else []
-    targets = [norm_id(t) for t in raw_targets if norm_id(t) and norm_id(t) != user_id]
+    targets = [norm_id(t) for t in raw_targets[:MAX_TARGETS] if norm_id(t) and norm_id(t) != user_id]
 
     if not user_id or not chat_key:
         return jsonify({"error": "user_id and chat_key required"}), 400
@@ -263,7 +349,7 @@ def chat_sync_request():
                 "chat_key": chat_key,
                 "chat_kind": chat_kind,
                 "chat_id": user_id if chat_kind == "friend" else chat_id,
-                "have_message_ids": [str(x) for x in have_ids],
+                "have_message_ids": have_ids,
                 "requested_at": int(now * 1000),
                 "server_ts": now,
             }
@@ -325,4 +411,5 @@ def ui_bundle():
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5000"))
-    app.run(host="0.0.0.0", port=port)
+    debug = os.environ.get("FLASK_DEBUG", "0").strip() == "1"
+    app.run(host="0.0.0.0", port=port, debug=debug)
