@@ -2167,61 +2167,6 @@
   }
 </style>
 
-
-<style id="chatly-media-options-overlap-fix">
-  /* Keep filter chips / album options & action bars above media grid at all times */
-  #chatMediaModal .modal-card,
-  .chat-info-page .chat-info-body {
-    position: relative;
-  }
-
-  #chatMediaModal .media-filter-bar,
-  .chat-info-page .album-chip-row,
-  .chat-info-page .media-controls-bar,
-  .chat-info-body > .row:first-child {
-    position: sticky !important;
-    top: 0 !important;
-    z-index: 25 !important;
-    background: var(--surface) !important;
-    padding: 8px 4px 10px !important;
-    margin-bottom: 10px !important;
-    border-bottom: 1px solid var(--border) !important;
-    isolation: isolate;
-    flex-shrink: 0 !important;
-  }
-
-  #chatMediaModal #chatMediaGrid,
-  .chat-info-body .media-grid-3 {
-    position: relative !important;
-    z-index: 1 !important;
-    isolation: isolate;
-    margin-top: 2px !important;
-  }
-
-  #chatMediaModal .media-tile,
-  #chatMediaModal .media-select-tile,
-  .chat-info-body .media-tile,
-  .chat-info-body .media-select-tile {
-    position: relative !important;
-    z-index: 1 !important;
-    overflow: hidden !important;
-    contain: layout paint !important;
-  }
-
-  #chatMediaModal .media-tile > img,
-  .chat-info-body .media-tile > img {
-    position: absolute !important;
-    inset: 0 !important;
-    z-index: 1 !important;
-    pointer-events: none;
-  }
-
-  #chatMediaModal .media-tile-date,
-  .chat-info-body .media-tile-date {
-    z-index: 2 !important;
-  }
-</style>
-
 </head>
 
 <body>
@@ -3169,8 +3114,7 @@
     })();
 
     // Ensure full-screen background fill on #activeChatView
-    const origApplyChatBackgroundToDom = applyChatBackgroundToDom;
-    applyChatBackgroundToDom = function(chatKey) {
+    window.applyChatBackgroundToDom = function(chatKey) {
       const view = document.getElementById("activeChatView");
       if (!view) return;
       let layer = view.querySelector(".chat-bg-layer");
@@ -3466,14 +3410,12 @@
           : items.filter(it => (albums[chatInfoState.album] || []).includes(it.key));
 
         bodyEl.innerHTML = `
-          <div class="media-controls-bar">
-            <div class="row" style="margin-bottom:6px;">
-              <button class="btn secondary" id="createAlbumBtn" type="button" style="padding:6px 10px;">+ New Album</button>
-            </div>
-            <div class="album-chip-row">
+          <div class="row">
+            <button class="btn secondary" id="createAlbumBtn" type="button" style="padding:6px 10px;">+ New Album</button>
+          </div>
+          <div class="album-chip-row">
             <button class="media-filter-chip ${chatInfoState.album === "ALL" ? "active" : ""}" data-album="ALL" type="button">All (${items.length})</button>
             ${albumNames.map(a => `<button class="media-filter-chip ${chatInfoState.album === a ? "active" : ""}" data-album="${escapeHtml(a)}" type="button">${escapeHtml(a)} (${(albums[a] || []).length})</button>`).join("")}
-            </div>
           </div>
           <div class="media-grid-3">
             ${filtered.length ? filtered.map((it, idx) => `
@@ -3614,10 +3556,10 @@
     });
 
     // Overflow menu class on actionSheetModal
-    const origOpenActionSheet = openActionSheet;
-    openActionSheet = function(title, buttons, extraHeaderEl = null) {
+    const origOpenActionSheet = typeof openActionSheet === "function" ? openActionSheet : null;
+    window.openActionSheet = function(title, buttons, extraHeaderEl = null) {
       document.getElementById("actionSheetModal")?.classList.add("overflow-menu");
-      origOpenActionSheet(title, buttons, extraHeaderEl);
+      if (origOpenActionSheet) return origOpenActionSheet(title, buttons, extraHeaderEl);
     };
 
     // Swipe-up dismiss for hidden-chat / toast notifications
@@ -3651,8 +3593,8 @@
     })();
 
     // Hide message content in toast notifications when chat is hidden
-    const origShowToast = showToast;
-    showToast = function(title, body, onClick) {
+    const origShowToast = typeof showToast === "function" ? showToast : null;
+    window.showToast = function(title, body, onClick) {
       let safeBody = body;
       if (state && activeChat) {
         const curKey = getChatKey(activeChat.kind, activeChat.id);
@@ -3662,7 +3604,7 @@
         const anyHidden = Object.values(state.hiddenChats).some(Boolean);
         if (anyHidden && !onClick) safeBody = "New message";
       }
-      origShowToast(title, safeBody, onClick);
+      if (origShowToast) return origShowToast(title, safeBody, onClick);
     };
 
     function randomId() {
@@ -9558,6 +9500,61 @@
       return origOpen.call(this, src, gallery, options);
     };
   }
+})();
+</script>
+
+
+<script id="chatly-delivery-fix">
+(function () {
+  if (typeof window.registerPeerOnRelay === "function") {
+    const origReg = window.registerPeerOnRelay;
+    window.registerPeerOnRelay = async function () {
+      try {
+        const res = await origReg.apply(this, arguments);
+        if (res && !res.ok && window.state) {
+          // Retry once against REMOTE_RELAY_URL if local relay is unreachable
+          const prev = window.state.relayUrl;
+          if (typeof REMOTE_RELAY_URL === "string" && prev && prev !== REMOTE_RELAY_URL) {
+            window.state.relayUrl = REMOTE_RELAY_URL;
+            const retry = await origReg.apply(this, arguments);
+            if (retry && retry.ok) return retry;
+            window.state.relayUrl = prev;
+          }
+        }
+        return res;
+      } catch (e) {
+        return { ok: false, error: e && e.message ? e.message : "Network error" };
+      }
+    };
+  }
+
+  // Ensure outgoing messages always trigger flushOutboxRetries and re-register if relay returns 404/400
+  const origPostSignal = window.postSignal;
+  if (typeof origPostSignal === "function") {
+    window.postSignal = async function (payload) {
+      let res = await origPostSignal.call(this, payload);
+      if (!res.ok && (res.status === 404 || res.status === 400 || res.status === 0) && window.state && window.state.me && window.state.me.id) {
+        try {
+          await window.registerPeerOnRelay();
+          res = await origPostSignal.call(this, payload);
+        } catch (_) {}
+      }
+      return res;
+    };
+  }
+
+  // Kick off registration & poll on load and focus
+  const kick = () => {
+    if (!window.state || !window.state.me || !window.state.me.id) return;
+    Promise.resolve()
+      .then(() => typeof window.registerPeerOnRelay === "function" ? window.registerPeerOnRelay() : null)
+      .then(() => typeof window.flushOutboxRetries === "function" ? window.flushOutboxRetries(true) : null)
+      .then(() => typeof window.pollRelay === "function" ? window.pollRelay() : null)
+      .catch(() => {});
+  };
+  window.addEventListener("load", () => setTimeout(kick, 400));
+  window.addEventListener("online", kick);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) kick(); });
 })();
 </script>
 
