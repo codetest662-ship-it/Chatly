@@ -1777,6 +1777,96 @@
     }
 
   </style>
+
+<style id="chatly-v4-fixes">
+  /* 1. Background covers entire chat screen including topbar & composer */
+  #activeChatView.active {
+    position: relative;
+    overflow: hidden;
+  }
+  #activeChatView .chat-bg-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+  }
+  #activeChatView .chat-topbar,
+  #activeChatView .search-bar,
+  #activeChatView .search-results-panel,
+  #activeChatView .banner-box,
+  #activeChatView .messages-wrap,
+  #activeChatView .typing-bar,
+  #activeChatView .staged-media-bar,
+  #activeChatView .rec-bar,
+  #activeChatView .edit-bar,
+  #activeChatView .reply-bar,
+  #activeChatView #composerRow {
+    position: relative;
+    z-index: 2;
+    background: transparent !important;
+  }
+  #activeChatView .chat-topbar,
+  #activeChatView #composerRow {
+    background: rgba(19, 26, 38, 0.72) !important;
+    backdrop-filter: blur(8px);
+  }
+  body.light-mode #activeChatView .chat-topbar,
+  body.light-mode #activeChatView #composerRow {
+    background: rgba(255, 255, 255, 0.78) !important;
+  }
+
+  /* 2. Positioned overflow menus (anchored to click/trigger, dismiss on outside click) */
+  #actionSheetModal.overflow-menu {
+    background: transparent !important;
+    align-items: flex-start !important;
+    justify-content: flex-start !important;
+    padding: 0 !important;
+    z-index: 200 !important;
+  }
+  #actionSheetModal.overflow-menu .modal-card {
+    position: fixed !important;
+    width: 256px !important;
+    max-width: calc(100vw - 24px) !important;
+    max-height: 70dvh !important;
+    margin: 0 !important;
+    z-index: 201 !important;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55) !important;
+  }
+
+  /* 3. Media tab grid fixes (prevent stacked images, support Users / All / Albums) */
+  .media-grid-3 {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    align-items: start;
+  }
+  .media-tile {
+    position: relative !important;
+    width: 100% !important;
+    aspect-ratio: 1 / 1 !important;
+    overflow: hidden !important;
+    display: block !important;
+  }
+  .media-tile img {
+    position: static !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+    display: block !important;
+  }
+
+  /* 4. Group info header: hide corner 3 dots, show + button for adding members */
+  #chatInfoOverflowBtn {
+    display: none !important;
+  }
+  .chat-info-page {
+    z-index: 140 !important;
+  }
+</style>
+
 </head>
 
 <body>
@@ -8431,6 +8521,203 @@
       if (state && !document.hidden) void flushOutboxRetries(true);
     });
 </script>
+
+<script id="chatly-v4-patch">
+(function() {
+  let lastAnchorRect = null;
+
+  document.addEventListener("pointerdown", (e) => {
+    const trigger = e.target.closest("button, [role='button'], .bubble, .list-item, .member-item");
+    if (trigger) {
+      lastAnchorRect = trigger.getBoundingClientRect();
+    } else {
+      lastAnchorRect = { left: e.clientX, top: e.clientY, right: e.clientX, bottom: e.clientY, width: 0, height: 0 };
+    }
+  }, true);
+
+  function positionActionSheetCard() {
+    const modal = document.getElementById("actionSheetModal");
+    if (!modal || !modal.classList.contains("active")) return;
+    const card = modal.querySelector(".modal-card");
+    if (!card) return;
+    const vw = window.innerWidth || 390;
+    const vh = window.innerHeight || 844;
+    const cardW = Math.min(256, vw - 24);
+    const cardH = Math.min(card.offsetHeight || 280, vh * 0.65);
+    const rect = lastAnchorRect || { left: vw - cardW - 12, bottom: 64, top: 24, right: vw - 12 };
+
+    let left = rect.right - cardW;
+    if (left < 12) left = rect.left;
+    left = Math.max(12, Math.min(vw - cardW - 12, left));
+
+    let top = rect.bottom + 6;
+    if (top + cardH > vh - 12) {
+      top = Math.max(12, rect.top - cardH - 6);
+    }
+    card.style.left = left + "px";
+    card.style.top = top + "px";
+    card.style.right = "auto";
+    card.style.bottom = "auto";
+  }
+
+  // Click anywhere outside card closes action sheet (no Cancel needed)
+  const actionSheetModal = document.getElementById("actionSheetModal");
+  if (actionSheetModal) {
+    actionSheetModal.addEventListener("click", (e) => {
+      if (e.target === actionSheetModal) {
+        actionSheetModal.classList.remove("active");
+      }
+    });
+  }
+
+  const origOpenActionSheet = window.openActionSheet;
+  if (typeof origOpenActionSheet === "function") {
+    window.openActionSheet = function(title, buttons, extraHeaderEl = null) {
+      const res = origOpenActionSheet(title, buttons, extraHeaderEl);
+      const modal = document.getElementById("actionSheetModal");
+      if (modal) {
+        modal.classList.add("overflow-menu");
+        const cancelBtn = document.getElementById("closeActionSheetBtn");
+        if (cancelBtn) cancelBtn.style.display = "none";
+      }
+      requestAnimationFrame(positionActionSheetCard);
+      return res;
+    };
+  }
+
+  // Ensure header 3 dots has Media, Chat Background, Group Options, and Leave/Delete Group
+  const origOpenChatHeaderMenu = window.openChatHeaderMenu;
+  if (typeof origOpenChatHeaderMenu === "function") {
+    window.openChatHeaderMenu = function() {
+      if (!window.state || !window.activeChat) return origOpenChatHeaderMenu.apply(this, arguments);
+      origOpenChatHeaderMenu.apply(this, arguments);
+      const box = document.getElementById("actionSheetButtons");
+      if (!box) return;
+      const existingLabels = Array.from(box.querySelectorAll("button")).map(b => b.textContent.trim());
+      if (!existingLabels.includes("Media") && typeof window.openChatMediaModal === "function") {
+        const b = document.createElement("button");
+        b.className = "btn secondary";
+        b.type = "button";
+        b.textContent = "Media";
+        b.addEventListener("click", () => { actionSheetModal.classList.remove("active"); void window.openChatMediaModal(); });
+        box.prepend(b);
+      }
+      if (window.activeChat.kind === "group") {
+        const g = window.state.groups?.[window.activeChat.id];
+        if (g) {
+          if (!existingLabels.includes("Group Options") && typeof window.openGroupOptionsSheet === "function") {
+            const b = document.createElement("button");
+            b.className = "btn secondary";
+            b.type = "button";
+            b.textContent = "Group Options";
+            b.addEventListener("click", () => { actionSheetModal.classList.remove("active"); window.openGroupOptionsSheet(); });
+            box.appendChild(b);
+          }
+          const isOwner = window.normalizeId(g.ownerId) === window.state.me.id;
+          const leaveLabel = isOwner ? "Delete Group" : "Leave Group";
+          if (!existingLabels.includes(leaveLabel) && typeof window.leaveOrDeleteGroup === "function") {
+            const b = document.createElement("button");
+            b.className = "btn danger";
+            b.type = "button";
+            b.textContent = leaveLabel;
+            b.addEventListener("click", () => { actionSheetModal.classList.remove("active"); void window.leaveOrDeleteGroup(); });
+            box.appendChild(b);
+          }
+        }
+      }
+      requestAnimationFrame(positionActionSheetCard);
+    };
+  }
+
+  // Add "+" button to group header for adding members
+  function ensureGroupAddMemberButton() {
+    const actions = document.querySelector("#activeChatView .chat-topbar-actions");
+    if (!actions) return;
+    let addBtn = document.getElementById("groupAddMemberBtn");
+    const isGroup = Boolean(window.state && window.activeChat && window.activeChat.kind === "group");
+    if (isGroup) {
+      if (!addBtn) {
+        addBtn = document.createElement("button");
+        addBtn.id = "groupAddMemberBtn";
+        addBtn.type = "button";
+        addBtn.className = "btn secondary";
+        addBtn.title = "Add members";
+        addBtn.textContent = "+";
+        addBtn.style.padding = "6px 9px";
+        addBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          if (typeof window.openAddMembersModal === "function") window.openAddMembersModal();
+        });
+        actions.prepend(addBtn);
+      }
+      addBtn.style.display = "";
+    } else if (addBtn) {
+      addBtn.style.display = "none";
+    }
+  }
+
+  // When adding members, share background, group avatar, bio, and all members' profiles
+  const confirmAddBtn = document.getElementById("confirmAddMembersBtn");
+  if (confirmAddBtn) {
+    confirmAddBtn.addEventListener("click", async () => {
+      if (!window.state || !window.activeChat || window.activeChat.kind !== "group") return;
+      const g = window.state.groups?.[window.activeChat.id];
+      if (!g) return;
+      const chatKey = window.getChatKey("group", g.id);
+      const bg = window.state.chatBackgrounds?.[chatKey] || null;
+      const memberProfiles = {};
+      (g.members || []).forEach(uid => {
+        const id = window.normalizeId(uid);
+        memberProfiles[id] = {
+          id,
+          name: window.getDisplayName ? window.getDisplayName(id) : id,
+          bio: window.getBioForUser ? window.getBioForUser(id) : "",
+          avatar: window.getAvatarSrcForUser ? window.getAvatarSrcForUser(id) : null
+        };
+      });
+      for (const uid of (g.members || [])) {
+        const targetId = window.normalizeId(uid);
+        if (!targetId || targetId === window.state.me.id) continue;
+        try {
+          await window.postSignal({
+            type: "group_bundle_sync",
+            from: window.state.me.id,
+            to: targetId,
+            group_id: g.id,
+            name: g.name,
+            avatar: g.avatar || null,
+            background: bg,
+            member_profiles: memberProfiles,
+            ts: Date.now()
+          });
+        } catch (_) {}
+      }
+    }, true);
+  }
+
+  // Only show Seen / Seen By All under the latest message sent by me
+  const origRenderChat = window.renderChat;
+  if (typeof origRenderChat === "function") {
+    window.renderChat = function() {
+      const res = origRenderChat.apply(this, arguments);
+      ensureGroupAddMemberButton();
+      const box = document.getElementById("messagesBox");
+      if (box) {
+        const wraps = Array.from(box.querySelectorAll(".bubble-wrap.me"));
+        const latestMeWrap = wraps.length ? wraps[wraps.length - 1] : null;
+        wraps.forEach(w => {
+          const labels = w.querySelectorAll(".seen-label, .group-seen-row");
+          labels.forEach(lbl => {
+            if (w !== latestMeWrap) lbl.remove();
+          });
+        });
+      }
+      return res;
+    };
+  }
+})();
+</script>
+
 </body>
 
 </html>
