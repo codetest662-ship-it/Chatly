@@ -2245,6 +2245,111 @@
   }
 </style>
 
+
+<style id="chatly-v10-features">
+  /* Online / Offline presence dot on avatars */
+  .avatar-wrap {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+  .presence-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 11px;
+    height: 11px;
+    border-radius: 999px;
+    border: 2px solid var(--surface);
+    background: #8e9bb0;
+    pointer-events: none;
+    z-index: 3;
+  }
+  .presence-dot.online {
+    background: #22c55e;
+  }
+  .presence-dot.offline {
+    background: #8e9bb0;
+  }
+  .avatar-circle.avatar-xs + .presence-dot,
+  .avatar-wrap.xs .presence-dot {
+    width: 9px;
+    height: 9px;
+    border-width: 1.5px;
+  }
+  .avatar-circle.avatar-lg + .presence-dot,
+  .avatar-wrap.lg .presence-dot {
+    width: 16px;
+    height: 16px;
+    border-width: 2.5px;
+  }
+  .avatar-circle.avatar-xl + .presence-dot,
+  .avatar-wrap.xl .presence-dot {
+    width: 22px;
+    height: 22px;
+    border-width: 3px;
+  }
+
+  /* Album multi-select & actions */
+  .album-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 6px;
+  }
+  .media-tile.selected {
+    outline: 3px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .media-select-check {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    border: 2px solid #fff;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    display: none;
+    place-items: center;
+    z-index: 4;
+    pointer-events: none;
+  }
+  .album-select-mode .media-select-check {
+    display: grid;
+  }
+  .media-tile.selected .media-select-check {
+    background: var(--accent);
+    border-color: #fff;
+  }
+
+  /* Storage per-chat rows */
+  .storage-chat-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .storage-chat-size {
+    font-family: monospace;
+    font-size: 12px;
+    font-weight: 700;
+    color: #9ec0ff;
+    white-space: nowrap;
+  }
+  body.light-mode .storage-chat-size {
+    color: #2563eb;
+  }
+</style>
+
 </head>
 
 <body>
@@ -10352,6 +10457,470 @@
     installStorageHook();
     void repackExistingData();
   }, 1500);
+})();
+</script>
+
+
+<script id="chatly-v10-script">
+(function () {
+  const PRESENCE_TTL_MS = 95000;
+  const presenceMap = new Map(); // userId -> lastSeenTs
+  let albumSelectMode = false;
+  let selectedAlbumPhotoKeys = new Set();
+  let lastPresenceBroadcastAt = 0;
+
+  function formatBytesHuman(bytes) {
+    const b = Math.max(0, Number(bytes || 0));
+    if (b < 1024) return `${b} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+    if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+    return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function estimateMessageBytes(m) {
+    if (!m) return 0;
+    let total = 0;
+    try {
+      const copy = { ...m };
+      delete copy.image;
+      delete copy.images;
+      delete copy.audio;
+      total += JSON.stringify(copy).length * 2;
+    } catch (_) { total += 128; }
+    if (typeof m.image === "string") total += Math.round(m.image.length * 0.75);
+    if (Array.isArray(m.images)) {
+      for (const s of m.images) {
+        if (typeof s === "string") total += Math.round(s.length * 0.75);
+      }
+    }
+    if (Array.isArray(m.imageRefs)) {
+      total += m.imageRefs.length * 180000; // conservative estimate if stored externally
+    } else if (m.hasImage || m.imageRef) {
+      total += 180000;
+    }
+    if (typeof m.audio === "string") total += Math.round(m.audio.length * 0.75);
+    else if (m.hasAudio || m.audioRef) {
+      total += 64000;
+    }
+    return total;
+  }
+
+  function computePerChatStorageBreakdown() {
+    if (!window.state) return [];
+    const st = window.state;
+    const rows = [];
+    const seenKeys = new Set();
+
+    const addChatEntry = (kind, id, title, avatar, msgs) => {
+      const key = typeof getChatKey === "function" ? getChatKey(kind, id) : `${kind}:${id}`;
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      let bytes = 0;
+      let msgCount = 0;
+      for (const m of (msgs || [])) {
+        bytes += estimateMessageBytes(m);
+        msgCount++;
+      }
+      const bg = st.chatBackgrounds?.[key];
+      if (bg?.kind === "custom" && typeof bg.value === "string") {
+        bytes += Math.round(bg.value.length * 0.75);
+      }
+      rows.push({ kind, id, key, title, avatar, bytes, msgCount });
+    };
+
+    Object.values(st.contacts || {}).forEach(c => {
+      if (!c || !c.id) return;
+      const pid = typeof normalizeId === "function" ? normalizeId(c.id) : String(c.id).toUpperCase();
+      const key = typeof getChatKey === "function" ? getChatKey("friend", pid) : `friend:${pid}`;
+      const msgs = st.messages?.[key] || [];
+      if (c.state === "accepted" || msgs.length > 0) {
+        const title = typeof getDisplayName === "function" ? getDisplayName(pid) : (c.name || pid);
+        addChatEntry("friend", pid, title, c.avatar || null, msgs);
+      }
+    });
+
+    Object.values(st.groups || {}).forEach(g => {
+      if (!g || !g.id) return;
+      const key = typeof getChatKey === "function" ? getChatKey("group", g.id) : `group:${g.id}`;
+      const msgs = st.messages?.[key] || [];
+      addChatEntry("group", g.id, g.name || g.id, g.avatar || null, msgs);
+    });
+
+    // Include any orphan message buckets
+    Object.entries(st.messages || {}).forEach(([key, msgs]) => {
+      if (seenKeys.has(key)) return;
+      const [kind, ...rest] = key.split(":");
+      const id = rest.join(":");
+      const title = kind === "group" ? (st.groups?.[id]?.name || id) : (typeof getDisplayName === "function" ? getDisplayName(id) : id);
+      addChatEntry(kind, id, title, null, msgs);
+    });
+
+    rows.sort((a, b) => b.bytes - a.bytes);
+    return rows;
+  }
+
+  function patchStorageModal() {
+    const storageBtn = document.getElementById("storageBtn");
+    const modal = document.getElementById("storageModal");
+    const body = document.getElementById("storageModalBody");
+    const titleEl = document.getElementById("storageModalTitle");
+    if (!storageBtn || !modal || !body) return;
+
+    const renderStorageWithChats = () => {
+      const rows = computePerChatStorageBreakdown();
+      const totalBytes = rows.reduce((s, r) => s + r.bytes, 0);
+      const totalMsgs = rows.reduce((s, r) => s + r.msgCount, 0);
+
+      // Remove any previously injected section
+      const existing = body.querySelector("#storagePerChatSection");
+      if (existing) existing.remove();
+
+      const section = document.createElement("div");
+      section.id = "storagePerChatSection";
+      section.style.marginTop = "8px";
+      section.innerHTML = `
+        <div class="storage-stat-grid">
+          <div class="storage-stat-box">
+            <div class="storage-stat-val">${formatBytesHuman(totalBytes)}</div>
+            <div class="storage-stat-lbl">Total Chats</div>
+          </div>
+          <div class="storage-stat-box">
+            <div class="storage-stat-val">${rows.length}</div>
+            <div class="storage-stat-lbl">Chats</div>
+          </div>
+          <div class="storage-stat-box">
+            <div class="storage-stat-val">${totalMsgs}</div>
+            <div class="storage-stat-lbl">Messages</div>
+          </div>
+        </div>
+        <div class="account-section-label">Data Worth Per Chat</div>
+        <div style="display:flex;flex-direction:column;gap:6px;max-height:38dvh;overflow-y:auto;">
+          ${rows.length ? rows.map(r => `
+            <div class="storage-chat-row">
+              <div style="min-width:0;flex:1;">
+                <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                  ${typeof escapeHtml === "function" ? escapeHtml(r.title) : r.title}
+                  <span class="small-note" style="font-weight:500;">(${r.kind === "group" ? "Group" : "Chat"} · ${r.msgCount} msgs)</span>
+                </div>
+              </div>
+              <div class="storage-chat-size">${formatBytesHuman(r.bytes)}</div>
+            </div>
+          `).join("") : `<div class="small-note">No chat data recorded yet.</div>`}
+        </div>
+      `;
+      body.appendChild(section);
+      if (titleEl) titleEl.textContent = "Chatly Storage";
+    };
+
+    const obs = new MutationObserver(() => {
+      if (modal.classList.contains("active")) {
+        setTimeout(renderStorageWithChats, 20);
+      }
+    });
+    obs.observe(modal, { attributes: true, attributeFilter: ["class"] });
+    storageBtn.addEventListener("click", () => {
+      setTimeout(renderStorageWithChats, 60);
+    });
+  }
+
+  // Online / Offline presence tracking
+  function isUserOnline(userId) {
+    if (!window.state) return false;
+    const id = typeof normalizeId === "function" ? normalizeId(userId) : String(userId || "").toUpperCase();
+    if (!id) return false;
+    if (id === (typeof normalizeId === "function" ? normalizeId(window.state.me?.id) : window.state.me?.id)) {
+      return !document.hidden;
+    }
+    const last = presenceMap.get(id);
+    if (!last) return false;
+    return (Date.now() - last) <= PRESENCE_TTL_MS;
+  }
+
+  function markUserOnline(userId, ts = Date.now()) {
+    if (!userId) return;
+    const id = typeof normalizeId === "function" ? normalizeId(userId) : String(userId).toUpperCase();
+    if (!id) return;
+    const prev = presenceMap.get(id) || 0;
+    const next = Math.max(prev, Number(ts || Date.now()));
+    presenceMap.set(id, next);
+  }
+
+  function wrapAvatarWithPresence(el, userId, sizeClass = "") {
+    if (!el || !userId) return;
+    const parent = el.parentElement;
+    if (!parent) return;
+    let wrap = el.closest(".avatar-wrap");
+    if (!wrap) {
+      wrap = document.createElement("span");
+      wrap.className = `avatar-wrap ${sizeClass || ""}`.trim();
+      parent.insertBefore(wrap, el);
+      wrap.appendChild(el);
+    }
+    let dot = wrap.querySelector(".presence-dot");
+    if (!dot) {
+      dot = document.createElement("span");
+      dot.className = "presence-dot";
+      wrap.appendChild(dot);
+    }
+    const online = isUserOnline(userId);
+    dot.classList.toggle("online", online);
+    dot.classList.toggle("offline", !online);
+    dot.title = online ? "Online" : "Offline";
+  }
+
+  function applyPresenceDotsToDom() {
+    if (!window.state) return;
+    // Chat list avatars
+    document.querySelectorAll("#chatsContainer [data-pfp-id]").forEach(av => {
+      if (av.dataset.pfpKind === "friend") {
+        wrapAvatarWithPresence(av, av.dataset.pfpId, "md");
+      }
+    });
+    // Chat header avatar
+    const headerAv = document.getElementById("chatHeaderAvatar");
+    if (headerAv && window.activeChat?.kind === "friend") {
+      wrapAvatarWithPresence(headerAv, window.activeChat.id, "sm");
+    }
+    // Profile modal avatar
+    const profAv = document.getElementById("userProfileAvatarBig");
+    if (profAv && window.currentProfileModalData?.kind === "friend" && window.currentProfileModalData.id) {
+      wrapAvatarWithPresence(profAv, window.currentProfileModalData.id, "xl");
+    }
+    // Group info members list avatars
+    if (window.chatInfoState?.open && window.chatInfoState.tab === "members" && window.activeChat?.kind === "group") {
+      const g = window.state.groups?.[window.activeChat.id];
+      const rows = document.querySelectorAll("#chatInfoBody .member-item");
+      rows.forEach((row, i) => {
+        const uid = g?.members?.[i];
+        const av = row.querySelector(".avatar-circle");
+        if (uid && av) wrapAvatarWithPresence(av, uid, "sm");
+      });
+    }
+  }
+
+  async function broadcastPresenceHeartbeat(force = false) {
+    if (!window.state?.me?.id || document.hidden) return;
+    const now = Date.now();
+    if (!force && (now - lastPresenceBroadcastAt) < 30000) return;
+    lastPresenceBroadcastAt = now;
+    const myId = typeof normalizeId === "function" ? normalizeId(window.state.me.id) : window.state.me.id;
+    const peers = new Set();
+    Object.values(window.state.contacts || {}).forEach(c => {
+      if (c && c.state === "accepted" && !c.unfriended && !c.blockedByMe && !c.blockedByThem) {
+        peers.add(typeof normalizeId === "function" ? normalizeId(c.id) : c.id);
+      }
+    });
+    Object.values(window.state.groups || {}).forEach(g => {
+      if (g && !(g.banned || []).includes(myId)) {
+        (g.members || []).forEach(m => peers.add(typeof normalizeId === "function" ? normalizeId(m) : m));
+      }
+    });
+    peers.delete(myId);
+    for (const peerId of peers) {
+      try {
+        if (typeof postSignal === "function") {
+          await postSignal({
+            type: "friend_req_reply",
+            from: myId,
+            from_name: typeof getDisplayName === "function" ? getDisplayName(myId) : myId,
+            to: peerId,
+            status: "presence",
+            req_id: `RAM-${myId}`,
+            ts: now
+          });
+        }
+      } catch (_) { }
+    }
+  }
+
+  // Patch processDecodedPacket to record presence on any incoming packet from a peer
+  if (typeof window.processDecodedPacket === "function") {
+    const origProcess = window.processDecodedPacket;
+    window.processDecodedPacket = async function (rawPkt) {
+      if (rawPkt && rawPkt.from) {
+        markUserOnline(rawPkt.from, rawPkt.ts || Date.now());
+      }
+      const res = await origProcess.call(this, rawPkt);
+      applyPresenceDotsToDom();
+      return res;
+    };
+  }
+
+  // Patch renderAll to keep presence dots synced
+  if (typeof window.renderAll === "function") {
+    const origRenderAll = window.renderAll;
+    window.renderAll = function () {
+      const res = origRenderAll.apply(this, arguments);
+      applyPresenceDotsToDom();
+      return res;
+    };
+  }
+
+  // Enhance Albums tab in Chat Info Page: Delete album, Rename album, Multi-select remove photos from album
+  function enhanceAlbumsInChatInfo() {
+    const origRenderInfo = window.renderChatInfoPage;
+    if (typeof origRenderInfo !== "function") return;
+    window.renderChatInfoPage = function () {
+      const res = origRenderInfo.apply(this, arguments);
+      try {
+        if (!window.state || !window.activeChat || !window.chatInfoState?.open) return res;
+        if (window.chatInfoState.tab !== "media") {
+          albumSelectMode = false;
+          selectedAlbumPhotoKeys.clear();
+          return res;
+        }
+        const bodyEl = document.getElementById("chatInfoBody");
+        if (!bodyEl) return res;
+        const chatKey = typeof getChatKey === "function" ? getChatKey(window.activeChat.kind, window.activeChat.id) : `${window.activeChat.kind}:${window.activeChat.id}`;
+        const albums = typeof getChatAlbums === "function" ? getChatAlbums(chatKey) : {};
+        const currentAlbum = window.chatInfoState.album;
+        const isSpecificAlbum = currentAlbum && currentAlbum !== "ALL" && Object.prototype.hasOwnProperty.call(albums, currentAlbum);
+
+        // Avoid duplicating toolbar
+        if (bodyEl.querySelector("#albumManageToolbar")) return res;
+
+        const createBtn = bodyEl.querySelector("#createAlbumBtn");
+        const toolbar = document.createElement("div");
+        toolbar.id = "albumManageToolbar";
+        toolbar.className = "album-toolbar";
+
+        if (isSpecificAlbum) {
+          const renameBtn = document.createElement("button");
+          renameBtn.type = "button";
+          renameBtn.className = "btn secondary";
+          renameBtn.style.padding = "6px 10px";
+          renameBtn.textContent = "Rename Album";
+          renameBtn.addEventListener("click", () => {
+            const next = (prompt("New album name:", currentAlbum) || "").trim();
+            if (!next || next === currentAlbum) return;
+            const existing = albums[currentAlbum] || [];
+            const targetList = albums[next] || [];
+            albums[next] = Array.from(new Set([...targetList, ...existing]));
+            delete albums[currentAlbum];
+            window.chatlyV3Meta.albums[chatKey] = albums;
+            window.chatInfoState.album = next;
+            if (typeof saveChatlyV3Meta === "function") saveChatlyV3Meta();
+            albumSelectMode = false;
+            selectedAlbumPhotoKeys.clear();
+            window.renderChatInfoPage();
+          });
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "btn danger";
+          delBtn.style.padding = "6px 10px";
+          delBtn.textContent = "Delete Album";
+          delBtn.addEventListener("click", async () => {
+            const ok = typeof openConfirmModal === "function"
+              ? await openConfirmModal({
+                  title: "Delete Album",
+                  message: `Delete album "${currentAlbum}"? Photos remain in the chat.`,
+                  confirmText: "Delete Album",
+                  variant: "danger"
+                })
+              : confirm(`Delete album "${currentAlbum}"?`);
+            if (!ok) return;
+            delete albums[currentAlbum];
+            window.chatlyV3Meta.albums[chatKey] = albums;
+            window.chatInfoState.album = "ALL";
+            if (typeof saveChatlyV3Meta === "function") saveChatlyV3Meta();
+            albumSelectMode = false;
+            selectedAlbumPhotoKeys.clear();
+            window.renderChatInfoPage();
+          });
+
+          const selectBtn = document.createElement("button");
+          selectBtn.type = "button";
+          selectBtn.className = `btn ${albumSelectMode ? "ok" : "secondary"}`;
+          selectBtn.style.padding = "6px 10px";
+          selectBtn.textContent = albumSelectMode ? "Cancel Select" : "Select Photos";
+          selectBtn.addEventListener("click", () => {
+            albumSelectMode = !albumSelectMode;
+            selectedAlbumPhotoKeys.clear();
+            window.renderChatInfoPage();
+          });
+
+          toolbar.appendChild(renameBtn);
+          toolbar.appendChild(delBtn);
+          toolbar.appendChild(selectBtn);
+
+          if (albumSelectMode) {
+            const removeSelBtn = document.createElement("button");
+            removeSelBtn.type = "button";
+            removeSelBtn.className = "btn danger";
+            removeSelBtn.style.padding = "6px 10px";
+            removeSelBtn.disabled = selectedAlbumPhotoKeys.size === 0;
+            removeSelBtn.textContent = `Remove (${selectedAlbumPhotoKeys.size})`;
+            removeSelBtn.addEventListener("click", () => {
+              if (!selectedAlbumPhotoKeys.size) return;
+              const currentList = albums[currentAlbum] || [];
+              albums[currentAlbum] = currentList.filter(k => !selectedAlbumPhotoKeys.has(k));
+              window.chatlyV3Meta.albums[chatKey] = albums;
+              if (typeof saveChatlyV3Meta === "function") saveChatlyV3Meta();
+              selectedAlbumPhotoKeys.clear();
+              albumSelectMode = false;
+              window.renderChatInfoPage();
+            });
+            toolbar.appendChild(removeSelBtn);
+          }
+
+          const grid = bodyEl.querySelector(".media-grid-3");
+          if (grid) {
+            grid.classList.toggle("album-select-mode", albumSelectMode);
+            grid.querySelectorAll(".media-tile").forEach(tile => {
+              const pKey = tile.dataset.photoKey;
+              if (!pKey) return;
+              let chk = tile.querySelector(".media-select-check");
+              if (!chk) {
+                chk = document.createElement("span");
+                chk.className = "media-select-check";
+                chk.textContent = "✓";
+                tile.appendChild(chk);
+              }
+              tile.classList.toggle("selected", selectedAlbumPhotoKeys.has(pKey));
+              if (albumSelectMode) {
+                tile.onclick = (e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (selectedAlbumPhotoKeys.has(pKey)) selectedAlbumPhotoKeys.delete(pKey);
+                  else selectedAlbumPhotoKeys.add(pKey);
+                  tile.classList.toggle("selected", selectedAlbumPhotoKeys.has(pKey));
+                  removeSelBtn.disabled = selectedAlbumPhotoKeys.size === 0;
+                  removeSelBtn.textContent = `Remove (${selectedAlbumPhotoKeys.size})`;
+                };
+              }
+            });
+          }
+        }
+
+        if (createBtn && createBtn.parentElement) {
+          createBtn.parentElement.insertBefore(toolbar, createBtn.nextSibling);
+        } else {
+          bodyEl.prepend(toolbar);
+        }
+      } catch (_) { }
+      return res;
+    };
+  }
+
+  // Note on group member addition:
+  // In this codebase, confirmAddMembersBtn only updates state.groups[gid].members and
+  // calls broadcastGroupUpdate(g, picked) — it does NOT add group members to state.contacts.
+  // Group members' profiles (name, avatar, bio) are already shown in the Member tab of
+  // Chat Info Page and in group chat messages.
+
+  patchStorageModal();
+  enhanceAlbumsInChatInfo();
+  applyPresenceDotsToDom();
+  void broadcastPresenceHeartbeat(true);
+  setInterval(() => {
+    void broadcastPresenceHeartbeat(false);
+    applyPresenceDotsToDom();
+  }, 25000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) void broadcastPresenceHeartbeat(true);
+    applyPresenceDotsToDom();
+  });
 })();
 </script>
 
