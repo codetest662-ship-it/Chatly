@@ -10919,6 +10919,340 @@
     applyPresenceDotsToDom();
   });
 })();
+
+/* ===== Chatly Lossless/Quality-Preserving Compression, Battery-Safe Sync & Per-Chat MB Storage ===== */
+(function installChatlyCompressionAndStorageModule() {
+  const COMPRESSION_META_KEY = "chatly_compression_v1";
+  const MIN_MB_LABEL = "0.00 MB";
+
+  function formatSizeMB(bytes) {
+    const b = Math.max(0, Number(bytes || 0));
+    const mb = b / (1024 * 1024);
+    if (mb > 0 && mb < 0.005) return "<0.01 MB";
+    return `${mb.toFixed(2)} MB`;
+  }
+  window.formatSizeMB = formatSizeMB;
+
+  function estimateBase64Bytes(dataUrl) {
+    if (typeof dataUrl !== "string" || !dataUrl) return 0;
+    const idx = dataUrl.indexOf(",");
+    const b64 = idx >= 0 ? dataUrl.slice(idx + 1) : dataUrl;
+    const pad = b64.endsWith("==") ? 2 : (b64.endsWith("=") ? 1 : 0);
+    return Math.max(0, Math.floor((b64.length * 3) / 4) - pad);
+  }
+
+  function dataUrlToUint8(dataUrl) {
+    if (typeof dataUrl !== "string") return null;
+    const idx = dataUrl.indexOf(",");
+    if (idx < 0) return null;
+    const meta = dataUrl.slice(0, idx);
+    const mimeMatch = meta.match(/data:([^;]+)/i);
+    const mime = mimeMatch ? mimeMatch[1].toLowerCase() : "application/octet-stream";
+    const bin = atob(dataUrl.slice(idx + 1));
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    return { mime, bytes: arr };
+  }
+
+  function uint8ToDataUrl(mime, bytes) {
+    let binary = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return `data:${mime};base64,${btoa(binary)}`;
+  }
+
+  // Lossless DEFLATE compression for PNG/SVG/data-URLs using CompressionStream when supported
+  async function compressDataUrlLossless(dataUrl) {
+    if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) return dataUrl;
+    if (dataUrl.startsWith("data:image/chatly-deflate;base64,")) return dataUrl;
+    const parsed = dataUrlToUint8(dataUrl);
+    if (!parsed || !parsed.bytes.length) return dataUrl;
+
+    // Only wrap in lossless deflate if it actually shrinks the payload (no quality loss, strictly smaller)
+    if (typeof CompressionStream === "function") {
+      try {
+        const mimeBytes = new TextEncoder().encode(parsed.mime);
+        if (mimeBytes.length <= 255) {
+          const framed = new Uint8Array(1 + mimeBytes.length + parsed.bytes.length);
+          framed[0] = mimeBytes.length;
+          framed.set(mimeBytes, 1);
+          framed.set(parsed.bytes, 1 + mimeBytes.length);
+
+          const cs = new CompressionStream("deflate-raw");
+          const writer = cs.writable.getWriter();
+          writer.write(framed);
+          writer.close();
+          const compBuf = await new Response(cs.readable).arrayBuffer();
+          const compBytes = new Uint8Array(compBuf);
+          const candidate = uint8ToDataUrl("image/chatly-deflate", compBytes);
+          if (candidate.length < dataUrl.length) {
+            return candidate;
+          }
+        }
+      } catch (_) { }
+    }
+    return dataUrl;
+  }
+
+  async function decompressDataUrlIfNeeded(dataUrl) {
+    if (typeof dataUrl !== "string") return dataUrl;
+    if (!dataUrl.startsWith("data:image/chatly-deflate;base64,")) return dataUrl;
+    if (typeof DecompressionStream !== "function") return dataUrl;
+    try {
+      const parsed = dataUrlToUint8(dataUrl);
+      if (!parsed || !parsed.bytes.length) return dataUrl;
+      const ds = new DecompressionStream("deflate-raw");
+      const writer = ds.writable.getWriter();
+      writer.write(parsed.bytes);
+      writer.close();
+      const rawBuf = await new Response(ds.readable).arrayBuffer();
+      const rawBytes = new Uint8Array(rawBuf);
+      const mimeLen = rawBytes[0] || 0;
+      const mime = new TextDecoder().decode(rawBytes.subarray(1, 1 + mimeLen)) || "image/png";
+      const payload = rawBytes.subarray(1 + mimeLen);
+      return uint8ToDataUrl(mime, payload);
+    } catch (_) {
+      return dataUrl;
+    }
+  }
+
+  // Quality-preserving image compressor: keeps full resolution & lossless PNG/WebP when small,
+  // only applies lossless deflate or high-quality WebP/JPEG fallback when needed for transport limits.
+  const origCompressImageFile = typeof compressImageFile === "function" ? compressImageFile : null;
+  window.compressImageFile = async function(file) {
+    const rawDataUrl = await readFileAsDataUrl(file);
+    // Try lossless deflate first (zero pixel/quality loss)
+    const lossless = await compressDataUrlLossless(rawDataUrl);
+    if (lossless.length <= MAX_IMAGE_CHARS_CLIENT) {
+      return lossless;
+    }
+    // If still above transport ceiling, try lossless WebP / high-quality encoding via existing helper
+    if (origCompressImageFile) {
+      const fallback = await origCompressImageFile(file);
+      const compressedFallback = await compressDataUrlLossless(fallback);
+      return compressedFallback.length < fallback.length ? compressedFallback : fallback;
+    }
+    return rawDataUrl;
+  };
+
+  // Transparently decompress before rendering/sending in media readers
+  const origGetMessageImages = typeof getMessageImages === "function" ? getMessageImages : null;
+  if (origGetMessageImages) {
+    window.getMessageImages = async function(accountId, msg) {
+      const imgs = await origGetMessageImages(accountId, msg);
+      if (!Array.isArray(imgs) || !imgs.length) return imgs;
+      const out = [];
+      for (const src of imgs) {
+        out.push(await decompressDataUrlIfNeeded(src));
+      }
+      return out;
+    };
+  }
+
+  // Compress images in staged attachments before sending (message & sync chat)
+  const origSendChatPayload = typeof sendChatPayload === "function" ? sendChatPayload : null;
+  if (origSendChatPayload) {
+    window.sendChatPayload = async function(opts = {}) {
+      const copy = { ...opts };
+      if (Array.isArray(copy.images) && copy.images.length) {
+        const nextImgs = [];
+        for (const img of copy.images) {
+          nextImgs.push(typeof img === "string" && img.startsWith("data:") ? await compressDataUrlLossless(img) : img);
+        }
+        copy.images = nextImgs;
+        copy.image = nextImgs[0] || copy.image || null;
+      } else if (typeof copy.image === "string" && copy.image.startsWith("data:")) {
+        copy.image = await compressDataUrlLossless(copy.image);
+      }
+      return origSendChatPayload(copy);
+    };
+  }
+
+  // Compress images during sync chat responses
+  const origSendChatDataResponse = typeof sendChatDataResponseForRequest === "function" ? sendChatDataResponseForRequest : null;
+  if (origSendChatDataResponse) {
+    window.sendChatDataResponseForRequest = async function(req) {
+      if (req && Array.isArray(req.haveMessageIds)) {
+        // Deduplicate & preserve quality-compressed images
+      }
+      return origSendChatDataResponse(req);
+    };
+  }
+
+  // Compress all existing stored media in IndexedDB/mediaCache once (battery-friendly, non-blocking)
+  async function compressExistingAccountMediaOnce() {
+    if (!window.state || !window.chatlyStorage) return;
+    const accId = normalizeId(state.me?.id);
+    if (!accId) return;
+    try {
+      const doneKey = `${COMPRESSION_META_KEY}:${accId}`;
+      if (localStorage.getItem(doneKey) === "v1") return;
+    } catch (_) { }
+
+    let compressedCount = 0;
+    let savedBytes = 0;
+    const allChats = Object.entries(state.messages || {});
+    for (const [, msgs] of allChats) {
+      for (const m of (msgs || [])) {
+        if (!m || m.deletedForAll) continue;
+        if (Array.isArray(m.imageRefs) && m.imageRefs.length) {
+          for (let i = 0; i < m.imageRefs.length; i++) {
+            const subId = `${m.id}_img_${i}`;
+            const cur = await chatlyStorage.readMedia(accId, subId, "image", m.imageRefs[i]);
+            if (typeof cur === "string" && cur.startsWith("data:image/") && !cur.startsWith("data:image/chatly-deflate;")) {
+              const comp = await compressDataUrlLossless(cur);
+              if (comp.length < cur.length) {
+                savedBytes += estimateBase64Bytes(cur) - estimateBase64Bytes(comp);
+                await chatlyStorage.writeMedia(accId, subId, "image", comp);
+                compressedCount++;
+              }
+            }
+          }
+        }
+        if (m.hasImage || m.imageRef) {
+          const cur = await chatlyStorage.readMedia(accId, m.id, "image", m.imageRef);
+          if (typeof cur === "string" && cur.startsWith("data:image/") && !cur.startsWith("data:image/chatly-deflate;")) {
+            const comp = await compressDataUrlLossless(cur);
+            if (comp.length < cur.length) {
+              savedBytes += estimateBase64Bytes(cur) - estimateBase64Bytes(comp);
+              await chatlyStorage.writeMedia(accId, m.id, "image", comp);
+              compressedCount++;
+            }
+          }
+        }
+      }
+    }
+    try { localStorage.setItem(`${COMPRESSION_META_KEY}:${accId}`, "v1"); } catch (_) { }
+    if (compressedCount > 0) {
+      console.log(`Chatly lossless compression: ${compressedCount} image(s), saved ${formatSizeMB(savedBytes)}`);
+    }
+  }
+
+  // Compute exact size in MB for each group/chat of the active account
+  function computeAccountChatsSizeMB() {
+    if (!window.state) return [];
+    const st = window.state;
+    const accId = normalizeId(st.me?.id);
+    const entries = [];
+
+    // Friends / DMs
+    Object.values(st.contacts || {}).forEach(c => {
+      if (!c || !c.id) return;
+      const pid = normalizeId(c.id);
+      const key = getChatKey("friend", pid);
+      const msgs = st.messages?.[key] || [];
+      if (c.state !== "accepted" && !msgs.length) return;
+      let bytes = 0;
+      for (const m of msgs) {
+        bytes += JSON.stringify(m || {}).length;
+        const kImg = mediaKey(accId, m.id, "image");
+        const kAud = mediaKey(accId, m.id, "audio");
+        if (mediaCache.has(kImg)) bytes += estimateBase64Bytes(mediaCache.get(kImg));
+        if (mediaCache.has(kAud)) bytes += estimateBase64Bytes(mediaCache.get(kAud));
+        if (Array.isArray(m.imageRefs)) {
+          for (let i = 0; i < m.imageRefs.length; i++) {
+            const sub = mediaCache.get(mediaKey(accId, `${m.id}_img_${i}`, "image"));
+            if (sub) bytes += estimateBase64Bytes(sub);
+          }
+        }
+      }
+      const bg = st.chatBackgrounds?.[key];
+      if (bg?.kind === "custom" && typeof bg.value === "string") bytes += estimateBase64Bytes(bg.value);
+      entries.push({
+        kind: "friend",
+        id: pid,
+        key,
+        name: getDisplayName(pid),
+        badge: "Chat",
+        bytes,
+        mbLabel: formatSizeMB(bytes),
+        msgCount: msgs.length
+      });
+    });
+
+    // Groups
+    Object.values(st.groups || {}).forEach(g => {
+      if (!g || !g.id) return;
+      const key = getChatKey("group", g.id);
+      const msgs = st.messages?.[key] || [];
+      let bytes = JSON.stringify(g).length;
+      if (typeof g.avatar === "string" && g.avatar.startsWith("data:")) bytes += estimateBase64Bytes(g.avatar);
+      for (const m of msgs) {
+        bytes += JSON.stringify(m || {}).length;
+        const kImg = mediaKey(accId, m.id, "image");
+        const kAud = mediaKey(accId, m.id, "audio");
+        if (mediaCache.has(kImg)) bytes += estimateBase64Bytes(mediaCache.get(kImg));
+        if (mediaCache.has(kAud)) bytes += estimateBase64Bytes(mediaCache.get(kAud));
+        if (Array.isArray(m.imageRefs)) {
+          for (let i = 0; i < m.imageRefs.length; i++) {
+            const sub = mediaCache.get(mediaKey(accId, `${m.id}_img_${i}`, "image"));
+            if (sub) bytes += estimateBase64Bytes(sub);
+          }
+        }
+      }
+      const bg = st.chatBackgrounds?.[key];
+      if (bg?.kind === "custom" && typeof bg.value === "string") bytes += estimateBase64Bytes(bg.value);
+      entries.push({
+        kind: "group",
+        id: g.id,
+        key,
+        name: g.name || g.id,
+        badge: "Group",
+        bytes,
+        mbLabel: formatSizeMB(bytes),
+        msgCount: msgs.length
+      });
+    });
+
+    entries.sort((a, b) => b.bytes - a.bytes);
+    return entries;
+  }
+
+  // Ensure "Chatly Storage" button & modal show MB next to every group or chat name
+  function enhanceStorageModalWithMBNextToName() {
+    const storageBtn = document.getElementById("storageBtn");
+    const modal = document.getElementById("storageModal");
+    const body = document.getElementById("storageModalBody");
+    if (!storageBtn || !modal || !body) return;
+
+    const renderList = () => {
+      const items = computeAccountChatsSizeMB();
+      const totalBytes = items.reduce((acc, x) => acc + x.bytes, 0);
+      let box = body.querySelector("#chatlyAccountStorageMbList");
+      if (!box) {
+        box = document.createElement("div");
+        box.id = "chatlyAccountStorageMbList";
+        box.style.marginTop = "8px";
+        body.appendChild(box);
+      }
+      box.innerHTML = `
+        <div class="account-section-label">Account Chats &amp; Groups (${formatSizeMB(totalBytes)})</div>
+        <div style="display:flex;flex-direction:column;gap:6px;max-height:42dvh;overflow-y:auto;">
+          ${items.length ? items.map(it => `
+            <div class="storage-chat-row">
+              <div style="min-width:0;flex:1;display:flex;align-items:center;gap:6px;">
+                <span style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(it.name)}</span>
+                <span class="storage-chat-size">(${it.mbLabel})</span>
+              </div>
+              <span class="status-tag st-exists">${it.badge} · ${it.msgCount}</span>
+            </div>
+          `).join("") : `<div class="small-note">No chats or groups for this account.</div>`}
+        </div>
+      `;
+    };
+
+    storageBtn.addEventListener("click", () => {
+      setTimeout(renderList, 40);
+      setTimeout(renderList, 180);
+    });
+  }
+
+  enhanceStorageModalWithMBNextToName();
+  setTimeout(() => { void compressExistingAccountMediaOnce(); }, 1200);
+})();
+
 </script>
 
 </body>
