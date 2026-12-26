@@ -1867,6 +1867,86 @@
   }
 </style>
 
+
+<style id="chatly-v6-fixes">
+  /* Fix messy / stacked media tab grid */
+  .media-grid-3 {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    align-items: start !important;
+    align-content: start !important;
+    width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-sizing: border-box !important;
+  }
+  .media-tile,
+  .media-select-tile {
+    position: relative !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    aspect-ratio: 1 / 1 !important;
+    border-radius: 10px !important;
+    overflow: hidden !important;
+    display: block !important;
+    margin: 0 !important;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    contain: layout paint;
+    content-visibility: auto;
+    contain-intrinsic-size: 110px 110px;
+  }
+  .media-tile img,
+  .media-select-tile img {
+    position: static !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+    display: block !important;
+    margin: 0 !important;
+  }
+  .media-tile-date {
+    position: absolute !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    padding: 3px 5px !important;
+    font-size: 9px !important;
+    line-height: 1.2 !important;
+    background: rgba(0, 0, 0, 0.72) !important;
+    color: #f3f6fb !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    pointer-events: none !important;
+    z-index: 2 !important;
+  }
+
+  /* Reduce lag: remove expensive backdrop-filter blur on chat bars */
+  #activeChatView .chat-topbar,
+  #activeChatView #composerRow {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(19, 26, 38, 0.92) !important;
+  }
+  body.light-mode #activeChatView .chat-topbar,
+  body.light-mode #activeChatView #composerRow {
+    background: rgba(255, 255, 255, 0.94) !important;
+  }
+  .messages {
+    will-change: scroll-position;
+    transform: translateZ(0);
+  }
+  .bubble-wrap {
+    contain: layout style;
+  }
+  .chat-info-body {
+    contain: layout style;
+    -webkit-overflow-scrolling: touch;
+  }
+</style>
+
 </head>
 
 <body>
@@ -6267,7 +6347,7 @@
         grid.style.display = "grid";
         grid.innerHTML = filtered.map((e, i) => `
           <div class="media-tile" data-media-idx="${i}" data-msg-id="${escapeHtml(e.msgId)}">
-            <img src="${e.src}" alt="Chat photo" />
+            <img src="${e.src}" alt="Chat photo" loading="lazy" decoding="async" />
             <div class="media-tile-date">${escapeHtml(e.senderName)} · ${formatDateMMDDYYYY(e.ts)}</div>
           </div>
         `).join("");
@@ -7263,7 +7343,7 @@
         const g = state.groups[activeChat.id];
         if (g) {
           buttons.push({
-            label: g.ownerId === state.me.id ? "Leave / Delete Group" : "Leave Group",
+            label: normalizeId(g.ownerId) === normalizeId(state.me.id) ? "Delete Group" : "Leave Group",
             variant: "danger",
             onClick: () => {
               retainGroupFor14Days(state, g.id, g.ownerId === state.me.id ? "deleted" : "left");
@@ -7884,24 +7964,25 @@
       if (!activeChat || activeChat.kind !== "group") return;
       const g = state.groups[activeChat.id]; if (!g) return;
       const gid = g.id, serial = bumpSyncSerial(state);
-      if (g.ownerId === state.me.id) {
-        const remaining = (g.members || []).map(normalizeId).filter(id => id !== state.me.id && !(g.banned || []).includes(id));
-        if (remaining.length) {
-          const prevOwnerId = g.ownerId; g.ownerId = remaining[0]; g.members = remaining;
-          await wipeGroupStorageForAccount(state, gid, serial);
-          activeChat = null; saveState(); renderAll();
-          await broadcastGroupUpdate(g, [prevOwnerId], prevOwnerId);
-        } else {
-          const targets = (g.members || []).map(normalizeId).filter(id => id !== state.me.id);
-          await wipeGroupStorageForAccount(state, gid, serial);
-          activeChat = null; saveState(); renderAll();
-          for (const targetId of targets) {
-            const payload = { type: "group_delete", from: state.me.id, to: targetId, group_id: gid, sync_serial: serial };
-            const res = await postSignal(payload);
-            if (!res.ok) state.outboxRetries.push({ payload, attempts: 0 });
-          }
-          saveState();
+      if (normalizeId(g.ownerId) === normalizeId(state.me.id)) {
+        const verified = await ensurePinConfiguredOrVerify("chat", { allowSet: true });
+        if (!verified) return;
+        const confirmed = await openConfirmModal({
+          title: "Delete Group",
+          message: `Permanently delete "${g.name}" for all members? Owners cannot leave a group without deleting it.`,
+          confirmText: "Delete Group",
+          variant: "danger"
+        });
+        if (!confirmed) return;
+        const targets = (g.members || []).map(normalizeId).filter(id => id && id !== normalizeId(state.me.id));
+        await wipeGroupStorageForAccount(state, gid, serial);
+        activeChat = null; saveState(); renderAll();
+        for (const targetId of targets) {
+          const payload = { type: "group_delete", from: state.me.id, to: targetId, group_id: gid, sync_serial: serial };
+          const res = await postSignal(payload);
+          if (!res.ok) state.outboxRetries.push({ payload, attempts: 0 });
         }
+        saveState();
       } else {
         const ownerId = normalizeId(g.ownerId);
         await wipeGroupStorageForAccount(state, gid, serial);
@@ -9086,7 +9167,7 @@
         <div class="media-grid-3">
           ${filtered.length ? filtered.map((it, idx) => `
             <div class="media-tile" data-v5-idx="${idx}" data-photo-key="${escapeHtml(it.key)}" data-msg-id="${escapeHtml(it.msgId)}">
-              <img src="${it.src}" alt="Media" />
+              <img src="${it.src}" alt="Media" loading="lazy" decoding="async" />
               <div class="media-tile-date">${escapeHtml(it.senderName)} · ${formatDateMMDDYYYY(it.ts)}</div>
             </div>
           `).join("") : `<div class="small-note">No media in this view.</div>`}
@@ -9115,7 +9196,7 @@
         allItems.forEach(it => {
           const tile = document.createElement("div");
           tile.className = `media-select-tile ${selected.has(it.key) ? "selected" : ""}`;
-          tile.innerHTML = `<img src="${it.src}" alt="Select" /><div class="media-select-check">${selected.has(it.key) ? "✓" : ""}</div>`;
+          tile.innerHTML = `<img src="${it.src}" alt="Select" loading="lazy" decoding="async" /><div class="media-select-check">${selected.has(it.key) ? "✓" : ""}</div>`;
           tile.addEventListener("click", () => {
             if (selected.has(it.key)) {
               selected.delete(it.key);
