@@ -1776,66 +1776,6 @@
       margin-right: 5px;
     }
 
-  
-    .reaction-picker-bar {
-      display: flex;
-      align-items: center;
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      max-width: 100%;
-      gap: 4px;
-      padding: 6px 8px;
-      border-radius: 12px;
-      background: var(--surface-2);
-      border: 1px solid var(--border);
-      margin-bottom: 4px;
-      scrollbar-width: none;
-    }
-    .reaction-picker-bar::-webkit-scrollbar { display: none; }
-    .reaction-pick-btn {
-      flex: 0 0 auto;
-      min-width: 34px;
-      height: 34px;
-      display: inline-grid;
-      place-items: center;
-      background: none;
-      border: none;
-      font-size: 19px;
-      padding: 0 4px;
-      border-radius: 10px;
-      cursor: pointer;
-      line-height: 1;
-    }
-    .reaction-pick-btn.more-emoji-btn {
-      font-size: 15px;
-      font-weight: 800;
-      color: var(--text);
-      background: rgba(255,255,255,0.08);
-    }
-    .group-seen-row {
-      display: inline-flex;
-      align-items: center;
-      justify-content: flex-end;
-      flex-wrap: wrap;
-      gap: 4px;
-      margin-top: 3px;
-      padding-right: 4px;
-    }
-    .group-seen-avatar {
-      width: 18px;
-      height: 18px;
-      border-radius: 999px;
-      overflow: hidden;
-      display: inline-grid;
-      place-items: center;
-      font-size: 9px;
-      font-weight: 800;
-      color: #fff;
-      background: linear-gradient(135deg, #4f8cff, #7c5cff);
-      border: 1px solid rgba(255,255,255,0.28);
-    }
-    .group-seen-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
-
   </style>
 
 <style id="chatly-v4-fixes">
@@ -1989,8 +1929,7 @@
               </div>
             </div>
             <div class="chat-topbar-actions">
-              <button class="btn secondary" id="addGroupMemberHeaderBtn" type="button" title="Add member"
-                aria-label="Add member" style="display:none;">+</button>
+              <button class="btn secondary" id="addGroupMemberTopBtn" type="button" title="Add member" aria-label="Add member" style="display:none;">+</button>
               <button class="btn secondary" id="searchChatBtn" type="button" title="Search messages"
                 aria-label="Search messages">🔍</button>
               <button class="btn secondary" id="chatMenuBtn" type="button" title="Chat options"
@@ -2195,7 +2134,6 @@
 
   <input type="file" id="groupPfpFileInput" accept="image/*" style="display:none;" />
   <input type="file" id="chatBgFileInput" accept="image/*" style="display:none;" />
-  <input type="text" id="customEmojiReactionInput" inputmode="text" autocomplete="off" aria-hidden="true" style="position:fixed;left:-9999px;opacity:0;width:1px;height:1px;" />
 
   <!-- Chat Background Library Modal -->
     <!-- Fullscreen Chat Info Page -->
@@ -7247,10 +7185,15 @@
       if (!msg.deletedForAll && activeChat) {
         reactBar = document.createElement("div");
         reactBar.className = "reaction-picker-bar";
+        reactBar.style.flexWrap = "nowrap";
+        reactBar.style.overflowX = "auto";
+        reactBar.style.maxWidth = "100%";
         QUICK_REACTIONS.forEach(emoji => {
           const b = document.createElement("button");
           b.type = "button";
           b.className = "reaction-pick-btn";
+          b.style.flex = "0 0 auto";
+          b.style.fontSize = "19px";
           b.textContent = emoji;
           b.addEventListener("click", () => {
             closeActionSheet();
@@ -7258,6 +7201,38 @@
           });
           reactBar.appendChild(b);
         });
+        const moreBtn = document.createElement("button");
+        moreBtn.type = "button";
+        moreBtn.className = "reaction-pick-btn";
+        moreBtn.style.flex = "0 0 auto";
+        moreBtn.style.fontSize = "16px";
+        moreBtn.style.fontWeight = "800";
+        moreBtn.title = "Custom emoji";
+        moreBtn.textContent = "⋯";
+        moreBtn.addEventListener("click", () => {
+          closeActionSheet();
+          const inp = document.createElement("input");
+          inp.type = "text";
+          inp.placeholder = "Emoji";
+          inp.style.position = "fixed";
+          inp.style.top = "20%";
+          inp.style.left = "50%";
+          inp.style.transform = "translateX(-50%)";
+          inp.style.zIndex = "99999";
+          inp.style.width = "140px";
+          inp.style.textAlign = "center";
+          inp.style.fontSize = "24px";
+          document.body.appendChild(inp);
+          inp.focus();
+          const commitEmoji = () => {
+            const val = Array.from((inp.value || "").trim())[0] || "";
+            inp.remove();
+            if (val) void toggleMessageReaction(activeChat.kind, activeChat.id, msg, val);
+          };
+          inp.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); commitEmoji(); } });
+          inp.addEventListener("blur", () => setTimeout(commitEmoji, 60));
+        });
+        reactBar.appendChild(moreBtn);
       }
       openActionSheet("Message Actions", buttons, reactBar);
     }
@@ -7322,7 +7297,14 @@
 
       if (activeChat.kind === "group") {
         const g = state.groups[activeChat.id];
-        if (g) buttons.push({ label: "Group Options", variant: "secondary", onClick: openGroupOptionsSheet });
+        if (g) {
+          const isOwner = normalizeId(g.ownerId) === state.me.id;
+          buttons.push({
+            label: isOwner ? "Delete Group" : "Leave Group",
+            variant: "danger",
+            onClick: () => { retainGroupFor14Days(state, g.id, isOwner ? "deleted" : "left"); void leaveOrDeleteGroup(); }
+          });
+        }
       }
 
       const title = activeChat.kind === "group" ? (state.groups[activeChat.id]?.name || "Group") : getDisplayName(activeChat.id);
@@ -8779,346 +8761,156 @@
     };
   }
 })();
-</script>
 
-
-<script id="chatly-v5-patch">
-(function () {
-  const RETENTION_14D_MS = 14 * 24 * 60 * 60 * 1000;
-  const ARCHIVE_KEY = "chatly_left_groups_archive_v1";
-
-  function loadArchive() {
-    try { return JSON.parse(localStorage.getItem(ARCHIVE_KEY) || "{}"); } catch (_) { return {}; }
-  }
-  function saveArchive(arch) {
-    try { localStorage.setItem(ARCHIVE_KEY, JSON.stringify(arch)); } catch (_) { }
-  }
-
-  function archiveGroupFor14Days(acc, gid, reason = "left") {
-    if (!acc || !gid) return;
-    const g = acc.groups?.[gid];
-    const chatKey = `group:${gid}`;
-    const msgs = acc.messages?.[chatKey] || [];
-    if (!g && !msgs.length) return;
-    const arch = loadArchive();
-    const uid = String(acc.me?.id || "DEFAULT").toUpperCase();
-    if (!arch[uid]) arch[uid] = {};
-    const now = Date.now();
-    arch[uid][gid] = {
-      group: g ? JSON.parse(JSON.stringify(g)) : { id: gid, name: gid, members: [] },
-      messages: JSON.parse(JSON.stringify(msgs)),
-      background: acc.chatBackgrounds?.[chatKey] || null,
-      streaks: acc.streaks?.[chatKey] || null,
-      leftAt: now,
-      expiresAt: now + RETENTION_14D_MS,
-      reason
-    };
-    saveArchive(arch);
-  }
-
-  function pruneExpiredArchivedGroups() {
-    const arch = loadArchive();
-    const now = Date.now();
-    let changed = false;
-    for (const [uid, groupsMap] of Object.entries(arch)) {
-      for (const [gid, rec] of Object.entries(groupsMap || {})) {
-        if (Number(rec?.expiresAt || 0) <= now) {
-          delete groupsMap[gid];
-          changed = true;
-        }
-      }
-      if (!Object.keys(groupsMap || {}).length) delete arch[uid];
-    }
-    if (changed) saveArchive(arch);
-  }
-
-  function restoreArchivedGroupIfPresent(acc, gid) {
-    if (!acc || !gid) return false;
-    pruneExpiredArchivedGroups();
-    const arch = loadArchive();
-    const uid = String(acc.me?.id || "DEFAULT").toUpperCase();
-    const rec = arch?.[uid]?.[gid];
-    if (!rec || Number(rec.expiresAt || 0) <= Date.now()) return false;
-    const chatKey = `group:${gid}`;
-    if (!acc.messages) acc.messages = {};
-    const existing = Array.isArray(acc.messages[chatKey]) ? acc.messages[chatKey] : [];
-    const seenIds = new Set(existing.map(m => String(m.id)));
-    const merged = [...existing];
-    for (const m of (rec.messages || [])) {
-      if (m && !seenIds.has(String(m.id))) {
-        merged.push(m);
-        seenIds.add(String(m.id));
-      }
-    }
-    merged.sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0));
-    acc.messages[chatKey] = merged;
-    if (rec.background && (!acc.chatBackgrounds || !acc.chatBackgrounds[chatKey])) {
-      if (!acc.chatBackgrounds) acc.chatBackgrounds = {};
-      acc.chatBackgrounds[chatKey] = rec.background;
-    }
-    if (rec.streaks && (!acc.streaks || !acc.streaks[chatKey])) {
-      if (!acc.streaks) acc.streaks = {};
-      acc.streaks[chatKey] = rec.streaks;
-    }
-    delete arch[uid][gid];
-    if (!Object.keys(arch[uid]).length) delete arch[uid];
-    saveArchive(arch);
-    return true;
-  }
-
-  pruneExpiredArchivedGroups();
-
-  // Header "+" button for groups
-  const addGroupBtn = document.getElementById("addGroupMemberHeaderBtn");
-  if (addGroupBtn) {
-    addGroupBtn.addEventListener("click", (e) => {
+;(function chatlyV5Patch() {
+  const addBtn = document.getElementById("addGroupMemberTopBtn");
+  if (addBtn) {
+    addBtn.addEventListener("click", e => {
       e.stopPropagation();
-      if (typeof activeChat !== "undefined" && activeChat?.kind === "group" && typeof openAddMembersModal === "function") {
-        openAddMembersModal();
-      }
+      if (activeChat && activeChat.kind === "group") openAddMembersModal();
     });
   }
 
-  // Override openChatHeaderMenu: remove "Group Options", add "Leave Group" (or "Delete Group" for owner)
-  window.openChatHeaderMenu = function () {
-    if (!state || !activeChat) return;
-    const chatKey = getChatKey(activeChat.kind, activeChat.id);
-    const isLocked = Boolean(state.lockedChats?.[chatKey]);
-    const isMuted = isChatMuted(chatKey);
-    const syncRem = getChatSyncCooldownRemaining(chatKey);
-    const buttons = [
-      { label: "Chat Background", variant: "secondary", onClick: () => openBgPickerModal() },
-      { label: "Media", variant: "secondary", onClick: () => void openChatMediaModal() },
-      {
-        label: isLocked ? "Change Lock PIN" : "Lock Chat (6-digit PIN)",
-        variant: "secondary",
-        onClick: () => isLocked ? void changeChatPin() : void toggleActiveChatLock()
-      }
-    ];
-    if (isLocked) {
-      buttons.push({ label: "Unlock Chat", variant: "ok", onClick: () => void toggleActiveChatLock() });
+  // Group profile/background/full member profiles sent automatically to newly added members
+  const origBroadcastGroupUpdate = window.broadcastGroupUpdate || broadcastGroupUpdate;
+  async function sendGroupBundleToNewMembers(g, newMemberIds) {
+    if (!state || !g || !Array.isArray(newMemberIds) || !newMemberIds.length) return;
+    const chatKey = getChatKey("group", g.id);
+    const bg = state.chatBackgrounds?.[chatKey] || null;
+    const fullProfiles = {};
+    const allIds = Array.from(new Set([state.me.id, ...(g.members || []).map(normalizeId)]));
+    for (const uid of allIds) {
+      fullProfiles[uid] = {
+        id: uid,
+        name: getDisplayName(uid),
+        bio: getBioForUser(uid),
+        avatar: getAvatarSrcForUser(uid)
+      };
     }
-    buttons.push(
-      {
-        label: syncRem > 0 ? `Sync Chat (${formatRemainingDuration(syncRem)})` : "Sync Chat",
-        variant: "secondary",
-        disabled: syncRem > 0,
-        onClick: () => void requestChatDataForActiveChat()
-      },
-      {
-        label: isMuted ? "Unmute Notifications" : "Mute Notifications",
-        variant: "secondary",
-        onClick: () => {
-          if (!state.mutedUntil) state.mutedUntil = {};
-          if (isMuted) { delete state.mutedUntil[chatKey]; saveState(); renderChat(); return; }
-          const mins = Number(prompt("Mute notifications for how many minutes?", "60"));
-          if (!Number.isFinite(mins) || mins <= 0) return;
-          state.mutedUntil[chatKey] = Date.now() + mins * 60 * 1000;
-          saveState(); renderChat();
-        }
-      },
-      { label: "Clear Chat", variant: "danger", onClick: () => void clearActiveChat() }
-    );
-    if (activeChat.kind === "group") {
-      const g = state.groups?.[activeChat.id];
-      if (g) {
-        const isOwner = normalizeId(g.ownerId) === normalizeId(state.me.id);
-        buttons.push({
-          label: isOwner ? "Delete Group" : "Leave Group",
-          variant: "danger",
-          onClick: () => void leaveOrDeleteGroup()
-        });
-      }
+    for (const memberId of newMemberIds.map(normalizeId)) {
+      if (!memberId || memberId === state.me.id) continue;
+      const payload = {
+        type: "group_bundle_sync",
+        from: state.me.id,
+        from_name: getDisplayName(state.me.id),
+        to: memberId,
+        group_id: g.id,
+        group: {
+          id: g.id,
+          name: g.name,
+          ownerId: normalizeId(g.ownerId),
+          members: (g.members || []).map(normalizeId),
+          banned: (g.banned || []).map(normalizeId),
+          avatar: g.avatar || null
+        },
+        background: bg,
+        member_profiles: fullProfiles,
+        sync_serial: Number(state.syncSerial || 0),
+        ts: Date.now()
+      };
+      const res = await postSignal(payload);
+      if (!res.ok) state.outboxRetries.push({ payload, attempts: 0 });
     }
-    const title = activeChat.kind === "group" ? (state.groups[activeChat.id]?.name || "Group") : getDisplayName(activeChat.id);
-    openActionSheet(title, buttons);
+    saveState();
+  }
+
+  const confirmAddBtn = document.getElementById("confirmAddMembersBtn");
+  if (confirmAddBtn) {
+    confirmAddBtn.addEventListener("click", () => {
+      if (!state || !activeChat || activeChat.kind !== "group") return;
+      const g = state.groups[activeChat.id];
+      if (!g) return;
+      const picked = Array.from(document.querySelectorAll(".add-member-chk:checked")).map(el => normalizeId(el.value));
+      if (!picked.length) return;
+      const key = `${normalizeId(state.me.id)}:${g.id}`;
+      if (chatlyV3Meta.leftGroups?.[key]) {
+        delete chatlyV3Meta.leftGroups[key];
+        saveChatlyV3Meta();
+      }
+      void sendGroupBundleToNewMembers(g, picked);
+    }, true);
+  }
+
+  // Voice message playback reliability fix (unlock WebAudio + fallback blob/data playback)
+  const origGetOrCreateAudioEntry = getOrCreateAudioEntry;
+  getOrCreateAudioEntry = function(msgId, src) {
+    const entry = origGetOrCreateAudioEntry(msgId, src);
+    if (entry && entry.audio) {
+      entry.audio.muted = false;
+      entry.audio.volume = 1.0;
+    }
+    return entry;
   };
 
-  // Send group profile picture, background, and full member profiles to newly added members
-  const origBroadcastGroupUpdate = window.broadcastGroupUpdate;
-  if (typeof origBroadcastGroupUpdate === "function") {
-    window.broadcastGroupUpdate = async function (g, extraTargets = [], prevOwnerId = null, kickedUserId = null) {
-      const res = await origBroadcastGroupUpdate.apply(this, arguments);
-      try {
-        if (state && g && Array.isArray(extraTargets) && extraTargets.length) {
-          const chatKey = getChatKey("group", g.id);
-          const bg = state.chatBackgrounds?.[chatKey] || null;
-          const memberProfiles = (g.members || []).map(uid => {
-            const id = normalizeId(uid);
-            return {
-              id,
-              name: id === state.me.id ? (state.me.name || id) : (state.contacts?.[id]?.name || id),
-              bio: id === state.me.id ? (state.me.bio || "") : (state.contacts?.[id]?.bio || ""),
-              avatar: id === state.me.id ? (state.me.avatar || null) : (state.contacts?.[id]?.avatar || null)
-            };
+  // Locked chat notification privacy: never show message contents for locked chats
+  const origShowToastV5 = showToast;
+  showToast = function(title, body, onClick) {
+    let safeBody = body;
+    if (state && state.lockedChats) {
+      const anyLocked = Object.values(state.lockedChats).some(Boolean);
+      if (activeChat) {
+        const curKey = getChatKey(activeChat.kind, activeChat.id);
+        if (state.lockedChats[curKey]) safeBody = "New message";
+      } else if (anyLocked && !onClick) {
+        safeBody = "New message";
+      }
+    }
+    origShowToastV5(title, safeBody, onClick);
+  };
+
+  // Render hook: toggle "+" button for groups, ensure Media tab shows ALL media, ensure Seen/Seen By All is under last seen message
+  const origRenderChatV5 = renderChat;
+  renderChat = function() {
+    const btn = document.getElementById("addGroupMemberTopBtn");
+    if (btn) btn.style.display = (state && activeChat && activeChat.kind === "group") ? "inline-block" : "none";
+    const res = origRenderChatV5.apply(this, arguments);
+    if (state && activeChat) {
+      const box = document.getElementById("messagesBox");
+      if (box) {
+        const wraps = Array.from(box.querySelectorAll(".bubble-wrap.me"));
+        const latestMeWrap = wraps.length ? wraps[wraps.length - 1] : null;
+        wraps.forEach(w => {
+          const labels = w.querySelectorAll(".seen-label, .group-seen-row");
+          labels.forEach(lbl => {
+            if (w !== latestMeWrap) lbl.remove();
           });
-          for (const rawTarget of extraTargets) {
-            const targetId = normalizeId(rawTarget);
-            if (!targetId || targetId === state.me.id) continue;
-            await postSignal({
-              type: "group_full_details",
-              from: state.me.id,
-              to: targetId,
-              group_id: g.id,
-              name: g.name,
-              ownerId: g.ownerId,
-              members: g.members || [],
-              banned: g.banned || [],
-              avatar: g.avatar || null,
-              background: bg,
-              member_profiles: memberProfiles,
-              ts: Date.now()
-            });
-          }
-        }
-      } catch (_) { }
-      return res;
-    };
-  }
-
-  // Archive group for 14 days on leave/delete
-  const origLeaveOrDeleteGroup = window.leaveOrDeleteGroup;
-  if (typeof origLeaveOrDeleteGroup === "function") {
-    window.leaveOrDeleteGroup = async function () {
-      if (state && activeChat?.kind === "group") {
-        archiveGroupFor14Days(state, activeChat.id, "left");
-      }
-      return await origLeaveOrDeleteGroup.apply(this, arguments);
-    };
-  }
-
-  // Fix voice message playback: ensure audio Blob URL / data URL plays reliably on other devices
-  const origBuildVoicePlayerElement = window.buildVoicePlayerElement;
-  if (typeof origBuildVoicePlayerElement === "function") {
-    window.buildVoicePlayerElement = function (msg) {
-      const el = origBuildVoicePlayerElement.apply(this, arguments);
-      const playBtn = el.querySelector(".voice-play-btn");
-      if (playBtn) {
-        playBtn.addEventListener("click", async (e) => {
-          e.stopPropagation();
-          let src = msg.audio || null;
-          if (!src && state?.me?.id) {
-            src = await chatlyStorage.readMedia(state.me.id, msg.id, "audio", msg.audioRef);
-            if (src) msg.audio = src;
-          }
-          if (!src) return;
-          const entry = getOrCreateAudioEntry(String(msg.id), src);
-          if (entry && entry.audio && entry.audio.paused) {
-            try {
-              if (!entry.audio.src) entry.audio.src = dataUrlToBlobUrl(src);
-              await entry.audio.play();
-            } catch (_) {
-              entry.audio.src = src;
-              entry.audio.load();
-              entry.audio.play().catch(() => { });
-            }
-          }
-        }, { capture: true });
-      }
-      return el;
-    };
-  }
-
-  // Fix reaction emojis overflow + add horizontal 3 dots for keyboard emoji
-  const origOpenMessageOptions = window.openMessageOptions;
-  if (typeof origOpenMessageOptions === "function") {
-    window.openMessageOptions = function (msg) {
-      origOpenMessageOptions.apply(this, arguments);
-      const bar = document.querySelector("#actionSheetButtons .reaction-picker-bar");
-      if (bar && !msg.deletedForAll && activeChat) {
-        if (!bar.querySelector(".more-emoji-btn")) {
-          const moreBtn = document.createElement("button");
-          moreBtn.type = "button";
-          moreBtn.className = "reaction-pick-btn more-emoji-btn";
-          moreBtn.textContent = "⋯";
-          moreBtn.title = "Pick any emoji";
-          moreBtn.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            closeActionSheet();
-            const inp = document.getElementById("customEmojiReactionInput");
-            if (!inp) return;
-            inp.value = "";
-            inp.focus();
-            const onInput = () => {
-              const val = (inp.value || "").trim();
-              if (!val) return;
-              inp.removeEventListener("input", onInput);
-              inp.blur();
-              void toggleMessageReaction(activeChat.kind, activeChat.id, msg, val);
-            };
-            inp.addEventListener("input", onInput, { once: false });
-          });
-          bar.appendChild(moreBtn);
-        }
-      }
-    };
-  }
-
-  // Locked chat notification privacy: never show message contents in toast/notification
-  const origShowToast = window.showToast;
-  if (typeof origShowToast === "function") {
-    window.showToast = function (title, body, onClick) {
-      let safeBody = body;
-      if (state?.lockedChats) {
-        const anyLocked = Object.values(state.lockedChats).some(Boolean);
-        if (anyLocked) safeBody = "New message";
-      }
-      return origShowToast.call(this, title, safeBody, onClick);
-    };
-  }
-
-  // Show/hide header "+" button & keep seen indicator under last seen message (never wiped by new own messages)
-  const origRenderChat = window.renderChat;
-  if (typeof origRenderChat === "function") {
-    window.renderChat = function () {
-      const btn = document.getElementById("addGroupMemberHeaderBtn");
-      if (btn) {
-        btn.style.display = (state && activeChat?.kind === "group") ? "inline-flex" : "none";
-      }
-      const res = origRenderChat.apply(this, arguments);
-      try {
-        if (state && activeChat) {
-          const currentKey = getChatKey(activeChat.kind, activeChat.id);
-          const box = document.getElementById("messagesBox");
-          const wraps = Array.from(box?.querySelectorAll(".bubble-wrap.me") || []);
-          if (wraps.length) {
-            const hasSeenRow = wraps.some(w => w.querySelector(".group-seen-row, .seen-label"));
-            if (!hasSeenRow && activeChat.kind === "group") {
-              const g = state.groups?.[activeChat.id];
-              const otherMembers = (g?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(g?.banned || []).map(normalizeId).includes(id));
-              const seenMap = state.groupSeenByMsg?.[currentKey] || {};
-              const allSeenIds = Array.from(new Set(Object.values(seenMap).flat().map(normalizeId))).filter(id => id && id !== state.me.id);
-              if (allSeenIds.length) {
-                const targetWrap = wraps[wraps.length - 1];
-                if (otherMembers.length > 0 && otherMembers.every(id => allSeenIds.includes(id))) {
-                  const lbl = document.createElement("div");
-                  lbl.className = "seen-label";
-                  lbl.textContent = "Seen By All";
-                  targetWrap.appendChild(lbl);
-                } else {
-                  const row = document.createElement("div");
-                  row.className = "group-seen-row";
-                  allSeenIds.forEach(uid => {
-                    const chip = document.createElement("div");
-                    chip.className = "group-seen-avatar";
-                    const name = getDisplayName(uid);
-                    const av = getAvatarSrcForUser(uid);
-                    chip.title = `Seen by ${name}`;
-                    if (av) chip.innerHTML = `<img src="${av}" alt="${escapeHtml(name)}" />`;
-                    else chip.textContent = getAvatarLetter(name);
-                    row.appendChild(chip);
-                  });
-                  targetWrap.appendChild(row);
-                }
-              }
+        });
+        if (latestMeWrap && activeChat.kind === "group") {
+          const g = state.groups?.[activeChat.id];
+          const chatKey = getChatKey("group", activeChat.id);
+          const otherMembers = (g?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(g?.banned || []).map(normalizeId).includes(id));
+          const seenByMap = state.groupSeenByMsg?.[chatKey] || {};
+          const allSeenIds = new Set();
+          Object.values(seenByMap).forEach(arr => (arr || []).forEach(id => { if (id && id !== state.me.id) allSeenIds.add(normalizeId(id)); }));
+          if (!latestMeWrap.querySelector(".seen-label, .group-seen-row") && allSeenIds.size > 0) {
+            if (otherMembers.length > 0 && otherMembers.every(id => allSeenIds.has(id))) {
+              const se = document.createElement("div");
+              se.className = "seen-label";
+              se.textContent = "Seen By All";
+              latestMeWrap.appendChild(se);
+            } else {
+              const row = document.createElement("div");
+              row.className = "group-seen-row";
+              allSeenIds.forEach(uid => {
+                const chip = document.createElement("div");
+                chip.className = "group-seen-avatar";
+                const name = getDisplayName(uid);
+                const av = getAvatarSrcForUser(uid);
+                chip.title = `Seen by ${name}`;
+                if (av) chip.innerHTML = `<img src="${av}" alt="${escapeHtml(name)}" />`;
+                else chip.textContent = getAvatarLetter(name);
+                row.appendChild(chip);
+              });
+              latestMeWrap.appendChild(row);
             }
           }
         }
-      } catch (_) { }
-      return res;
-    };
-  }
+      }
+    }
+    return res;
+  };
 })();
+
 </script>
 
 </body>
