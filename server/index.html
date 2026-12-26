@@ -168,7 +168,7 @@
       display: grid;
       place-items: center;
       cursor: pointer;
-      z-index: 101;
+      z-index: 100002;
     }
 
     .forward-target-item {
@@ -999,7 +999,7 @@
       inset: 0;
       background: #000;
       display: none;
-      z-index: 100;
+      z-index: 100000;
       overflow: hidden;
       touch-action: none;
     }
@@ -1054,7 +1054,7 @@
       display: grid;
       place-items: center;
       cursor: pointer;
-      z-index: 101;
+      z-index: 100002;
     }
 
     .media-filter-bar {
@@ -1130,7 +1130,7 @@
       display: none;
       place-items: center;
       cursor: pointer;
-      z-index: 102;
+      z-index: 100002;
     }
     .viewer-nav-btn.visible { display: grid; }
     .viewer-nav-btn.prev { left: 12px; }
@@ -1147,7 +1147,7 @@
       font-weight: 600;
       padding: 5px 12px;
       border-radius: 999px;
-      z-index: 102;
+      z-index: 100002;
       display: none;
     }
     .viewer-counter.visible { display: block; }
@@ -1944,6 +1944,48 @@
   .chat-info-body {
     contain: layout style;
     -webkit-overflow-scrolling: touch;
+  }
+</style>
+
+
+<style id="chatly-media-viewer-fix">
+  #chatMediaModal {
+    z-index: 200 !important;
+  }
+  #chatMediaModal .modal-card {
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    max-height: 88dvh !important;
+  }
+  #chatMediaModal .media-filter-bar {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 5 !important;
+    background: var(--surface) !important;
+    padding: 6px 0 8px !important;
+    margin-bottom: 4px !important;
+    flex-shrink: 0 !important;
+  }
+  #chatMediaModal #chatMediaGrid {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    max-height: 62dvh !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    padding-top: 2px !important;
+  }
+  .image-viewer {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 100000 !important;
+    background: #000 !important;
+    transform: translateZ(0) !important;
+  }
+  .image-viewer-close,
+  .image-viewer-forward,
+  .viewer-counter {
+    z-index: 100002 !important;
   }
 </style>
 
@@ -5887,6 +5929,7 @@
         viewerIndex = viewerGallery.length ? 0 : -1;
       }
       if (viewerIndex < 0) return;
+      imageViewer.style.zIndex = "100000";
       imageViewer.classList.add("active");
       renderViewerSlides(viewerIndex, seq);
     }
