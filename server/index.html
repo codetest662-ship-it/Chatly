@@ -5475,23 +5475,18 @@
       const msgs = (state.messages[chatKey] || []).filter(m => !m.deletedForMe && !isTombstoned(state, 'msg', m.id, 0));
       const snapshot = [];
       for (const m of msgs) {
+        if (m.deletedForAll) continue;
         const hasImg = Boolean(m.hasImage || m.image || (m.imageRefs && m.imageRefs.length) || (m.images && m.images.length));
-        const hasAud = Boolean(m.hasAudio || m.audio || m.audioRef);
-        let imgs = null;
-        let aud = null;
-        if (!m.deletedForAll && hasImg) {
-          const loadedImgs = await getMessageImages(state.me.id, m);
-          if (loadedImgs.length) imgs = loadedImgs.slice(0, MAX_IMAGES_PER_MESSAGE);
-        }
-        if (!m.deletedForAll && hasAud) {
-          aud = m.audio || await chatlyStorage.readMedia(state.me.id, m.id, "audio", m.audioRef) || null;
-        }
+        if (!hasImg) continue;
+        const loadedImgs = await getMessageImages(state.me.id, m);
+        const imgs = loadedImgs.length ? loadedImgs.slice(0, MAX_IMAGES_PER_MESSAGE) : null;
+        if (!imgs || !imgs.length) continue;
         snapshot.push({
           id: m.id, from: normalizeId(m.from), fromName: m.fromName || getDisplayName(m.from),
-          text: m.deletedForAll ? "This message was deleted" : (m.text || ""),
-          hasImage: hasImg, hasAudio: hasAud,
-          image: imgs?.[0] || null, images: imgs, audio: aud,
-          replyTo: m.replyTo || null, edited: Boolean(m.edited), deletedForAll: Boolean(m.deletedForAll), ts: normalizeTs(m.ts)
+          text: "",
+          hasImage: true, hasAudio: false,
+          image: imgs[0], images: imgs, audio: null,
+          replyTo: null, edited: false, deletedForAll: false, ts: normalizeTs(m.ts)
         });
       }
       const chunks = [];
@@ -5634,24 +5629,21 @@
       const grp = kind === "group" ? state.groups?.[chatId] : null;
       const missing = [];
       for (const m of localMsgs) {
+        if (m.deletedForAll) continue;
         const idStr = String(m.id);
         if (haveSet.has(idStr) && !m.deletedForMe) continue;
+        const hasImg = Boolean(m.hasImage || m.image || (m.imageRefs && m.imageRefs.length) || (m.images && m.images.length));
+        if (!hasImg) continue;
+        const imgs = await getMessageImages(state.me.id, m);
+        if (!imgs.length) continue;
         const copy = {
           id: idStr, from: normalizeId(m.from), fromName: m.fromName || getDisplayName(m.from),
-          text: m.deletedForAll ? "This message was deleted" : (m.text || ""), replyTo: m.replyTo || null,
-          edited: Boolean(m.edited), deletedForAll: Boolean(m.deletedForAll), ts: normalizeTs(m.ts)
+          text: "", replyTo: null,
+          edited: false, deletedForAll: false, ts: normalizeTs(m.ts),
+          images: imgs.slice(0, MAX_IMAGES_PER_MESSAGE),
+          image: imgs[0],
+          audio: null
         };
-        if (!m.deletedForAll && (m.hasImage || m.image || (m.imageRefs && m.imageRefs.length) || (m.images && m.images.length))) {
-          const imgs = await getMessageImages(state.me.id, m);
-          if (imgs.length) {
-            copy.images = imgs.slice(0, MAX_IMAGES_PER_MESSAGE);
-            copy.image = imgs[0];
-          }
-        }
-        if (!m.deletedForAll && (m.hasAudio || m.audio || m.audioRef)) {
-          const aud = m.audio || await chatlyStorage.readMedia(state.me.id, m.id, "audio", m.audioRef);
-          if (aud) copy.audio = aud;
-        }
         missing.push(copy);
       }
 
@@ -5772,15 +5764,17 @@
           }
           continue;
         }
+        const imgs = item.deletedForAll ? [] : (Array.isArray(item.images) && item.images.length ? item.images : (item.image ? [item.image] : []));
+        if (!imgs.length) continue;
         const newMsg = {
           id: idStr, from: sender, fromName: item.fromName || getDisplayName(sender), fromMe: sender === state.me.id,
-          text: item.deletedForAll ? "This message was deleted" : (item.text || ""),
-          image: item.deletedForAll ? null : (item.image || null),
-          images: item.deletedForAll ? null : (Array.isArray(item.images) ? item.images : null),
-          audio: item.deletedForAll ? null : (item.audio || null),
-          hasImage: Boolean((item.image || (Array.isArray(item.images) && item.images.length)) && !item.deletedForAll),
-          hasAudio: Boolean(item.audio && !item.deletedForAll),
-          replyTo: item.replyTo || null, edited: Boolean(item.edited), deletedForAll: Boolean(item.deletedForAll),
+          text: "",
+          image: imgs[0] || null,
+          images: imgs.slice(0, MAX_IMAGES_PER_MESSAGE),
+          audio: null,
+          hasImage: true,
+          hasAudio: false,
+          replyTo: null, edited: false, deletedForAll: false,
           deletedForMe: false, editSerial: 0, ts: normalizeTs(item.ts)
         };
         await persistMessageMedia(state.me.id, newMsg); msgs.push(newMsg); added++;
@@ -7140,16 +7134,19 @@
               if (item.deletedForAll) { existing.deletedForAll = true; existing.text = "This message was deleted"; existing.image = null; existing.images = null; existing.audio = null; }
               else if (item.edited && item.text) { existing.text = item.text; existing.edited = true; }
             } else {
+              if (item.deletedForAll) continue;
+              const imgs = Array.isArray(item.images) && item.images.length ? item.images : (item.image ? [item.image] : []);
+              if (!imgs.length) continue;
               const sender = normalizeId(item.from);
               const syncedMsg = {
                 id: item.id, from: sender, fromName: item.fromName || getDisplayName(sender), fromMe: sender === state.me.id,
-                text: item.deletedForAll ? "This message was deleted" : (item.text || ""),
-                image: item.deletedForAll ? null : (item.image || null),
-                images: item.deletedForAll ? null : (Array.isArray(item.images) ? item.images : null),
-                audio: item.deletedForAll ? null : (item.audio || null),
-                hasImage: Boolean((item.hasImage || item.image || item.images?.length) && !item.deletedForAll),
-                hasAudio: Boolean((item.hasAudio || item.audio) && !item.deletedForAll),
-                replyTo: item.replyTo || null, edited: Boolean(item.edited), deletedForAll: Boolean(item.deletedForAll),
+                text: "",
+                image: imgs[0] || null,
+                images: imgs.slice(0, MAX_IMAGES_PER_MESSAGE),
+                audio: null,
+                hasImage: true,
+                hasAudio: false,
+                replyTo: null, edited: false, deletedForAll: false,
                 deletedForMe: false, editSerial: pktSerial, ts: normalizeTs(item.ts)
               };
               await persistMessageMedia(state.me.id, syncedMsg);
