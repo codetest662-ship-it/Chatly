@@ -9775,6 +9775,586 @@
 })();
 </script>
 
+<script id="chatly-lossless-compression-module">
+(function () {
+  "use strict";
+
+  const PREFIX = "CHATLYCMP1:";
+  const IDB_NAME = "chatly_lossless_blobs_v1";
+  const IDB_VERSION = 1;
+  const STORE_NAME = "blobs";
+  const MIN_COMPRESS_BYTES = 256;
+
+  // CRC-32 table (IEEE 802.3)
+  const CRC_TABLE = (function () {
+    const tbl = new Uint32Array(256);
+    for (let i = 0; i < 256; i++) {
+      let c = i;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      tbl[i] = c >>> 0;
+    }
+    return tbl;
+  })();
+
+  function crc32(bytes) {
+    let c = 0xffffffff;
+    for (let i = 0; i < bytes.length; i++) {
+      c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+    }
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  function bytesToBase64(bytes) {
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  function base64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      out[i] = bin.charCodeAt(i);
+    }
+    return out;
+  }
+
+  async function streamTransform(bytes, format, mode) {
+    const StreamCls = mode === "compress" ? globalThis.CompressionStream : globalThis.DecompressionStream;
+    if (typeof StreamCls !== "function") return null;
+    try {
+      const cs = new StreamCls(format);
+      const writer = cs.writable.getWriter();
+      writer.write(bytes);
+      writer.close();
+      const reader = cs.readable.getReader();
+      const parts = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const arr = value instanceof Uint8Array ? value : new Uint8Array(value);
+        parts.push(arr);
+        total += arr.length;
+      }
+      const out = new Uint8Array(total);
+      let off = 0;
+      for (const p of parts) {
+        out.set(p, off);
+        off += p.length;
+      }
+      return out;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // Reversible run-length fallback for environments without CompressionStream
+  function rleEncode(bytes) {
+    const out = [];
+    let i = 0;
+    while (i < bytes.length) {
+      const v = bytes[i];
+      let run = 1;
+      while (i + run < bytes.length && bytes[i + run] === v && run < 127) run++;
+      if (run >= 3 || v === 0xff) {
+        out.push(0xff, run, v);
+        i += run;
+      } else {
+        out.push(v);
+        i++;
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  function rleDecode(bytes) {
+    const out = [];
+    let i = 0;
+    while (i < bytes.length) {
+      const b = bytes[i];
+      if (b === 0xff) {
+        if (i + 2 >= bytes.length) throw new Error("Truncated RLE stream");
+        const run = bytes[i + 1];
+        const v = bytes[i + 2];
+        for (let k = 0; k < run; k++) out.push(v);
+        i += 3;
+      } else {
+        out.push(b);
+        i++;
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  async function compressBytes(rawBytes) {
+    const input = rawBytes instanceof Uint8Array ? rawBytes : new Uint8Array(rawBytes);
+    const sum = crc32(input);
+    const candidates = [];
+
+    for (const fmt of ["deflate-raw", "gzip"]) {
+      const enc = await streamTransform(input, fmt, "compress");
+      if (enc && enc.length > 0) candidates.push({ algo: fmt, data: enc });
+    }
+    const rle = rleEncode(input);
+    if (rle.length > 0) candidates.push({ algo: "rle", data: rle });
+
+    candidates.sort((a, b) => a.data.length - b.data.length);
+    const best = candidates[0];
+    if (!best || best.data.length >= input.length) {
+      return { compressed: false, bytes: input, algo: "none", crc32: sum };
+    }
+    return { compressed: true, bytes: best.data, algo: best.algo, crc32: sum, rawLen: input.length };
+  }
+
+  async function decompressBytes(encBytes, algo, expectedCrc) {
+    const input = encBytes instanceof Uint8Array ? encBytes : new Uint8Array(encBytes);
+    let raw = null;
+    if (algo === "deflate-raw" || algo === "gzip") {
+      raw = await streamTransform(input, algo, "decompress");
+    } else if (algo === "rle") {
+      raw = rleDecode(input);
+    } else {
+      throw new Error("Unsupported compression algorithm: " + String(algo));
+    }
+    if (!raw) throw new Error("Decompression failed for algorithm: " + String(algo));
+    if (typeof expectedCrc === "number") {
+      const actual = crc32(raw);
+      if (actual !== (expectedCrc >>> 0)) {
+        throw new Error("CRC-32 mismatch during decompression");
+      }
+    }
+    return raw;
+  }
+
+  async function compressString(value) {
+    if (typeof value !== "string" || value.startsWith(PREFIX)) return value;
+    const raw = new TextEncoder().encode(value);
+    if (raw.length < MIN_COMPRESS_BYTES) return value;
+    const res = await compressBytes(raw);
+    if (!res.compressed) return value;
+    const envelope = PREFIX + JSON.stringify({
+      v: 1,
+      a: res.algo,
+      c: res.crc32,
+      n: res.rawLen,
+      d: bytesToBase64(res.bytes)
+    });
+    return envelope.length < value.length ? envelope : value;
+  }
+
+  async function decompressString(value) {
+    if (typeof value !== "string" || !value.startsWith(PREFIX)) return value;
+    const box = JSON.parse(value.slice(PREFIX.length));
+    if (!box || box.v !== 1 || typeof box.d !== "string") return value;
+    const raw = await decompressBytes(base64ToBytes(box.d), box.a, box.c);
+    return new TextDecoder().decode(raw);
+  }
+
+  async function compressFieldValue(val) {
+    if (typeof val === "string") return compressString(val);
+    if (Array.isArray(val) || (val && typeof val === "object")) {
+      const json = JSON.stringify(val);
+      if (json.length < MIN_COMPRESS_BYTES) return val;
+      const compressed = await compressString(json);
+      return compressed !== json ? compressed : val;
+    }
+    return val;
+  }
+
+  async function decompressFieldValue(val) {
+    if (typeof val !== "string" || !val.startsWith(PREFIX)) return val;
+    const text = await decompressString(val);
+    const trimmed = text.trim();
+    if ((trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"))) {
+      try { return JSON.parse(trimmed); } catch (_) { return text; }
+    }
+    return text;
+  }
+
+  const TARGET_FIELDS = ["text", "missing_messages", "history_chunk"];
+
+  async function compressPayloadFields(obj) {
+    if (!obj || typeof obj !== "object") return obj;
+    const out = Array.isArray(obj) ? [...obj] : { ...obj };
+    for (const key of TARGET_FIELDS) {
+      if (out[key] !== undefined && out[key] !== null) {
+        out[key] = await compressFieldValue(out[key]);
+      }
+    }
+    return out;
+  }
+
+  async function decompressPayloadFields(obj) {
+    if (!obj || typeof obj !== "object") return obj;
+    const out = Array.isArray(obj) ? [...obj] : { ...obj };
+    for (const key of TARGET_FIELDS) {
+      if (out[key] !== undefined && out[key] !== null) {
+        out[key] = await decompressFieldValue(out[key]);
+      }
+    }
+    return out;
+  }
+
+  // IndexedDB store for CRC-verified lossless binary blobs
+  let blobDbPromise = null;
+  function openBlobDb() {
+    if (!globalThis.indexedDB) return Promise.resolve(null);
+    if (!blobDbPromise) {
+      blobDbPromise = new Promise((resolve) => {
+        try {
+          const req = indexedDB.open(IDB_NAME, IDB_VERSION);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains(STORE_NAME)) {
+              db.createObjectStore(STORE_NAME);
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => resolve(null);
+        } catch (_) {
+          resolve(null);
+        }
+      });
+    }
+    return blobDbPromise;
+  }
+
+  async function idbBlobPut(key, record) {
+    const db = await openBlobDb();
+    if (!db) return false;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        tx.objectStore(STORE_NAME).put(record, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      } catch (_) {
+        resolve(false);
+      }
+    });
+  }
+
+  async function idbBlobGet(key) {
+    const db = await openBlobDb();
+    if (!db) return null;
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, "readonly");
+        const req = tx.objectStore(STORE_NAME).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      } catch (_) {
+        resolve(null);
+      }
+    });
+  }
+
+  function parseDataUrl(dataUrl) {
+    if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) return null;
+    const comma = dataUrl.indexOf(",");
+    if (comma < 0) return null;
+    const header = dataUrl.slice(5, comma);
+    const body = dataUrl.slice(comma + 1);
+    const isB64 = /;base64/i.test(header);
+    const mime = header.replace(/;base64/i, "") || "application/octet-stream";
+    let bytes;
+    if (isB64) {
+      bytes = base64ToBytes(body);
+    } else {
+      bytes = new TextEncoder().encode(decodeURIComponent(body));
+    }
+    return { mime, bytes };
+  }
+
+  function buildDataUrl(mime, bytes) {
+    return "data:" + (mime || "application/octet-stream") + ";base64," + bytesToBase64(bytes);
+  }
+
+  async function packDataUrlToLosslessRecord(dataUrl) {
+    const parsed = parseDataUrl(dataUrl);
+    if (!parsed) return null;
+    const sum = crc32(parsed.bytes);
+    const cmp = await compressBytes(parsed.bytes);
+    return {
+      v: 1,
+      mime: parsed.mime,
+      crc32: sum,
+      rawLen: parsed.bytes.length,
+      algo: cmp.compressed ? cmp.algo : "raw",
+      data: cmp.compressed ? cmp.bytes : parsed.bytes
+    };
+  }
+
+  async function unpackLosslessRecordToDataUrl(record) {
+    if (!record || !record.data) return null;
+    const raw = record.algo === "raw"
+      ? new Uint8Array(record.data)
+      : await decompressBytes(new Uint8Array(record.data), record.algo, record.crc32);
+    const actual = crc32(raw);
+    if (typeof record.crc32 === "number" && actual !== (record.crc32 >>> 0)) {
+      throw new Error("CRC-32 verification failed for lossless media blob");
+    }
+    return buildDataUrl(record.mime, raw);
+  }
+
+  // Intercept outgoing /signal and /chat_sync/request and incoming /poll
+  function installFetchInterceptor() {
+    if (typeof globalThis.fetch !== "function" || globalThis.fetch.__chatlyLosslessWrapped) return;
+    const origFetch = globalThis.fetch.bind(globalThis);
+
+    const wrappedFetch = async function (input, init) {
+      const url = typeof input === "string" ? input : (input && input.url) || "";
+      const method = (init && init.method) || (input && input.method) || "GET";
+      let nextInit = init;
+
+      if (typeof url === "string" && /\/(signal|chat_sync\/request)(\?|$)/.test(url) && String(method).toUpperCase() === "POST") {
+        if (init && typeof init.body === "string") {
+          try {
+            const parsed = JSON.parse(init.body);
+            const compressed = await compressPayloadFields(parsed);
+            nextInit = { ...init, body: JSON.stringify(compressed) };
+          } catch (_) { }
+        }
+      }
+
+      const res = await origFetch(input, nextInit);
+
+      if (typeof url === "string" && /\/poll(\?|$)/.test(url) && res && typeof res.clone === "function") {
+        try {
+          const clone = res.clone();
+          const data = await clone.json();
+          if (data && Array.isArray(data.items)) {
+            let mutated = false;
+            for (let i = 0; i < data.items.length; i++) {
+              const item = data.items[i];
+              if (!item || typeof item !== "object") continue;
+              const dec = await decompressPayloadFields(item);
+              if (dec !== item) {
+                data.items[i] = dec;
+                mutated = true;
+              } else {
+                for (const k of TARGET_FIELDS) {
+                  if (typeof item[k] === "string" && item[k].startsWith(PREFIX)) {
+                    data.items[i] = dec;
+                    mutated = true;
+                    break;
+                  }
+                }
+              }
+            }
+            if (mutated) {
+              const headers = new Headers(res.headers);
+              headers.delete("content-length");
+              return new Response(JSON.stringify(data), {
+                status: res.status,
+                statusText: res.statusText,
+                headers
+              });
+            }
+          }
+        } catch (_) { }
+      }
+
+      return res;
+    };
+
+    wrappedFetch.__chatlyLosslessWrapped = true;
+    globalThis.fetch = wrappedFetch;
+  }
+
+  // Hook chatlyStorage media reads and writes
+  function installStorageHook() {
+    const storage = globalThis.chatlyStorage;
+    if (!storage || storage.__chatlyLosslessHooked) return;
+    storage.__chatlyLosslessHooked = true;
+
+    const origWriteMedia = typeof storage.writeMedia === "function" ? storage.writeMedia.bind(storage) : null;
+    const origReadMedia = typeof storage.readMedia === "function" ? storage.readMedia.bind(storage) : null;
+
+    if (origWriteMedia) {
+      storage.writeMedia = async function (accountId, msgId, kind, dataUrl) {
+        const key = `${String(accountId || "").toUpperCase()}:${kind}:${String(msgId)}`;
+        if (typeof dataUrl === "string" && dataUrl.startsWith("data:")) {
+          try {
+            const rec = await packDataUrlToLosslessRecord(dataUrl);
+            if (rec) await idbBlobPut(key, rec);
+          } catch (_) { }
+        }
+        return origWriteMedia(accountId, msgId, kind, dataUrl);
+      };
+    }
+
+    if (origReadMedia) {
+      storage.readMedia = async function (accountId, msgId, kind, ref) {
+        const key = `${String(accountId || "").toUpperCase()}:${kind}:${String(msgId)}`;
+        try {
+          const rec = await idbBlobGet(key);
+          if (rec) {
+            const restored = await unpackLosslessRecordToDataUrl(rec);
+            if (restored) return restored;
+          }
+        } catch (_) { }
+        const fallback = await origReadMedia(accountId, msgId, kind, ref);
+        if (typeof fallback === "string" && fallback.startsWith("data:")) {
+          try {
+            const rec = await packDataUrlToLosslessRecord(fallback);
+            if (rec) await idbBlobPut(key, rec);
+          } catch (_) { }
+        }
+        return fallback;
+      };
+    }
+  }
+
+  // Repack existing uncompressed avatars, custom backgrounds, messages, and media
+  async function repackExistingData() {
+    let repacked = 0;
+    const st = globalThis.store;
+    const accMap = (st && st.accounts && typeof st.accounts === "object") ? st.accounts : {};
+    const accountIds = Object.keys(accMap);
+
+    for (const accId of accountIds) {
+      const acc = accMap[accId];
+      if (!acc || typeof acc !== "object") continue;
+      let accChanged = false;
+
+      if (acc.me && typeof acc.me.avatar === "string" && acc.me.avatar.startsWith("data:") && !acc.me.avatar.includes("lossless=1")) {
+        try {
+          const rec = await packDataUrlToLosslessRecord(acc.me.avatar);
+          if (rec) {
+            await idbBlobPut(`${String(accId).toUpperCase()}:avatar:me`, rec);
+            repacked++;
+          }
+        } catch (_) { }
+      }
+
+      if (acc.contacts && typeof acc.contacts === "object") {
+        for (const [cid, c] of Object.entries(acc.contacts)) {
+          if (c && typeof c.avatar === "string" && c.avatar.startsWith("data:")) {
+            try {
+              const rec = await packDataUrlToLosslessRecord(c.avatar);
+              if (rec) {
+                await idbBlobPut(`${String(accId).toUpperCase()}:avatar:contact:${String(cid).toUpperCase()}`, rec);
+                repacked++;
+              }
+            } catch (_) { }
+          }
+        }
+      }
+
+      if (acc.groups && typeof acc.groups === "object") {
+        for (const [gid, g] of Object.entries(acc.groups)) {
+          if (g && typeof g.avatar === "string" && g.avatar.startsWith("data:")) {
+            try {
+              const rec = await packDataUrlToLosslessRecord(g.avatar);
+              if (rec) {
+                await idbBlobPut(`${String(accId).toUpperCase()}:avatar:group:${String(gid)}`, rec);
+                repacked++;
+              }
+            } catch (_) { }
+          }
+        }
+      }
+
+      if (acc.chatBackgrounds && typeof acc.chatBackgrounds === "object") {
+        for (const [chatKey, bg] of Object.entries(acc.chatBackgrounds)) {
+          if (bg && bg.kind === "custom" && typeof bg.value === "string" && bg.value.startsWith("data:")) {
+            try {
+              const rec = await packDataUrlToLosslessRecord(bg.value);
+              if (rec) {
+                await idbBlobPut(`${String(accId).toUpperCase()}:bg:${String(chatKey)}`, rec);
+                repacked++;
+              }
+            } catch (_) { }
+          }
+        }
+      }
+
+      if (acc.messages && typeof acc.messages === "object") {
+        for (const [chatKey, list] of Object.entries(acc.messages)) {
+          if (!Array.isArray(list)) continue;
+          for (const msg of list) {
+            if (!msg || typeof msg !== "object") continue;
+            if (typeof msg.text === "string" && msg.text.length >= MIN_COMPRESS_BYTES && !msg.text.startsWith(PREFIX)) {
+              const cmp = await compressString(msg.text);
+              if (cmp !== msg.text) {
+                msg.text = cmp;
+                accChanged = true;
+                repacked++;
+              }
+            }
+            if (Array.isArray(msg.images)) {
+              for (let i = 0; i < msg.images.length; i++) {
+                const img = msg.images[i];
+                if (typeof img === "string" && img.startsWith("data:")) {
+                  const rec = await packDataUrlToLosslessRecord(img);
+                  if (rec) {
+                    await idbBlobPut(`${String(accId).toUpperCase()}:image:${String(msg.id)}_img_${i}`, rec);
+                    repacked++;
+                  }
+                }
+              }
+            }
+            if (typeof msg.image === "string" && msg.image.startsWith("data:")) {
+              const rec = await packDataUrlToLosslessRecord(msg.image);
+              if (rec) {
+                await idbBlobPut(`${String(accId).toUpperCase()}:image:${String(msg.id)}`, rec);
+                repacked++;
+              }
+            }
+            if (typeof msg.audio === "string" && msg.audio.startsWith("data:")) {
+              const rec = await packDataUrlToLosslessRecord(msg.audio);
+              if (rec) {
+                await idbBlobPut(`${String(accId).toUpperCase()}:audio:${String(msg.id)}`, rec);
+                repacked++;
+              }
+            }
+          }
+        }
+      }
+
+      if (accChanged && typeof globalThis.persistAccountsStore === "function") {
+        try { await globalThis.persistAccountsStore(accId); } catch (_) { }
+      } else if (accChanged && globalThis.chatlyStorage && typeof globalThis.chatlyStorage.saveAccount === "function" && typeof globalThis.buildSlimAccountForStorage === "function") {
+        try { await globalThis.chatlyStorage.saveAccount(accId, globalThis.buildSlimAccountForStorage(acc)); } catch (_) { }
+      }
+    }
+
+    return { accounts: accountIds.length, repacked };
+  }
+
+  installFetchInterceptor();
+  installStorageHook();
+
+  globalThis.chatlyLossless = {
+    prefix: PREFIX,
+    dbName: IDB_NAME,
+    crc32,
+    compressBytes,
+    decompressBytes,
+    compressString,
+    decompressString,
+    compressPayloadFields,
+    decompressPayloadFields,
+    packDataUrlToLosslessRecord,
+    unpackLosslessRecordToDataUrl,
+    repackExistingData,
+    installStorageHook
+  };
+
+  setTimeout(() => {
+    installStorageHook();
+    void repackExistingData();
+  }, 1500);
+})();
+</script>
+
 </body>
 
 </html>
