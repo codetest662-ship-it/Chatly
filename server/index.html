@@ -1989,6 +1989,75 @@
   }
 </style>
 
+
+<style id="chatly-media-grid-v7">
+  /* Clean 3-column square media grid with zero overlap, clipping, or broken aspect ratios */
+  .media-grid-3,
+  #chatMediaGrid,
+  .chat-info-body .media-grid-3 {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+    align-items: start !important;
+    align-content: start !important;
+    grid-auto-rows: auto !important;
+    overflow-x: hidden !important;
+    box-sizing: border-box !important;
+  }
+  .media-grid-3 .media-tile,
+  .media-grid-3 .media-select-tile,
+  #chatMediaGrid .media-tile,
+  .chat-info-body .media-tile {
+    position: relative !important;
+    display: block !important;
+    width: 100% !important;
+    height: 0 !important;
+    padding-bottom: 100% !important;
+    aspect-ratio: auto !important;
+    border-radius: 10px !important;
+    overflow: hidden !important;
+    background: var(--surface-2) !important;
+    border: 1px solid var(--border) !important;
+    margin: 0 !important;
+    contain: none !important;
+    content-visibility: visible !important;
+  }
+  .media-grid-3 .media-tile > img,
+  .media-grid-3 .media-select-tile > img,
+  #chatMediaGrid .media-tile > img,
+  .chat-info-body .media-tile > img {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+    display: block !important;
+    max-width: none !important;
+    max-height: none !important;
+  }
+  .media-tile-date {
+    position: absolute !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    padding: 3px 5px !important;
+    font-size: 9px !important;
+    line-height: 1.2 !important;
+    background: rgba(0, 0, 0, 0.72) !important;
+    color: #f3f6fb !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    pointer-events: none !important;
+    z-index: 3 !important;
+  }
+  .media-tile-empty {
+    grid-column: 1 / -1 !important;
+    padding: 14px 4px !important;
+  }
+</style>
+
 </head>
 
 <body>
@@ -3243,10 +3312,10 @@
           <div class="media-grid-3">
             ${filtered.length ? filtered.map((it, idx) => `
               <div class="media-tile" data-album-item-idx="${idx}" data-photo-key="${escapeHtml(it.key)}" data-msg-id="${escapeHtml(it.msgId)}">
-                <img src="${it.src}" alt="Album photo" />
+                <img src="${it.src}" alt="Album photo" loading="lazy" decoding="async" />
                 <div class="media-tile-date">${formatDateMMDDYYYY(it.ts)}</div>
               </div>
-            `).join("") : `<div class="small-note">No photos in this view.</div>`}
+            `).join("") : `<div class="small-note media-tile-empty">No photos in this view.</div>`}
           </div>
         `;
         document.getElementById("createAlbumBtn")?.addEventListener("click", () => {
@@ -6382,8 +6451,8 @@
         });
 
         if (!filtered.length) {
-          grid.style.display = "block";
-          grid.innerHTML = `<div class="small-note">No photos in this chat yet.</div>`;
+          grid.style.display = "grid";
+          grid.innerHTML = `<div class="small-note media-tile-empty">No photos in this chat yet.</div>`;
           return;
         }
         const gallerySrcs = filtered.map(e => e.src);
