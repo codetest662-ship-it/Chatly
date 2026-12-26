@@ -2167,6 +2167,61 @@
   }
 </style>
 
+
+<style id="chatly-media-options-overlap-fix">
+  /* Keep filter chips / album options & action bars above media grid at all times */
+  #chatMediaModal .modal-card,
+  .chat-info-page .chat-info-body {
+    position: relative;
+  }
+
+  #chatMediaModal .media-filter-bar,
+  .chat-info-page .album-chip-row,
+  .chat-info-page .media-controls-bar,
+  .chat-info-body > .row:first-child {
+    position: sticky !important;
+    top: 0 !important;
+    z-index: 25 !important;
+    background: var(--surface) !important;
+    padding: 8px 4px 10px !important;
+    margin-bottom: 10px !important;
+    border-bottom: 1px solid var(--border) !important;
+    isolation: isolate;
+    flex-shrink: 0 !important;
+  }
+
+  #chatMediaModal #chatMediaGrid,
+  .chat-info-body .media-grid-3 {
+    position: relative !important;
+    z-index: 1 !important;
+    isolation: isolate;
+    margin-top: 2px !important;
+  }
+
+  #chatMediaModal .media-tile,
+  #chatMediaModal .media-select-tile,
+  .chat-info-body .media-tile,
+  .chat-info-body .media-select-tile {
+    position: relative !important;
+    z-index: 1 !important;
+    overflow: hidden !important;
+    contain: layout paint !important;
+  }
+
+  #chatMediaModal .media-tile > img,
+  .chat-info-body .media-tile > img {
+    position: absolute !important;
+    inset: 0 !important;
+    z-index: 1 !important;
+    pointer-events: none;
+  }
+
+  #chatMediaModal .media-tile-date,
+  .chat-info-body .media-tile-date {
+    z-index: 2 !important;
+  }
+</style>
+
 </head>
 
 <body>
@@ -3411,12 +3466,14 @@
           : items.filter(it => (albums[chatInfoState.album] || []).includes(it.key));
 
         bodyEl.innerHTML = `
-          <div class="row">
-            <button class="btn secondary" id="createAlbumBtn" type="button" style="padding:6px 10px;">+ New Album</button>
-          </div>
-          <div class="album-chip-row">
+          <div class="media-controls-bar">
+            <div class="row" style="margin-bottom:6px;">
+              <button class="btn secondary" id="createAlbumBtn" type="button" style="padding:6px 10px;">+ New Album</button>
+            </div>
+            <div class="album-chip-row">
             <button class="media-filter-chip ${chatInfoState.album === "ALL" ? "active" : ""}" data-album="ALL" type="button">All (${items.length})</button>
             ${albumNames.map(a => `<button class="media-filter-chip ${chatInfoState.album === a ? "active" : ""}" data-album="${escapeHtml(a)}" type="button">${escapeHtml(a)} (${(albums[a] || []).length})</button>`).join("")}
+            </div>
           </div>
           <div class="media-grid-3">
             ${filtered.length ? filtered.map((it, idx) => `
