@@ -1929,7 +1929,8 @@
               </div>
             </div>
             <div class="chat-topbar-actions">
-              <button class="btn secondary" id="addGroupMemberTopBtn" type="button" title="Add member" aria-label="Add member" style="display:none;">+</button>
+              <button class="btn secondary" id="addMemberHeaderBtn" type="button" title="Add member"
+                aria-label="Add member" style="display:none;font-size:15px;font-weight:800;padding:4px 9px;">+</button>
               <button class="btn secondary" id="searchChatBtn" type="button" title="Search messages"
                 aria-label="Search messages">🔍</button>
               <button class="btn secondary" id="chatMenuBtn" type="button" title="Chat options"
@@ -7185,15 +7186,10 @@
       if (!msg.deletedForAll && activeChat) {
         reactBar = document.createElement("div");
         reactBar.className = "reaction-picker-bar";
-        reactBar.style.flexWrap = "nowrap";
-        reactBar.style.overflowX = "auto";
-        reactBar.style.maxWidth = "100%";
         QUICK_REACTIONS.forEach(emoji => {
           const b = document.createElement("button");
           b.type = "button";
           b.className = "reaction-pick-btn";
-          b.style.flex = "0 0 auto";
-          b.style.fontSize = "19px";
           b.textContent = emoji;
           b.addEventListener("click", () => {
             closeActionSheet();
@@ -7201,38 +7197,6 @@
           });
           reactBar.appendChild(b);
         });
-        const moreBtn = document.createElement("button");
-        moreBtn.type = "button";
-        moreBtn.className = "reaction-pick-btn";
-        moreBtn.style.flex = "0 0 auto";
-        moreBtn.style.fontSize = "16px";
-        moreBtn.style.fontWeight = "800";
-        moreBtn.title = "Custom emoji";
-        moreBtn.textContent = "⋯";
-        moreBtn.addEventListener("click", () => {
-          closeActionSheet();
-          const inp = document.createElement("input");
-          inp.type = "text";
-          inp.placeholder = "Emoji";
-          inp.style.position = "fixed";
-          inp.style.top = "20%";
-          inp.style.left = "50%";
-          inp.style.transform = "translateX(-50%)";
-          inp.style.zIndex = "99999";
-          inp.style.width = "140px";
-          inp.style.textAlign = "center";
-          inp.style.fontSize = "24px";
-          document.body.appendChild(inp);
-          inp.focus();
-          const commitEmoji = () => {
-            const val = Array.from((inp.value || "").trim())[0] || "";
-            inp.remove();
-            if (val) void toggleMessageReaction(activeChat.kind, activeChat.id, msg, val);
-          };
-          inp.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); commitEmoji(); } });
-          inp.addEventListener("blur", () => setTimeout(commitEmoji, 60));
-        });
-        reactBar.appendChild(moreBtn);
       }
       openActionSheet("Message Actions", buttons, reactBar);
     }
@@ -7298,11 +7262,13 @@
       if (activeChat.kind === "group") {
         const g = state.groups[activeChat.id];
         if (g) {
-          const isOwner = normalizeId(g.ownerId) === state.me.id;
           buttons.push({
-            label: isOwner ? "Delete Group" : "Leave Group",
+            label: g.ownerId === state.me.id ? "Leave / Delete Group" : "Leave Group",
             variant: "danger",
-            onClick: () => { retainGroupFor14Days(state, g.id, isOwner ? "deleted" : "left"); void leaveOrDeleteGroup(); }
+            onClick: () => {
+              retainGroupFor14Days(state, g.id, g.ownerId === state.me.id ? "deleted" : "left");
+              void leaveOrDeleteGroup();
+            }
           });
         }
       }
@@ -8761,156 +8727,458 @@
     };
   }
 })();
+</script>
 
-;(function chatlyV5Patch() {
-  const addBtn = document.getElementById("addGroupMemberTopBtn");
-  if (addBtn) {
-    addBtn.addEventListener("click", e => {
-      e.stopPropagation();
-      if (activeChat && activeChat.kind === "group") openAddMembersModal();
+
+<style id="chatly-v5-fixes">
+  /* Fix reaction emoji bar overflow in Message Actions */
+  .reaction-picker-bar {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 2px !important;
+    padding: 5px 6px !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+  }
+  .reaction-pick-btn {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    max-width: 34px !important;
+    height: 32px !important;
+    padding: 0 !important;
+    font-size: 18px !important;
+    display: inline-grid !important;
+    place-items: center !important;
+    border-radius: 8px !important;
+    line-height: 1 !important;
+  }
+  .reaction-more-btn {
+    flex: 0 0 28px !important;
+    width: 28px !important;
+    height: 30px !important;
+    border: 1px solid var(--border) !important;
+    background: var(--surface) !important;
+    color: var(--text) !important;
+    border-radius: 8px !important;
+    font-size: 15px !important;
+    font-weight: 800 !important;
+    display: inline-grid !important;
+    place-items: center !important;
+    cursor: pointer !important;
+    line-height: 1 !important;
+    padding: 0 !important;
+  }
+  .album-add-btn {
+    padding: 5px 10px !important;
+    font-size: 14px !important;
+    font-weight: 800 !important;
+  }
+  .media-select-tile {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 2px solid var(--border);
+    cursor: pointer;
+    background: var(--surface-2);
+  }
+  .media-select-tile.selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  .media-select-tile img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .media-select-check {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: rgba(0,0,0,0.65);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    display: grid;
+    place-items: center;
+    border: 1.5px solid #fff;
+  }
+  .media-select-tile.selected .media-select-check {
+    background: var(--accent);
+    border-color: #fff;
+  }
+</style>
+
+
+<script id="chatly-v5-fixes">
+(function() {
+  // 1. Header "+" icon button for adding members to a group
+  const addHeaderBtn = document.getElementById("addMemberHeaderBtn");
+  if (addHeaderBtn) {
+    addHeaderBtn.addEventListener("click", () => {
+      if (activeChat && activeChat.kind === "group") {
+        openAddMembersModal();
+      }
     });
   }
 
-  // Group profile/background/full member profiles sent automatically to newly added members
-  const origBroadcastGroupUpdate = window.broadcastGroupUpdate || broadcastGroupUpdate;
-  async function sendGroupBundleToNewMembers(g, newMemberIds) {
-    if (!state || !g || !Array.isArray(newMemberIds) || !newMemberIds.length) return;
-    const chatKey = getChatKey("group", g.id);
-    const bg = state.chatBackgrounds?.[chatKey] || null;
-    const fullProfiles = {};
-    const allIds = Array.from(new Set([state.me.id, ...(g.members || []).map(normalizeId)]));
-    for (const uid of allIds) {
-      fullProfiles[uid] = {
-        id: uid,
-        name: getDisplayName(uid),
-        bio: getBioForUser(uid),
-        avatar: getAvatarSrcForUser(uid)
-      };
+  // Keep "+" icon visibility in sync with activeChat
+  const origRenderChatV5 = renderChat;
+  renderChat = function() {
+    origRenderChatV5.apply(this, arguments);
+    if (addHeaderBtn) {
+      addHeaderBtn.style.display = (activeChat && activeChat.kind === "group") ? "inline-grid" : "none";
     }
-    for (const memberId of newMemberIds.map(normalizeId)) {
-      if (!memberId || memberId === state.me.id) continue;
-      const payload = {
-        type: "group_bundle_sync",
-        from: state.me.id,
-        from_name: getDisplayName(state.me.id),
-        to: memberId,
-        group_id: g.id,
-        group: {
-          id: g.id,
-          name: g.name,
-          ownerId: normalizeId(g.ownerId),
-          members: (g.members || []).map(normalizeId),
-          banned: (g.banned || []).map(normalizeId),
-          avatar: g.avatar || null
-        },
-        background: bg,
-        member_profiles: fullProfiles,
-        sync_serial: Number(state.syncSerial || 0),
-        ts: Date.now()
-      };
-      const res = await postSignal(payload);
-      if (!res.ok) state.outboxRetries.push({ payload, attempts: 0 });
-    }
-    saveState();
-  }
-
-  const confirmAddBtn = document.getElementById("confirmAddMembersBtn");
-  if (confirmAddBtn) {
-    confirmAddBtn.addEventListener("click", () => {
-      if (!state || !activeChat || activeChat.kind !== "group") return;
-      const g = state.groups[activeChat.id];
-      if (!g) return;
-      const picked = Array.from(document.querySelectorAll(".add-member-chk:checked")).map(el => normalizeId(el.value));
-      if (!picked.length) return;
-      const key = `${normalizeId(state.me.id)}:${g.id}`;
-      if (chatlyV3Meta.leftGroups?.[key]) {
-        delete chatlyV3Meta.leftGroups[key];
-        saveChatlyV3Meta();
-      }
-      void sendGroupBundleToNewMembers(g, picked);
-    }, true);
-  }
-
-  // Voice message playback reliability fix (unlock WebAudio + fallback blob/data playback)
-  const origGetOrCreateAudioEntry = getOrCreateAudioEntry;
-  getOrCreateAudioEntry = function(msgId, src) {
-    const entry = origGetOrCreateAudioEntry(msgId, src);
-    if (entry && entry.audio) {
-      entry.audio.muted = false;
-      entry.audio.volume = 1.0;
-    }
-    return entry;
   };
 
-  // Locked chat notification privacy: never show message contents for locked chats
+  // 2. Automatically send full group details (avatar, background, all member profiles) to new members
+  const origBroadcastGroupUpdateV5 = broadcastGroupUpdate;
+  broadcastGroupUpdate = async function(g, extraTargets = [], prevOwnerId = null, kickedUserId = null) {
+    await origBroadcastGroupUpdateV5.call(this, g, extraTargets, prevOwnerId, kickedUserId);
+    if (!state || !g) return;
+    const bannedIds = new Set((g.banned || []).map(normalizeId));
+    const newTargets = Array.from(new Set((extraTargets || []).map(normalizeId)))
+      .filter(id => id && id !== state.me.id && !bannedIds.has(id) && (g.members || []).map(normalizeId).includes(id));
+    if (!newTargets.length) return;
+
+    const chatKey = getChatKey("group", g.id);
+    const groupBg = state.chatBackgrounds?.[chatKey] || null;
+    const memberProfiles = (g.members || []).map(normalizeId).map(uid => ({
+      id: uid,
+      name: getDisplayName(uid),
+      bio: getBioForUser(uid) || "",
+      avatar: getAvatarSrcForUser(uid) || null
+    }));
+
+    for (const targetId of newTargets) {
+      try {
+        await postSignal({
+          type: "group_full_details_sync",
+          from: state.me.id,
+          to: targetId,
+          group_id: g.id,
+          name: g.name,
+          avatar: g.avatar || null,
+          background: groupBg,
+          profiles: memberProfiles,
+          ts: Date.now()
+        });
+      } catch (_) { }
+    }
+  };
+
+  // Handle receiving group_full_details_sync & restoring retained group data if re-added within 14 days
+  const origProcessDecodedPacketV5 = processDecodedPacket;
+  processDecodedPacket = async function(rawPkt) {
+    if (rawPkt && rawPkt.type === "group_full_details_sync") {
+      if (!state) return { gotNew: false, newForActiveChat: 0, activeChatMutated: false };
+      const gid = rawPkt.group_id;
+      if (gid) {
+        const retKey = `${normalizeId(state.me.id)}:${gid}`;
+        if (chatlyV3Meta.leftGroups && chatlyV3Meta.leftGroups[retKey]) {
+          delete chatlyV3Meta.leftGroups[retKey];
+          saveChatlyV3Meta();
+        }
+        const g = state.groups[gid];
+        if (g) {
+          if (rawPkt.name) g.name = rawPkt.name;
+          if (rawPkt.avatar !== undefined) g.avatar = rawPkt.avatar || null;
+        }
+        const chatKey = getChatKey("group", gid);
+        if (rawPkt.background !== undefined) {
+          if (!state.chatBackgrounds) state.chatBackgrounds = {};
+          if (rawPkt.background) state.chatBackgrounds[chatKey] = rawPkt.background;
+          else delete state.chatBackgrounds[chatKey];
+        }
+        if (Array.isArray(rawPkt.profiles)) {
+          for (const p of rawPkt.profiles) {
+            const uid = normalizeId(p?.id);
+            if (!uid || uid === state.me.id) continue;
+            if (!state.contacts[uid]) {
+              state.contacts[uid] = { id: uid, name: p.name || uid, state: "accepted" };
+            }
+            if (p.name) state.contacts[uid].name = p.name;
+            if (typeof p.bio === "string") state.contacts[uid].bio = p.bio;
+            if (p.avatar !== undefined) state.contacts[uid].avatar = p.avatar || null;
+          }
+        }
+        saveState();
+        return {
+          gotNew: true,
+          newForActiveChat: 0,
+          activeChatMutated: Boolean(activeChat && activeChat.kind === "group" && activeChat.id === gid)
+        };
+      }
+    }
+
+    // If re-added to a group within 14 days, clear retention record so local data shows again
+    if (rawPkt && (rawPkt.type === "group_update" || rawPkt.type === "group_create") && state) {
+      const gid = rawPkt.group_id || rawPkt.group?.id;
+      const nextMembers = Array.isArray(rawPkt.members) ? rawPkt.members.map(normalizeId)
+        : (Array.isArray(rawPkt.group?.members) ? rawPkt.group.members.map(normalizeId) : null);
+      if (gid && nextMembers && nextMembers.includes(state.me.id)) {
+        const retKey = `${normalizeId(state.me.id)}:${gid}`;
+        if (chatlyV3Meta.leftGroups && chatlyV3Meta.leftGroups[retKey]) {
+          delete chatlyV3Meta.leftGroups[retKey];
+          saveChatlyV3Meta();
+        }
+        if (state.tombstones && state.tombstones[`group:${gid}`]) {
+          delete state.tombstones[`group:${gid}`];
+        }
+      }
+    }
+
+    return origProcessDecodedPacketV5.apply(this, arguments);
+  };
+
+  // 3. Retain group data for 14 days when leaving or being kicked/banned (do not wipe immediately)
+  const origWipeGroupStorage = wipeGroupStorageForAccount;
+  wipeGroupStorageForAccount = async function(acc, gid, serial = null) {
+    if (!acc || !gid) return;
+    retainGroupFor14Days(acc, gid, "left_or_removed");
+    const chatKey = getChatKey("group", gid);
+    // Hide the group from active list & mark removed, keeping local messages/media for 14 days
+    if (acc.groups && acc.groups[gid]) {
+      acc.groups[gid].members = (acc.groups[gid].members || []).map(normalizeId).filter(id => id !== normalizeId(acc.me?.id));
+    }
+    if (acc.hiddenChats) acc.hiddenChats[chatKey] = true;
+    if (state && normalizeId(state.me?.id) === normalizeId(acc.me?.id) && activeChat?.kind === "group" && activeChat.id === gid) {
+      activeChat = null;
+    }
+    saveState();
+  };
+
+  // 4. Fix locked chat notification content (never show message content in toast for locked chats)
   const origShowToastV5 = showToast;
   showToast = function(title, body, onClick) {
     let safeBody = body;
-    if (state && state.lockedChats) {
-      const anyLocked = Object.values(state.lockedChats).some(Boolean);
-      if (activeChat) {
-        const curKey = getChatKey(activeChat.kind, activeChat.id);
-        if (state.lockedChats[curKey]) safeBody = "New message";
-      } else if (anyLocked && !onClick) {
-        safeBody = "New message";
+    if (state?.lockedChats) {
+      // If active chat or any matching title belongs to a locked chat, redact content
+      for (const [chatKey, isLocked] of Object.entries(state.lockedChats)) {
+        if (!isLocked) continue;
+        const [kind, ...rest] = chatKey.split(":");
+        const cid = rest.join(":");
+        const chatTitle = kind === "group" ? (state.groups?.[cid]?.name || cid) : getDisplayName(cid);
+        if (title === chatTitle || (activeChat && getChatKey(activeChat.kind, activeChat.id) === chatKey)) {
+          safeBody = "New message (Locked chat)";
+          break;
+        }
       }
     }
     origShowToastV5(title, safeBody, onClick);
   };
 
-  // Render hook: toggle "+" button for groups, ensure Media tab shows ALL media, ensure Seen/Seen By All is under last seen message
-  const origRenderChatV5 = renderChat;
-  renderChat = function() {
-    const btn = document.getElementById("addGroupMemberTopBtn");
-    if (btn) btn.style.display = (state && activeChat && activeChat.kind === "group") ? "inline-block" : "none";
-    const res = origRenderChatV5.apply(this, arguments);
-    if (state && activeChat) {
-      const box = document.getElementById("messagesBox");
-      if (box) {
-        const wraps = Array.from(box.querySelectorAll(".bubble-wrap.me"));
-        const latestMeWrap = wraps.length ? wraps[wraps.length - 1] : null;
-        wraps.forEach(w => {
-          const labels = w.querySelectorAll(".seen-label, .group-seen-row");
-          labels.forEach(lbl => {
-            if (w !== latestMeWrap) lbl.remove();
-          });
+  // 5. Fix reaction emojis bar + add horizontal 3 dots (⋯) button for any emoji from keyboard
+  const origOpenMessageOptionsV5 = openMessageOptions;
+  openMessageOptions = function(msg) {
+    origOpenMessageOptionsV5.call(this, msg);
+    const bar = document.querySelector("#actionSheetButtons .reaction-picker-bar");
+    if (!bar || bar.querySelector(".reaction-more-btn")) return;
+    const moreBtn = document.createElement("button");
+    moreBtn.type = "button";
+    moreBtn.className = "reaction-more-btn";
+    moreBtn.title = "More emojis";
+    moreBtn.textContent = "⋯";
+    moreBtn.addEventListener("click", e => {
+      e.stopPropagation();
+      const custom = (prompt("Type any emoji to react:") || "").trim();
+      if (!custom) return;
+      closeActionSheet();
+      if (activeChat && msg) {
+        void toggleMessageReaction(activeChat.kind, activeChat.id, msg, custom);
+      }
+    });
+    bar.appendChild(moreBtn);
+  };
+
+  // 6. Voice message playback fix: normalize data URL & fallback cleanly
+  const origDataUrlToBlobUrl = dataUrlToBlobUrl;
+  dataUrlToBlobUrl = function(src) {
+    if (typeof src !== "string") return src;
+    if (!src.startsWith("data:")) return src;
+    try {
+      const commaIdx = src.indexOf(",");
+      if (commaIdx === -1) return src;
+      const header = src.slice(0, commaIdx);
+      const b64 = src.slice(commaIdx + 1).replace(/\s+/g, "");
+      const mimeMatch = header.match(/data:([^;]+);base64/i);
+      let mime = mimeMatch ? mimeMatch[1] : "audio/webm";
+      if (mime === "application/octet-stream" || !mime.startsWith("audio/")) mime = "audio/webm";
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+      return URL.createObjectURL(new Blob([bytes], { type: mime }));
+    } catch (_) {
+      return origDataUrlToBlobUrl(src);
+    }
+  };
+
+  // 7. Media tab: load ALL media ever sent in chat, sort by Users / All / Albums, and "+" multi-select in albums
+  const origRenderChatInfoPageV5 = renderChatInfoPage;
+  renderChatInfoPage = function() {
+    origRenderChatInfoPageV5.apply(this, arguments);
+    if (!state || !activeChat || !chatInfoState.open || chatInfoState.tab !== "media") return;
+
+    const chatKey = getChatKey(activeChat.kind, activeChat.id);
+    const bodyEl = document.getElementById("chatInfoBody");
+    if (!bodyEl) return;
+
+    const msgs = getMessages(activeChat.kind, activeChat.id).filter(m => !m.deletedForMe && !m.deletedForAll);
+    const albums = getChatAlbums(chatKey);
+    const albumNames = Object.keys(albums);
+
+    // Async load ALL media ever sent in this chat
+    (async () => {
+      const allItems = [];
+      for (const m of msgs) {
+        const hasImgs = Boolean(m.image || m.hasImage || (Array.isArray(m.imageRefs) && m.imageRefs.length) || (Array.isArray(m.images) && m.images.length));
+        if (!hasImgs) continue;
+        const imgs = await getMessageImages(state.me.id, m);
+        const senderId = normalizeId(m.fromMe ? state.me.id : m.from);
+        const senderName = m.fromMe ? `${getDisplayName(state.me.id)} (You)` : (m.fromName || getDisplayName(senderId));
+        imgs.forEach((src, i) => {
+          if (!src) return;
+          allItems.push({ key: `${m.id}_${i}`, msgId: String(m.id), src, ts: normalizeTs(m.ts), senderId, senderName });
         });
-        if (latestMeWrap && activeChat.kind === "group") {
-          const g = state.groups?.[activeChat.id];
-          const chatKey = getChatKey("group", activeChat.id);
-          const otherMembers = (g?.members || []).map(normalizeId).filter(id => id && id !== state.me.id && !(g?.banned || []).map(normalizeId).includes(id));
-          const seenByMap = state.groupSeenByMsg?.[chatKey] || {};
-          const allSeenIds = new Set();
-          Object.values(seenByMap).forEach(arr => (arr || []).forEach(id => { if (id && id !== state.me.id) allSeenIds.add(normalizeId(id)); }));
-          if (!latestMeWrap.querySelector(".seen-label, .group-seen-row") && allSeenIds.size > 0) {
-            if (otherMembers.length > 0 && otherMembers.every(id => allSeenIds.has(id))) {
-              const se = document.createElement("div");
-              se.className = "seen-label";
-              se.textContent = "Seen By All";
-              latestMeWrap.appendChild(se);
+      }
+      allItems.sort((a, b) => b.ts - a.ts);
+
+      if (!chatInfoState.open || chatInfoState.tab !== "media") return;
+
+      const userFilter = chatInfoState.mediaUserFilter || "ALL_USERS";
+      const usersMap = new Map();
+      allItems.forEach(it => { if (!usersMap.has(it.senderId)) usersMap.set(it.senderId, it.senderName); });
+      const usersList = Array.from(usersMap.entries()).sort((a, b) => a[1].localeCompare(b[1]));
+
+      let filtered = allItems;
+      if (chatInfoState.album !== "ALL") {
+        const set = new Set(albums[chatInfoState.album] || []);
+        filtered = allItems.filter(it => set.has(it.key));
+      } else if (userFilter !== "ALL_USERS") {
+        filtered = allItems.filter(it => it.senderId === userFilter);
+      }
+
+      const inAlbum = chatInfoState.album !== "ALL";
+      bodyEl.innerHTML = `
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px;">
+          <div class="row" style="gap:6px;">
+            <button class="btn secondary" id="createAlbumBtnV5" type="button" style="padding:6px 10px;">+ New Album</button>
+            ${inAlbum ? `<button class="btn ok album-add-btn" id="albumAddMediaBtn" type="button" title="Add media to album">+ Add Media</button>` : ""}
+          </div>
+          <span class="small-note">${allItems.length} total media</span>
+        </div>
+        <div class="album-chip-row">
+          <button class="media-filter-chip ${chatInfoState.album === "ALL" && userFilter === "ALL_USERS" ? "active" : ""}" data-v5-filter="ALL" type="button">All (${allItems.length})</button>
+          ${usersList.map(([uid, uname]) => {
+            const cnt = allItems.filter(i => i.senderId === uid).length;
+            const act = chatInfoState.album === "ALL" && userFilter === uid;
+            return `<button class="media-filter-chip ${act ? "active" : ""}" data-v5-user="${escapeHtml(uid)}" type="button">${escapeHtml(uname)} (${cnt})</button>`;
+          }).join("")}
+          ${albumNames.map(a => `<button class="media-filter-chip ${chatInfoState.album === a ? "active" : ""}" data-v5-album="${escapeHtml(a)}" type="button">📁 ${escapeHtml(a)} (${(albums[a] || []).length})</button>`).join("")}
+        </div>
+        <div class="media-grid-3">
+          ${filtered.length ? filtered.map((it, idx) => `
+            <div class="media-tile" data-v5-idx="${idx}" data-photo-key="${escapeHtml(it.key)}" data-msg-id="${escapeHtml(it.msgId)}">
+              <img src="${it.src}" alt="Media" />
+              <div class="media-tile-date">${escapeHtml(it.senderName)} · ${formatDateMMDDYYYY(it.ts)}</div>
+            </div>
+          `).join("") : `<div class="small-note">No media in this view.</div>`}
+        </div>
+      `;
+
+      document.getElementById("createAlbumBtnV5")?.addEventListener("click", () => {
+        const name = (prompt("Album name:") || "").trim();
+        if (!name) return;
+        if (!chatlyV3Meta.albums[chatKey]) chatlyV3Meta.albums[chatKey] = {};
+        if (!chatlyV3Meta.albums[chatKey][name]) chatlyV3Meta.albums[chatKey][name] = [];
+        chatInfoState.album = name;
+        chatInfoState.mediaUserFilter = "ALL_USERS";
+        saveChatlyV3Meta();
+        renderChatInfoPage();
+      });
+
+      document.getElementById("albumAddMediaBtn")?.addEventListener("click", () => {
+        const albumName = chatInfoState.album;
+        if (!albumName || albumName === "ALL") return;
+        const selected = new Set(albums[albumName] || []);
+        const modalHtml = document.createElement("div");
+        modalHtml.className = "media-grid-3";
+        modalHtml.style.maxHeight = "52dvh";
+        modalHtml.style.overflowY = "auto";
+        allItems.forEach(it => {
+          const tile = document.createElement("div");
+          tile.className = `media-select-tile ${selected.has(it.key) ? "selected" : ""}`;
+          tile.innerHTML = `<img src="${it.src}" alt="Select" /><div class="media-select-check">${selected.has(it.key) ? "✓" : ""}</div>`;
+          tile.addEventListener("click", () => {
+            if (selected.has(it.key)) {
+              selected.delete(it.key);
+              tile.classList.remove("selected");
+              tile.querySelector(".media-select-check").textContent = "";
             } else {
-              const row = document.createElement("div");
-              row.className = "group-seen-row";
-              allSeenIds.forEach(uid => {
-                const chip = document.createElement("div");
-                chip.className = "group-seen-avatar";
-                const name = getDisplayName(uid);
-                const av = getAvatarSrcForUser(uid);
-                chip.title = `Seen by ${name}`;
-                if (av) chip.innerHTML = `<img src="${av}" alt="${escapeHtml(name)}" />`;
-                else chip.textContent = getAvatarLetter(name);
-                row.appendChild(chip);
-              });
-              latestMeWrap.appendChild(row);
+              selected.add(it.key);
+              tile.classList.add("selected");
+              tile.querySelector(".media-select-check").textContent = "✓";
+            }
+          });
+          modalHtml.appendChild(tile);
+        });
+        openActionSheet(`Add Media to "${albumName}"`, [
+          {
+            label: "Save Selected",
+            variant: "ok",
+            onClick: () => {
+              if (!chatlyV3Meta.albums[chatKey]) chatlyV3Meta.albums[chatKey] = {};
+              chatlyV3Meta.albums[chatKey][albumName] = Array.from(selected);
+              saveChatlyV3Meta();
+              renderChatInfoPage();
             }
           }
-        }
-      }
-    }
-    return res;
+        ], modalHtml);
+      });
+
+      bodyEl.querySelectorAll("[data-v5-filter='ALL']").forEach(chip => {
+        chip.addEventListener("click", () => {
+          chatInfoState.album = "ALL";
+          chatInfoState.mediaUserFilter = "ALL_USERS";
+          renderChatInfoPage();
+        });
+      });
+      bodyEl.querySelectorAll("[data-v5-user]").forEach(chip => {
+        chip.addEventListener("click", () => {
+          chatInfoState.album = "ALL";
+          chatInfoState.mediaUserFilter = chip.dataset.v5User;
+          renderChatInfoPage();
+        });
+      });
+      bodyEl.querySelectorAll("[data-v5-album]").forEach(chip => {
+        chip.addEventListener("click", () => {
+          chatInfoState.album = chip.dataset.v5Album;
+          chatInfoState.mediaUserFilter = "ALL_USERS";
+          renderChatInfoPage();
+        });
+      });
+
+      const gallerySrcs = filtered.map(i => i.src);
+      bodyEl.querySelectorAll(".media-tile").forEach(tile => {
+        const idx = Number(tile.dataset.v5Idx);
+        const msgId = tile.dataset.msgId;
+        attachLongPress(tile, LONG_PRESS_MS, () => {
+          closeChatInfoPage();
+          scrollToMessage(msgId);
+        }, () => {
+          if (gallerySrcs[idx]) openImageViewer(idx, gallerySrcs);
+        });
+      });
+    })();
   };
 })();
-
 </script>
 
 </body>
