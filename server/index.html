@@ -2058,6 +2058,115 @@
   }
 </style>
 
+
+<style id="chatly-media-viewer-v8">
+  /* Ensure fullscreen image viewer always sits above modals and renders cleanly */
+  .image-viewer,
+  #imageViewer {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    background: #000 !important;
+    z-index: 2147483647 !important;
+    overflow: hidden !important;
+    touch-action: none !important;
+    contain: strict !important;
+  }
+  .image-viewer:not(.active),
+  #imageViewer:not(.active) {
+    display: none !important;
+  }
+  .image-viewer.active,
+  #imageViewer.active {
+    display: block !important;
+  }
+  .viewer-track {
+    position: relative !important;
+    width: 300vw !important;
+    height: 100dvh !important;
+    margin-left: -100vw !important;
+    display: flex !important;
+    align-items: center !important;
+    flex-direction: row !important;
+    will-change: transform !important;
+    touch-action: none !important;
+  }
+  .viewer-slide {
+    flex: 0 0 100vw !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: hidden !important;
+    position: relative !important;
+  }
+  .viewer-slide > img {
+    max-width: 100vw !important;
+    max-height: 100dvh !important;
+    width: auto !important;
+    height: auto !important;
+    object-fit: contain !important;
+    display: block !important;
+    transform-origin: center center !important;
+    will-change: transform !important;
+    user-select: none !important;
+    -webkit-user-drag: none !important;
+    touch-action: none !important;
+  }
+  .image-viewer-close,
+  .image-viewer-forward,
+  .viewer-counter {
+    z-index: 2147483647 !important;
+  }
+
+  /* Guarantee 3-column square media tiles in both Chat Media modal and Chat Info Media tab */
+  .media-grid-3,
+  #chatMediaGrid,
+  .chat-info-body .media-grid-3 {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+    align-items: start !important;
+    align-content: start !important;
+    overflow-x: hidden !important;
+    box-sizing: border-box !important;
+  }
+  .media-grid-3 .media-tile,
+  .media-grid-3 .media-select-tile,
+  #chatMediaGrid .media-tile,
+  .chat-info-body .media-tile {
+    position: relative !important;
+    display: block !important;
+    width: 100% !important;
+    height: 0 !important;
+    padding-bottom: 100% !important;
+    aspect-ratio: auto !important;
+    border-radius: 10px !important;
+    overflow: hidden !important;
+    background: var(--surface-2) !important;
+    border: 1px solid var(--border) !important;
+    margin: 0 !important;
+    contain: none !important;
+    content-visibility: visible !important;
+  }
+  .media-grid-3 .media-tile > img,
+  .media-grid-3 .media-select-tile > img,
+  #chatMediaGrid .media-tile > img,
+  .chat-info-body .media-tile > img {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+    display: block !important;
+    max-width: none !important;
+    max-height: none !important;
+  }
+</style>
+
 </head>
 
 <body>
@@ -5948,13 +6057,16 @@
 
     function applySlideImage(imgEl, src, seq) {
       if (!imgEl) return;
-      imgEl.removeAttribute("src");
-      imgEl.src = "";
-      if (!src) return;
-      requestAnimationFrame(() => {
-        if (seq !== viewerOpenSeq) return;
+      if (seq !== viewerOpenSeq) return;
+      if (!src) {
+        imgEl.removeAttribute("src");
+        imgEl.style.display = "none";
+        return;
+      }
+      imgEl.style.display = "block";
+      if (imgEl.getAttribute("src") !== src) {
         imgEl.src = src;
-      });
+      }
     }
 
     function renderViewerSlides(idx, seq) {
@@ -5998,7 +6110,7 @@
         viewerIndex = viewerGallery.length ? 0 : -1;
       }
       if (viewerIndex < 0) return;
-      imageViewer.style.zIndex = "100000";
+      imageViewer.style.zIndex = "2147483647"; imageViewer.style.display = "block";
       imageViewer.classList.add("active");
       renderViewerSlides(viewerIndex, seq);
     }
@@ -6007,7 +6119,7 @@
       clearGalleryAnimTimer();
       stopPanMomentum();
       viewerOpenSeq += 1;
-      imageViewer.classList.remove("active");
+      imageViewer.classList.remove("active"); imageViewer.style.display = "";
       viewerSlidePrev.removeAttribute("src");
       imageViewerImg.removeAttribute("src");
       viewerSlideNext.removeAttribute("src");
@@ -9371,6 +9483,24 @@
       });
     })();
   };
+})();
+</script>
+
+
+<script id="chatly-media-viewer-v8-guard">
+(function () {
+  const viewer = document.getElementById("imageViewer");
+  if (viewer && viewer.parentElement !== document.body) {
+    document.body.appendChild(viewer);
+  }
+  const origOpen = window.openImageViewer;
+  if (typeof origOpen === "function") {
+    window.openImageViewer = function (src, gallery, options) {
+      const v = document.getElementById("imageViewer");
+      if (v && v.parentElement !== document.body) document.body.appendChild(v);
+      return origOpen.call(this, src, gallery, options);
+    };
+  }
 })();
 </script>
 
